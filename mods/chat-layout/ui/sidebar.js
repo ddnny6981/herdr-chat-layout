@@ -8,37 +8,8 @@ import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
 import { groupSessionsByMachine, isCollapsed, partitionSubItems, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
-import { badge, dot, sectionLabel } from './primitives.js';
-import { pinBtn, renderPinnedSection } from './sidebar-pins.js';
-
-const closeBtn = (id, key, label, view, t, onConfirm) => {
-  const confirming = view.isConfirming(key);
-  return div().id(id).px(4).py(1).rounded(4).flex_shrink(0).text_size(9.5)
-    .bg(confirming ? alpha(t.blocked, 0.25) : '#00000000')
-    .text_color(confirming ? t.blocked : t.dim)
-    .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
-    .on_click((_e, cx) => {
-      cx.stop_propagation();
-      view.requestClose(key, onConfirm, cx);
-    })
-    .child(confirming ? label : '✕');
-};
-
-const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
-  const isSel = activeTarget?.address === sub.address;
-  const key = `${prefix}-sub-${sub.address}`;
-  return h_flex().id(key).h(28).ml(28).mr(8).px(6).gap(4).items_center().rounded(5).cursor_pointer()
-    .bg(isSel ? alpha(t.selected, 0.85) : '#00000000')
-    .border_l(2).border_color(isSel ? t.accent : t.border)
-    .hover((st) => st.bg(isSel ? alpha(t.selected, 0.85) : t.hover))
-    .on_click((_e, cx) => view.selectItem(sub, false, cx))
-    .child(div().text_size(10).text_color(t.dim).child('↳'))
-    .child(dot(sub.status, t))
-    .child(div().flex_1().truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(sub.name))
-    .child(badge(sub.address, t, isSel))
-    .child(pinBtn(`pin-${key}`, makeItemPin(sub), isPinned(pins, pinKeyForItem(sub)), t))
-    .child(closeBtn(`kill-${key}`, key, '?', view, t, () => run('terminal.kill', { terminal: sub.address })));
-};
+import { badge, dot, miniStatusTag, sectionLabel } from './primitives.js';
+import { closeBtn, pinBtn, renderPinnedSection, renderSubRow } from './sidebar-pins.js';
 
 export const renderSidebar = (ctx) => {
   const { view, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, activeTarget } = ctx;
@@ -148,6 +119,7 @@ export const renderSidebar = (ctx) => {
             .on_click((_e, cx) => view.selectItem(it, false, cx))
             .child(dot(it.status, t))
             .child(div().flex_1().truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(it.name || it.tabLabel))
+            .when(Boolean(miniStatusTag(it.status, t)), (e) => e.child(miniStatusTag(it.status, t)))
             .when(kids.length > 0, (e) => e.child(subTogglePill(`sub-tog-${it.address}`, subKey, kids.length)))
             .child(badge(it.address.includes('/') ? it.address.split('/')[1] : it.address, t, isSel))
             .child(pinBtn(`pin-${rowKey}`, makeItemPin(it), isPinned(pins, pinKeyForItem(it)), t))
@@ -183,6 +155,7 @@ export const renderSidebar = (ctx) => {
           .on_click((_e, cx) => view.selectItem(info, false, cx))
           .child(dot(info.status, t))
           .child(div().flex_1().truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(info.name))
+          .when(Boolean(miniStatusTag(info.status, t)), (e) => e.child(miniStatusTag(info.status, t)))
           .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))
           .child(badge(info.address.includes('/') ? info.address.split('/')[1] : info.address, t, isSel))
           .child(pinBtn(`pin-${oKey}`, makeItemPin(info), isPinned(pins, pinKeyForItem(info)), t))
@@ -250,7 +223,15 @@ export const renderSidebar = (ctx) => {
           .child(pinBtn('pin-dori', makeItemPin(doriTarget), isPinned(pins, pinKeyForItem(doriTarget)), t))))
       .child(sectionLabel('MACHINES', t))
       .children(machineRows))
-    .child(h_flex().h(48).flex_shrink(0).px(20).gap(8).items_center().border_t(1).border_color(t.border)
-      .child(dot('done', t))
-      .child(div().text_size(11).text_color(t.muted).child(`${machineGroups.length} machines · ${chatAgents.length} agents`)));
+    .child(h_flex().h(48).flex_shrink(0).px(16).gap(6).items_center().border_t(1).border_color(t.border)
+      .child(dot(chatAgents.some((a) => a.status === 'blocked') ? 'blocked' : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done'), t))
+      .child(div().text_size(11).text_color(t.muted).child(`${machineGroups.length}M · ${chatAgents.length}A`))
+      .when(chatAgents.some((a) => a.status === 'working'), (e) => e.child(
+        div().px(5).py(1).rounded(4).bg(alpha(t.working || t.accent, 0.16)).text_size(9.5).font_semibold().text_color(t.working || t.accent)
+          .child(`${chatAgents.filter((a) => a.status === 'working').length} 작업중`)
+      ))
+      .when(chatAgents.some((a) => a.status === 'blocked'), (e) => e.child(
+        div().px(5).py(1).rounded(4).bg(alpha(t.blocked, 0.2)).text_size(9.5).font_semibold().text_color(t.blocked)
+          .child(`${chatAgents.filter((a) => a.status === 'blocked').length} 대기`)
+      )));
 };

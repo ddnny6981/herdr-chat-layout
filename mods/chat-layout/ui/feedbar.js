@@ -6,7 +6,7 @@ import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { badge, dot, headerDivider, viewModeToggle } from './primitives.js';
+import { badge, dot, headerDivider, miniStatusTag, statusPill, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { pinBtn } from './sidebar-pins.js';
 
@@ -17,6 +17,13 @@ export const renderFeedHeader = (ctx) => {
   const killOn = view.isConfirming(killKey);
   const tabOn = view.isConfirming(tabKey);
   const isDori = Boolean(target?.isDori);
+  const livePill = ctx.pendingPrompt?.kind === 'artifact-approval'
+    ? statusPill('blocked', t, '승인 대기')
+    : ((target?.status === 'blocked' || Boolean(ctx.pendingPrompt))
+      ? statusPill('blocked', t, '응답 대기')
+      : ((view.sending || target?.status === 'working' || (isDori && transcript?.waiting))
+        ? statusPill('working', t, isDori ? 'Dori 응답 대기 중…' : '작업 진행 중…')
+        : null));
   const subtitle = isDori
     ? `${target.machine || 'local'} · ~/.dori direct channel`
     : (target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`);
@@ -24,6 +31,7 @@ export const renderFeedHeader = (ctx) => {
     .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center()
       .child(div().text_size(17).font_semibold().truncate().child(isDori ? '✦ Dori Direct' : '# ' + (channel?.name || '')))
       .when(isDori, (e) => e.child(badge(target.machine || 'local', t, true)))
+      .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())
       .when(!isDori && Boolean(target?.address), (e) => e.child(
         h_flex().id('kill-active-agent').px(8).py(4).rounded(6).cursor_pointer()
@@ -95,6 +103,7 @@ export const renderFeedTabStrip = (ctx) => {
         .on_click((_e, cx) => view.selectItem(it, false, cx))
         .child(dot(it.status, t))
         .child(div().text_size(11.5).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
+        .when(Boolean(miniStatusTag(it.status, t)), (e) => e.child(miniStatusTag(it.status, t)))
         .child(badge(it.address, t, sel))
         .child(div().text_size(10.5).text_color(t.dim).child(it.isAgent ? 'chat' : 'term'))
         .child(div().id('open-thread-' + it.address).ml(2).px(4).py(1).rounded(4).text_size(10).text_color(t.muted)
@@ -131,6 +140,7 @@ export const renderFeedTabStrip = (ctx) => {
         .child(div().text_size(10).text_color(t.dim).child('↳'))
         .child(dot(sub.status, t))
         .child(div().text_size(11).text_color(sel ? t.foreground : t.muted).child(sub.name))
+        .when(Boolean(miniStatusTag(sub.status, t)), (e) => e.child(miniStatusTag(sub.status, t)))
         .child(badge(sub.address, t, sel))
         .child(div().id('peek-sub-' + sub.address).px(4).py(1).rounded(4).text_size(10).text_color(t.muted)
           .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(sub, true, cx); })

@@ -159,11 +159,30 @@ export const buildFeedChildren = (ctx) => {
     );
   }
 
-  if (target?.status === 'working') {
+  const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);
+  const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
+  if (isWorking) {
+    const wc = t.working || t.accent;
+    const label = target?.isDori ? 'Dori 응답을 기다리는 중…' : `${target?.name || '에이전트'} (${target?.address || ''}) 작업 진행 중…`;
     children.push(
-      h_flex().gap(8).items_center().px(4).py(2)
-        .child(dot('working', t).loop('opacity', { from: 0.35, to: 1, period: 1100 }))
-        .child(div().text_size(11).text_color(t.muted).child(`${target.name} (${target.address}) 응답 생성 중…`))
+      h_flex().gap(8).items_center().px(12).py(8).rounded(8)
+        .bg(alpha(wc, 0.1)).border(1).border_color(alpha(wc, 0.45))
+        .child(dot('working', t))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(label))
+          .when(Boolean(nativeState?.activeTodoPreview), (e) => e.child(
+            div().text_size(10.5).text_color(t.muted).truncate().child(`▸ ${nativeState.activeTodoPreview}`)
+          )))
+    );
+  } else if (isWaitingAnswer) {
+    const label = ctx.pendingPrompt?.kind === 'artifact-approval'
+      ? '아티팩트 승인을 기다리는 중입니다'
+      : `${target?.name || '에이전트'}가 응답을 기다리고 있습니다`;
+    children.push(
+      h_flex().gap(8).items_center().px(12).py(8).rounded(8)
+        .bg(alpha(t.blocked, 0.1)).border(1).border_color(alpha(t.blocked, 0.5))
+        .child(dot('blocked', t))
+        .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(label))
     );
   }
   children.push(div().id('feed-bottom').h(1).flex_shrink(0));

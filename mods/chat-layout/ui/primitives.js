@@ -2,8 +2,33 @@ import { div, image, svg } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { alpha, statusColor } from '../lib/format.js';
 
-export const dot = (status, t) =>
-  div().size(8).rounded(4).flex_shrink(0).bg(statusColor(status, t));
+export const dot = (status, t) => {
+  const el = div().size(8).rounded(4).flex_shrink(0).bg(statusColor(status, t));
+  return (status === 'working' || status === 'blocked')
+    ? el.loop('opacity', { from: 0.35, to: 1, period: 1000 })
+    : el;
+};
+
+export const statusPill = (status, t, label) => {
+  const color = statusColor(status, t);
+  return h_flex().px(7).py(2).gap(5).items_center().flex_shrink(0).rounded(99)
+    .bg(alpha(color, 0.14)).border(1).border_color(alpha(color, 0.45))
+    .child(dot(status, t))
+    .child(div().text_size(10).font_semibold().text_color(color).child(label));
+};
+
+export const miniStatusTag = (status, t) => {
+  if (status === 'working') {
+    const c = t.working || t.accent;
+    return div().px(4).py(1).rounded(4).flex_shrink(0).text_size(8.5).font_semibold()
+      .bg(alpha(c, 0.18)).text_color(c).child('작업중');
+  }
+  if (status === 'blocked') {
+    return div().px(4).py(1).rounded(4).flex_shrink(0).text_size(8.5).font_semibold()
+      .bg(alpha(t.blocked, 0.2)).text_color(t.blocked).child('대기');
+  }
+  return null;
+};
 
 export const badge = (text, t, accent = false) =>
   div().px(5).py(1).rounded(4).flex_shrink(0).text_size(9.5).font_medium()

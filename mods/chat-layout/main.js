@@ -29,7 +29,7 @@ import { renderSidebar } from './ui/sidebar.js';
 import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
-import { renderArtifactViewer, renderImageViewer } from './ui/viewers.js';
+import { openImageModal, renderArtifactViewer, renderImageViewer } from './ui/viewers.js';
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -203,7 +203,11 @@ export default class Chat extends View {
   openImageViewer(entry, ref) {
     const p = entry?.src || ref?.src || '';
     if (!p && !entry?.rel) return;
-    setShared(ARTIFACT_KEY, { path: p || entry.rel, name: entry?.label || ref?.label || 'Image', kind: 'image', session: getCurrentTarget()?.address || '', machine: ref?.machine || null, rel: entry?.rel || '', pinned: true });
+    if (entry?.rel) {
+      openImageModal({ rel: entry.rel, label: entry?.label || ref?.label || 'Image', src: p || entry.rel, machine: ref?.machine || null });
+      return;
+    }
+    setShared(ARTIFACT_KEY, { path: p, name: entry?.label || ref?.label || 'Image', kind: 'image', session: getCurrentTarget()?.address || '', machine: ref?.machine || null, rel: '', pinned: true });
     run('layout.show', { id: 'artifact-pane' });
   }
   openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: getCurrentTarget()?.address || '', machine: art.machine || null, pinned: true }); run('layout.show', { id: 'artifact-pane' }); } }

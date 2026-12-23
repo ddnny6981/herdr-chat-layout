@@ -3,9 +3,40 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, run, setShared, shared } from 'herdr';
 import { alpha } from '../lib/format.js';
-import { PINNED_KEY, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
+import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { badge, dot } from './primitives.js';
+import { badge, dot, miniStatusTag } from './primitives.js';
+
+export const closeBtn = (id, key, label, view, t, onConfirm) => {
+  const confirming = view.isConfirming(key);
+  return div().id(id).px(4).py(1).rounded(4).flex_shrink(0).text_size(9.5)
+    .bg(confirming ? alpha(t.blocked, 0.25) : '#00000000')
+    .text_color(confirming ? t.blocked : t.dim)
+    .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      view.requestClose(key, onConfirm, cx);
+    })
+    .child(confirming ? label : '✕');
+};
+
+export const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
+  const isSel = activeTarget?.address === sub.address;
+  const key = `${prefix}-sub-${sub.address}`;
+  const tag = miniStatusTag(sub.status, t);
+  return h_flex().id(key).h(28).ml(28).mr(8).px(6).gap(4).items_center().rounded(5).cursor_pointer()
+    .bg(isSel ? alpha(t.selected, 0.85) : '#00000000')
+    .border_l(2).border_color(isSel ? t.accent : t.border)
+    .hover((st) => st.bg(isSel ? alpha(t.selected, 0.85) : t.hover))
+    .on_click((_e, cx) => view.selectItem(sub, false, cx))
+    .child(div().text_size(10).text_color(t.dim).child('↳'))
+    .child(dot(sub.status, t))
+    .child(div().flex_1().truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(sub.name))
+    .when(Boolean(tag), (e) => e.child(tag))
+    .child(badge(sub.address, t, isSel))
+    .child(pinBtn(`pin-${key}`, makeItemPin(sub), isPinned(pins, pinKeyForItem(sub)), t))
+    .child(closeBtn(`kill-${key}`, key, '?', view, t, () => run('terminal.kill', { terminal: sub.address })));
+};
 
 export const triggerTogglePin = (entry, cx) => {
   const { next } = togglePinList(shared(PINNED_KEY), entry);
@@ -61,6 +92,7 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
           .child(pinBtn(`unpin-sp-${live.id}`, pin, true, t));
       }
       const isSel = live.isDori ? doriSelected : (!doriSelected && activeTarget?.address === live.address);
+      const tag = live.isDori ? null : miniStatusTag(live.status, t);
       const shortAddr = live.isDori
         ? (live.machine || 'local')
         : (live.address.includes('/') ? live.address.split('/')[1] : live.address);
@@ -71,6 +103,7 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
         .on_click((_e, cx) => view.selectItem(live, false, cx))
         .child(live.isDori ? div().text_size(11).text_color(t.accent).child('✦') : dot(live.status, t))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : t.muted).child(live.name || live.tabLabel))
+        .when(Boolean(tag), (e) => e.child(tag))
         .child(badge(shortAddr, t, isSel))
         .child(pinBtn(`unpin-it-${live.address}`, pin, true, t));
     })));
