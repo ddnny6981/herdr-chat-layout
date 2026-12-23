@@ -113,6 +113,8 @@ export const runSendMessage = (view, target, cx) => {
   view.draft = '';
   view.slashManualOpen = false;
   view.mentionManualOpen = false;
+  view.fileManualOpen = false;
+  view.fileDismissedAt = null;
   view.attachments = [];
   view.sending = true;
   view.forceRefreshUntil = Date.now() + 8000;

@@ -9,6 +9,7 @@ const URL_IMG_RE = /https?:\/\/[^\s"'<>()]+\.(?:png|jpe?g|gif|webp|bmp|svg)(?:\?
 const PATH_IMG_RE = /(?:^|[\s"'(\[<])((?:~\/|\/|[A-Za-z]:[\\/])[^\s"'<>()]+?\.(?:png|jpe?g|gif|webp|bmp|svg))(?=$|[\s"'),.:;\]>])/gim;
 const MAX_IMAGES_PER_TURN = 6;
 const REMOTE_B64_PY = 'import base64,os,sys; p=os.path.expanduser(sys.argv[1]); ok=os.path.isfile(p) and os.path.getsize(p)<=8388608; sys.stdout.write(base64.b64encode(open(p,"rb").read()).decode() if ok else "")';
+const LOCAL_COPY_PY = 'import os,shutil,sys; s=os.path.expanduser(sys.argv[1]); d=sys.argv[2]; ok=os.path.isfile(s) and os.path.getsize(s)<=12582912; os.makedirs(os.path.dirname(d),exist_ok=True) if ok else None; shutil.copy2(s,d) if ok else None; sys.exit(0 if ok else 1)';
 
 export const normalizeFilePath = (raw) => {
   let s = String(raw || '').trim();
@@ -144,15 +145,29 @@ export class ImageCacheManager {
   async fetchOne(ref, cacheDir, absDst) {
     const { exec, fs } = this.deps;
     if (ref.kind === 'local') {
-      try {
-        const st = await fs.stat(ref.src);
-        if (!st?.isFile?.() || st.size > 12582912) return false;
-        await fs.mkdir(cacheDir, { recursive: true });
-        await fs.copyFile(ref.src, absDst);
-        return true;
-      } catch {
-        return false;
+      await fs?.mkdir?.(cacheDir, { recursive: true }).catch(() => {});
+      if (exec) {
+        const localAttempts = [
+          ['python3', ['-c', LOCAL_COPY_PY, ref.src, absDst]],
+          ['python', ['-c', LOCAL_COPY_PY, ref.src, absDst]],
+          ['sh', ['-c', 's="$1"; d="$2"; case "$s" in "~/"*) s="$HOME/${s#~/}";; esac; [ -f "$s" ] && cp "$s" "$d"', '_', ref.src, absDst]],
+        ];
+        for (const [cmd, args] of localAttempts) {
+          const res = await exec(cmd, args, { timeout: 10000 }).catch(() => null);
+          if (res?.code === 0) return true;
+        }
       }
+      if (fs?.stat && fs?.copyFile) {
+        try {
+          const st = await fs.stat(ref.src);
+          if (!st?.isFile?.() || st.size > 12582912) return false;
+          await fs.copyFile(ref.src, absDst);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      return false;
     }
     if (ref.kind === 'url') {
       const res = await exec('curl', ['-fsSL', '--max-time', '10', '--max-filesize', '10485760', '-o', absDst, '--', ref.src], { timeout: 15000 }).catch(() => null);

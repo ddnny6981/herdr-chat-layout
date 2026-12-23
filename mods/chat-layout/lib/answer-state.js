@@ -23,7 +23,9 @@ export const createAnswerDraft = (prompt) => {
     sig: promptSignature(prompt),
     frozenPrompt: prompt,
     locked: false,
+    liveKeyMode: false,
     step: 0,
+    cursors: Array.from({ length: qCount }, () => 0),
     selections: Array.from({ length: qCount }, () => []),
     dismissedSig: null,
     submitting: false,
@@ -62,11 +64,8 @@ export const resolveActivePrompt = (draftsMap, address, livePrompt, status) => {
     return null;
   }
 
-  if (!draft || draft.sig !== liveSig) {
-    draftsMap.set(address, createAnswerDraft(livePrompt));
-  } else {
-    draft.frozenPrompt = livePrompt;
-  }
+  if (!draft || draft.sig !== liveSig) draftsMap.set(address, createAnswerDraft(livePrompt));
+  else draft.frozenPrompt = livePrompt;
   return livePrompt;
 };
 
@@ -105,6 +104,25 @@ export const setDraftStep = (draft, nextStep) => {
   return clamped;
 };
 
+export const getPromptStepContext = (draft) => {
+  const p = draft?.frozenPrompt;
+  if (!p) return { qCount: 0, step: 0, options: [], multi: false, cursor: 0, selections: [] };
+  const isQ = p.kind === 'questions';
+  const qs = isQ
+    ? (Array.isArray(p.questions) && p.questions.length ? p.questions : [{ question: p.title, multi: p.multi, options: p.options || [] }])
+    : [];
+  const qCount = isQ ? qs.length : 1;
+  const step = isQ ? Math.max(0, Math.min(qCount - 1, draft.step || 0)) : 0;
+  const curQ = isQ ? qs[step] : p;
+  const options = Array.isArray(curQ?.options) ? curQ.options : [];
+  const multi = Boolean(curQ?.multi);
+  if (!Array.isArray(draft.cursors)) draft.cursors = Array.from({ length: qCount }, () => 0);
+  while (draft.cursors.length <= step) draft.cursors.push(0);
+  const cursor = options.length > 0 ? Math.max(0, Math.min(options.length - 1, draft.cursors[step] || 0)) : 0;
+  const selections = Array.isArray(draft.selections?.[step]) ? draft.selections[step] : [];
+  return { qCount, step, options, multi, cursor, selections };
+};
+
 export const draftProgress = (draft) => {
   const p = draft?.frozenPrompt;
   if (!p) return { answered: 0, total: 0, firstUnanswered: -1, ready: true };
@@ -126,36 +144,102 @@ export const draftProgress = (draft) => {
   return { answered: 0, total: 0, firstUnanswered: -1, ready: true };
 };
 
+export const handleAnswerKey = (draft, { key = '', keyChar = '', shift = false } = {}) => {
+  const p = draft?.frozenPrompt;
+  if (!p) return { handled: false, action: 'none' };
+  const k = String(key || '').toLowerCase();
+  const ch = String(keyChar || '');
+  if (k === 'escape' || k === 'esc') {
+    return p.kind === 'artifact-approval'
+      ? { handled: true, action: 'dismiss' }
+      : { handled: true, action: 'send-key', keys: ['esc'] };
+  }
+  if (p.kind === 'artifact-approval') {
+    if (k === 'enter' || k === 'return') return { handled: true, action: 'approve' };
+    return { handled: false, action: 'none' };
+  }
+  const ctx = getPromptStepContext(draft);
+  if ((k === 'up' || k === 'k') && ctx.options.length > 0) {
+    draft.cursors[ctx.step] = (ctx.cursor - 1 + ctx.options.length) % ctx.options.length;
+    draft.locked = true;
+    return { handled: true, action: 'update' };
+  }
+  if ((k === 'down' || k === 'j') && ctx.options.length > 0) {
+    draft.cursors[ctx.step] = (ctx.cursor + 1) % ctx.options.length;
+    draft.locked = true;
+    return { handled: true, action: 'update' };
+  }
+  const digit = /^[1-9]$/.test(ch) ? Number(ch) : (/^[1-9]$/.test(k) ? Number(k) : 0);
+  if (digit > 0 && digit <= ctx.options.length) {
+    draft.cursors[ctx.step] = digit - 1;
+    toggleDraftOption(draft, ctx.step, ctx.options[digit - 1].index, ctx.multi);
+    return { handled: true, action: 'update' };
+  }
+  if ((k === 'space' || ch === ' ') && ctx.options.length > 0) {
+    toggleDraftOption(draft, ctx.step, ctx.options[ctx.cursor].index, ctx.multi);
+    return { handled: true, action: 'update' };
+  }
+  if (ctx.qCount > 1 && (k === 'right' || (k === 'tab' && !shift))) {
+    setDraftStep(draft, (ctx.step + 1) % ctx.qCount);
+    return { handled: true, action: 'update' };
+  }
+  if (ctx.qCount > 1 && (k === 'left' || (k === 'tab' && shift))) {
+    setDraftStep(draft, (ctx.step - 1 + ctx.qCount) % ctx.qCount);
+    return { handled: true, action: 'update' };
+  }
+  if (p.kind === 'confirm' && (k === 'y' || k === 'n')) {
+    const idx = k === 'y' ? 1 : 2;
+    toggleDraftOption(draft, 0, idx, false);
+    return { handled: true, action: 'submit' };
+  }
+  if (k === 'enter' || k === 'return') {
+    if (ctx.options.length > 0 && ctx.selections.length === 0) {
+      toggleDraftOption(draft, ctx.step, ctx.options[ctx.cursor].index, ctx.multi);
+    }
+    const prog = draftProgress(draft);
+    if (prog.ready) return { handled: true, action: 'submit' };
+    setDraftStep(draft, prog.firstUnanswered);
+    return { handled: true, action: 'update' };
+  }
+  return { handled: false, action: 'none' };
+};
+
+const navDown = (count) => Array.from({ length: Math.max(0, count) }, () => 'down');
+
 export const buildSubmissionPlan = (draft) => {
   const p = draft?.frozenPrompt;
   if (!p || !draftProgress(draft).ready) return null;
-
   if (p.kind === 'questions') {
     const qs = Array.isArray(p.questions) && p.questions.length
       ? p.questions
       : [{ question: p.title || '', multi: Boolean(p.multi), options: p.options || [] }];
-    const hasMulti = qs.some((q) => Boolean(q.multi));
-    if (!hasMulti) {
-      const steps = [];
-      for (let i = 0; i < qs.length; i += 1) {
-        const picked = draft.selections?.[i]?.[0];
-        if (!picked) return null;
-        steps.push([String(picked), 'enter']);
+    const steps = [];
+    for (let i = 0; i < qs.length; i += 1) {
+      const q = qs[i];
+      const sel = [...(draft.selections?.[i] || [])].sort((a, b) => a - b);
+      if (!sel.length) return null;
+      if (!q.multi) {
+        steps.push([...navDown(sel[0] - 1), 'enter']);
+      } else {
+        const keys = [];
+        let cur = 0;
+        for (const idx of sel) {
+          const targetIdx = Math.max(0, idx - 1);
+          keys.push(...navDown(targetIdx - cur), 'space');
+          cur = targetIdx;
+        }
+        keys.push('enter');
+        steps.push(keys);
       }
-      return { mode: 'keys-seq', steps };
     }
-    const blocks = qs.map((q, i) => {
-      const sel = draft.selections?.[i] || [];
-      const labels = sel.map((idx) => {
-        const opt = (q.options || []).find((o) => o.index === idx);
-        return opt ? opt.label : String(idx);
-      });
-      return `Q${i + 1}. ${q.question || ''}\n${labels.map((l) => `- ${l}`).join('\n')}`;
-    });
-    return { mode: 'text', text: blocks.join('\n\n') };
+    return { mode: 'keys-seq', steps };
   }
-
-  if (p.kind === 'choice' || p.kind === 'confirm') {
+  if (p.kind === 'choice') {
+    const picked = draft.selections?.[0]?.[0];
+    if (!picked) return null;
+    return { mode: 'keys-seq', steps: [[...navDown(picked - 1), 'enter']] };
+  }
+  if (p.kind === 'confirm') {
     const picked = draft.selections?.[0]?.[0];
     const opt = (p.options || []).find((o) => o.index === picked);
     if (!opt?.keys?.length) return null;

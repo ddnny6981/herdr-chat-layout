@@ -1,5 +1,6 @@
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const NUM_OPT_RE = /^\s*(?:[❯›▸>*●•]\s*)?(\d{1,2})[.)]\s+(.+?)\s*$/;
+const CHECK_OPT_RE = /^\s*(?:[❯›▸>*]\s*)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
 const CONFIRM_RE = /(\(y\/n\)|\[Y\/n\]|\[y\/N\]|do you want to (?:proceed|continue|run|allow|apply)|allow\s+(?:this|once|always)|approve\b|confirm\b|proceed\?)/i;
 
 const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
@@ -41,6 +42,7 @@ const parseNumberedMenu = (tail) => {
     kind: 'choice',
     title: titleLine.trim(),
     contextLines: ctxLines,
+    screenTail: tail.slice(-6),
     options: best.slice(0, 8).map((o) => ({
       index: o.index,
       label: o.label,
@@ -51,13 +53,53 @@ const parseNumberedMenu = (tail) => {
   };
 };
 
+const parseCheckboxMenu = (tail) => {
+  const groups = [];
+  let cur = [];
+  for (let i = 0; i < tail.length; i += 1) {
+    const m = CHECK_OPT_RE.exec(tail[i]);
+    if (m) {
+      cur.push({ lineIdx: i, label: m[3].trim() });
+    } else if (cur.length >= 2) {
+      groups.push(cur);
+      cur = [];
+    } else {
+      cur = [];
+    }
+  }
+  if (cur.length >= 2) groups.push(cur);
+  if (groups.length === 0) return null;
+  const best = groups[groups.length - 1];
+  const firstIdx = best[0].lineIdx;
+  const titleLine = tail.slice(Math.max(0, firstIdx - 4), firstIdx).reverse().find((l) => l.trim().length > 0) || '복수 선택이 필요합니다';
+  const options = best.slice(0, 8).map((o, i) => ({
+    index: i + 1,
+    label: o.label,
+    recommended: isRecommended(o.label),
+    keys: [String(i + 1), 'enter'],
+  }));
+  return {
+    kind: 'questions',
+    title: titleLine.trim(),
+    contextLines: [],
+    screenTail: tail.slice(-6),
+    options,
+    questions: [{ question: titleLine.trim(), multi: true, options }],
+    multi: true,
+    source: 'screen',
+  };
+};
+
 export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) => {
+  const tail = cleanLines(rawScreen).slice(-28);
+  const screenTail = tail.slice(-6);
   if (nativePrompt?.kind === 'artifact-approval' && nativePrompt.artifact?.path) {
     const art = nativePrompt.artifact;
     return {
       kind: 'artifact-approval',
       title: `아티팩트 승인 대기: ${art.name || 'artifact'}`,
       contextLines: art.summary ? [art.summary] : [],
+      screenTail,
       artifact: art,
       options: [],
       source: 'native',
@@ -79,17 +121,21 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
       kind: 'questions',
       title: q.question,
       contextLines: questions.slice(1).map((x) => x.question).filter(Boolean).slice(0, 3),
+      screenTail,
       options: q.options,
       questions,
       multi: q.multi,
       source: 'native',
     };
   }
-  const tail = cleanLines(rawScreen).slice(-28);
   const blocked = status === 'blocked';
   const menu = parseNumberedMenu(tail);
   if (menu && (blocked || tail.slice(Math.max(0, tail.length - 14)).some((l) => /enter|select|choose|선택|esc|arrow|↑|↓|❯/i.test(l)))) {
     return menu;
+  }
+  const checks = parseCheckboxMenu(tail);
+  if (checks && (blocked || tail.slice(Math.max(0, tail.length - 14)).some((l) => /space|enter|toggle|select|선택|esc|tab|↑|↓/i.test(l)))) {
+    return checks;
   }
   const lastTen = tail.slice(-10);
   const confirmHit = [...lastTen].reverse().find((l) => CONFIRM_RE.test(l));
@@ -98,6 +144,7 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
       kind: 'confirm',
       title: confirmHit.trim(),
       contextLines: lastTen.slice(-4),
+      screenTail,
       options: [
         { index: 1, label: 'Yes / Allow (y)', recommended: /\[Y\/n\]/.test(confirmHit), keys: ['y', 'enter'] },
         { index: 2, label: 'No / Deny (n)', recommended: false, keys: ['n', 'enter'] },
@@ -110,6 +157,7 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
       kind: 'blocked',
       title: '응답 또는 승인이 필요합니다',
       contextLines: tail.slice(-4),
+      screenTail,
       options: [],
       source: 'status',
     };

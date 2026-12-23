@@ -15,11 +15,12 @@ import { baseName } from './lib/format.js';
 import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
 import { hydratePins } from './lib/pins.js';
-import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates } from './lib/mentions.js';
+import { buildComposerMenuState, refreshFileCatalog } from './lib/file-mention-actions.js';
+import { FileCatalog, detectFileMention } from './lib/file-mentions.js';
 import { ImageCacheManager } from './lib/media.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
-import { SlashCatalog, detectSlashQuery, filterSlashCommands, slashCacheKey } from './lib/slash.js';
+import { SlashCatalog, slashCacheKey } from './lib/slash.js';
 import { buildComposerBindings, defaultShortcutMap, hydrateChatShortcuts, syncComposerShortcuts } from './lib/shortcuts.js';
 import { nextStickyAfterWheel, shouldFollowBottom } from './lib/transcript.js';
 import { toggleVoiceInput } from './lib/voice.js';
@@ -48,10 +49,10 @@ export default class Chat extends View {
       lastAddr: null, lastRenderedAddr: null, lastPulseSeq: 0, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
       inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
       viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
-      slashManualOpen: false, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '', mentionManualOpen: false, mentionSel: 0, voiceState: 'idle', voiceBackend: null,
+      slashManualOpen: false, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '', mentionManualOpen: false, mentionSel: 0,
+      fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
     });
-    this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking });
-    this.slashCatalog = new SlashCatalog();
+    this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking }); this.slashCatalog = new SlashCatalog(); this.fileCatalog = new FileCatalog();
     const role = props()?.role;
     if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
     if (role === 'switcher') initKeySettings(this, cx, { InputState, checking });
@@ -67,11 +68,14 @@ export default class Chat extends View {
   initDori(cx) { runInitDori(cx, { machinesList: machines(), appHome, readTextFile, exec, hc, checking, setShared }); }
 
   initFeed(cx) {
+    this.answerFocus = cx.focus_handle();
     this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
-      this.draft = this.ta.value(); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0;
+      this.draft = this.ta.value(); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
+      if (this.fileDismissedAt && this.fileDismissedAt !== this.draft) this.fileDismissedAt = null;
       if (this.draft.startsWith('/')) this.refreshSlash(cx, getCurrentTarget(), false);
+      else if (detectFileMention(this.draft).open) refreshFileCatalog(this, cx, getCurrentTarget(), activeSpace()?.folder || '', false);
       cx.notify();
     });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; cx.notify(); });
@@ -219,32 +223,27 @@ export default class Chat extends View {
     if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, art: shared(ARTIFACT_KEY) || null });
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'launcher') return renderLauncherOverlay({ view: this, t });
-    if (role === 'top') return renderTopBar({ t });
+    if (role === 'top') return renderTopBar({ t, sidebarHidden: isHidden('sidebar') });
     const allAgents = agents(), allPanes = panes(), paneCountByTab = new Map();
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
     const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
     const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
     const savedTarget = shared(TARGET_KEY), doriInfo = shared(DORI_INFO_KEY);
     const activeTarget = isDoriAddress(savedTarget) && doriInfo?.detected ? makeDoriTarget(doriInfo) : resolveTargetItem(channel, allItems, savedTarget, focused()?.terminal);
-    const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget };
+    const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, artifactHidden: isHidden('artifact-pane') };
     if (role === 'sidebar') return renderSidebar(baseCtx);
     if (role === 'thread') return renderThreadBar(baseCtx);
     if (role === 'pane') return renderPaneHeader(baseCtx);
     syncFeedOnRender(this, cx, activeTarget);
     const provider = activeTarget?.isDori ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori ? this.nativeData.get(activeTarget.address) : null;
     const transcript = activeTarget?.address ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
-    const slashDet = detectSlashQuery(this.draft, this.slashManualOpen), slashKey = slashCacheKey(activeTarget, provider);
-    const slashOpen = Boolean(provider !== 'generic' && slashDet.open);
-    const mentionDet = detectSpaceMention(this.draft, this.mentionManualOpen), mentionOpen = Boolean(activeTarget?.isDori && mentionDet.open);
-    const mentionItems = mentionOpen ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList: spaces(), allPanes, allAgents, liveTerminals }), mentionDet.query) : [];
+    const menus = buildComposerMenuState({ view: this, activeTarget, channel, provider, spaceList: spaces(), allPanes, allAgents, liveTerminals });
     const livePrompt = activeTarget?.isDori ? null : detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw });
     const feedCtx = {
-      ...baseCtx, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, mentionDet, mentionOpen, mentionItems,
+      ...baseCtx, ...menus, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
       turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
       targetMachine: activeTarget?.machine || (activeTarget?.address?.includes('/') ? activeTarget.address.split('/')[0] : null),
       canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending),
-      slashOpen, slashLoading: this.slashCatalog.isLoading(slashKey), artifactHidden: isHidden('artifact-pane'),
-      slashItems: slashOpen ? filterSlashCommands(this.slashCatalog.getAny(slashKey), slashDet.query) : [],
       pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status),
     };
     return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden()

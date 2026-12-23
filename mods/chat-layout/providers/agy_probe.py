@@ -161,11 +161,12 @@ def collect_artifacts(brain_dir, art_paths):
         try:
             for fn in os.listdir(brain_dir):
                 add_art(os.path.join(brain_dir, fn), "artifact")
-            sc = os.path.join(brain_dir, "scratch")
-            if os.path.isdir(sc):
-                for fn in os.listdir(sc):
-                    if fn.lower().endswith(IMG_EXTS + (".md",)):
-                        add_art(os.path.join(sc, fn), "scratch")
+            for sub_name, exts, src in (("scratch", IMG_EXTS + (".md",), "scratch"), (".user_uploaded", IMG_EXTS, "upload")):
+                sc = os.path.join(brain_dir, sub_name)
+                if os.path.isdir(sc):
+                    for fn in os.listdir(sc):
+                        if fn.lower().endswith(exts):
+                            add_art(os.path.join(sc, fn), src)
         except OSError:
             pass
     for ap in reversed(art_paths[-12:]):

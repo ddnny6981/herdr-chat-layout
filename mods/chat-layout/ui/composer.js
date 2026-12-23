@@ -4,10 +4,13 @@ import { Textarea, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, notify, readTextFile, shared } from 'herdr';
 import { handlePasteAction } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
+import { insertFileMention, moveFileSel, toggleFileMenu } from '../lib/file-mention-actions.js';
 import { alpha, statusColor } from '../lib/format.js';
 import { insertMention, moveMentionSel } from '../lib/mentions.js';
+import { copyTextToClipboard } from '../lib/message-copy.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { toggleVoiceInput } from '../lib/voice.js';
+import { renderFileMentionMenu } from './file-mention-menu.js';
 import { renderMentionMenu } from './mention-menu.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
 import { renderSlashMenu } from './slash-menu.js';
@@ -16,7 +19,12 @@ const pasteDeps = () => ({ appHome, checking, exec, fs, notify });
 const voiceDeps = () => ({ appHome, checking, exec, readTextFile, notify });
 
 export const renderComposer = (ctx) => {
-  const { view, t, target, canSend, provider, slashOpen, mentionOpen, mentionItems = [], mentionDet } = ctx;
+  const {
+    view, t, target, channel, canSend, provider, slashOpen,
+    mentionOpen, mentionItems = [], mentionDet,
+    fileOpen, fileItems = [], fileDet,
+  } = ctx;
+  const anyMenu = Boolean(slashOpen || mentionOpen || fileOpen);
   const toggleRaw = shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\';
   const toggleHint = formatKeystroke(toggleRaw);
   const attachmentChips = view.attachments.length > 0
@@ -53,10 +61,30 @@ export const renderComposer = (ctx) => {
     : null;
 
   return v_flex().w_full().min_w(0)
+    .when(Boolean(view.activeSel?.text), (e) => e.child(
+      h_flex().id('selection-copy-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
+        .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.55))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(`선택됨 (${view.activeSel.text.length}자)`))
+        .child(h_flex().id('sel-copy-btn').px(8).py(3).rounded(6).cursor_pointer().flex_shrink(0)
+          .bg(alpha(t.accent, 0.24)).border(1).border_color(t.accent).text_size(10.5).font_semibold().text_color(t.foreground)
+          .hover((st) => st.bg(alpha(t.accent, 0.36)))
+          .on_click((_e, cx) => {
+            const txt = view.activeSel?.text || '';
+            copyTextToClipboard(view, view.activeSel?.msgKey || 'sel', txt, cx, { notify, toastTitle: '선택 텍스트 복사됨' });
+            view.activeSel = null;
+          })
+          .child('📋 선택 복사'))
+        .child(h_flex().id('sel-clear-btn').px(6).py(3).rounded(6).cursor_pointer().flex_shrink(0)
+          .bg(t.surface).border(1).border_color(t.border).text_size(10.5).text_color(t.muted)
+          .hover((st) => st.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { view.activeSel = null; cx.notify(); })
+          .child('✕ 해제'))
+    ))
     .when(slashOpen, (e) => e.child(renderSlashMenu(ctx)))
     .when(Boolean(mentionOpen), (e) => e.child(renderMentionMenu(ctx)))
+    .when(Boolean(fileOpen), (e) => e.child(renderFileMentionMenu(ctx)))
     .child(
-      v_flex().id('composer-drop').mx(18).mb(14).mt((slashOpen || mentionOpen) ? 0 : 6).rounded(10)
+      v_flex().id('composer-drop').mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(10)
         .border(1).border_color(view.inputFocused ? t.accent : t.input)
         .bg(t.surface)
         .on_drop((e, cx) => {
@@ -82,16 +110,24 @@ export const renderComposer = (ctx) => {
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .child(
           div().id('composer-box').w_full().min_w(0)
-            .key_context((slashOpen || mentionOpen) ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
+            .key_context(anyMenu ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
             .on_action('chat_layout_send', (_e, cx) => view.send(cx))
             .on_action('chat_layout_blur', () => view.ta?.blur())
             .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps()))
             .on_action('chat_layout_voice_toggle', (_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
-            .on_action('chat_layout_slash_up', (_e, cx) => mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx))
-            .on_action('chat_layout_slash_down', (_e, cx) => mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx))
-            .on_action('chat_layout_slash_tab', (_e, cx) => mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false))
-            .on_action('chat_layout_slash_enter', (_e, cx) => mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, true))
-            .on_action('chat_layout_slash_esc', (_e, cx) => { if (mentionOpen) { view.mentionManualOpen = false; cx.notify(); } else view.closeSlashMenu(cx); })
+            .on_action('chat_layout_slash_up', (_e, cx) => fileOpen ? moveFileSel(view, fileItems, -1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx)))
+            .on_action('chat_layout_slash_down', (_e, cx) => fileOpen ? moveFileSel(view, fileItems, 1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx)))
+            .on_action('chat_layout_slash_tab', (_e, cx) => fileOpen ? insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx) : (mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false)))
+            .on_action('chat_layout_slash_enter', (_e, cx) => {
+              if (fileOpen) { if (fileItems.length) insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx); else view.send(cx); return; }
+              if (mentionOpen) { if (mentionItems.length) insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx); else view.send(cx); return; }
+              view.confirmSlashSel(cx, true);
+            })
+            .on_action('chat_layout_slash_esc', (_e, cx) => {
+              if (fileOpen) { view.fileManualOpen = false; view.fileDismissedAt = view.draft; cx.notify(); }
+              else if (mentionOpen) { view.mentionManualOpen = false; cx.notify(); }
+              else view.closeSlashMenu(cx);
+            })
             .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1))
             .on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
             .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1))
@@ -117,6 +153,13 @@ export const renderComposer = (ctx) => {
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
               .child(view.voiceState === 'recording' ? '● 녹음 중' : (view.voiceState === 'transcribing' ? '변환 중…' : '🎤')))
+            .child(h_flex().id('file-mention-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
+              .bg(fileOpen ? t.selected : t.raised)
+              .border(1).border_color(fileOpen ? t.accent : t.border)
+              .text_size(11).font_semibold().text_color(fileOpen ? t.accent : t.muted)
+              .hover((st) => st.bg(t.hover).text_color(t.foreground))
+              .on_click((_e, cx) => toggleFileMenu(view, target, channel?.folder || '', cx))
+              .child('@'))
             .when(provider !== 'generic', (e) => e.child(
               h_flex().id('slash-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
                 .bg(slashOpen ? t.selected : t.raised)
@@ -135,7 +178,7 @@ export const renderComposer = (ctx) => {
                 .on_click((_e, cx) => { view.mentionManualOpen = !view.mentionManualOpen; view.mentionSel = 0; cx.notify(); })
                 .child('#')
             ))
-            .child(div().text_size(10.5).text_color(t.dim).truncate().child(target?.isDori ? 'Ctrl+V 이미지 · # 채널 태그 · @ 파일 · Enter 전송' : `Ctrl+V 이미지 · / 커맨드 · Enter 전송 · ${toggleHint} 전환`))
+            .child(div().text_size(10.5).text_color(t.dim).truncate().child(target?.isDori ? 'Ctrl+V 이미지 · @ 파일 · # 채널 태그 · Enter 전송' : `Ctrl+V 이미지 · @ 파일 · / 커맨드 · Enter 전송 · ${toggleHint} 전환`))
             .child(div().flex_1())
             .child(h_flex().id('send-btn').px(12).py(4).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(canSend ? t.solid : t.raised)

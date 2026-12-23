@@ -1,0 +1,110 @@
+import { div } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import { run, setShared } from 'herdr';
+import { TARGET_KEY, describeAgent } from '../lib/channels.js';
+import { alpha } from '../lib/format.js';
+import { COMPACT_SIDEBAR_PX, isCompactSidebar } from '../lib/sidebar-groups.js';
+import { openLauncherOverlay } from './launcher.js';
+import { botAvatar, dot } from './primitives.js';
+
+export { COMPACT_SIDEBAR_PX, isCompactSidebar };
+
+const monogram = (name) => {
+  const parts = String(name || '')
+    .replace(/^[#@]+/, '')
+    .split(/[\s\-_/]+/)
+    .filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  const s = parts[0] || '?';
+  return s.slice(0, 2).toUpperCase();
+};
+
+const iconTile = (id, label, active, status, t, onClick) =>
+  div().id(id).relative().size(34).flex_shrink(0).rounded(8).cursor_pointer()
+    .flex().items_center().justify_center()
+    .bg(active ? t.selected : t.surface)
+    .border(1).border_color(active ? t.accent : t.border)
+    .text_size(11).font_semibold().text_color(active ? t.foreground : t.muted)
+    .hover((st) => st.bg(active ? t.selected : t.hover).border_color(t.accent))
+    .on_click(onClick)
+    .child(label)
+    .when(Boolean(status), (e) => e.child(
+      div().absolute().right(2).bottom(2).child(dot(status, t))
+    ));
+
+export const renderSidebarRail = (ctx) => {
+  const {
+    view, t, channel, allMachineGroups = [], blockedAgents = [],
+    doriTarget = null, doriSelected = false, chatAgents = [], paneMap,
+  } = ctx;
+
+  const spacesList = [];
+  for (const mg of allMachineGroups) {
+    for (const sp of mg.spaces || []) spacesList.push(sp);
+  }
+  const aggStatus = chatAgents.some((a) => a.status === 'blocked')
+    ? 'blocked'
+    : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done');
+
+  return v_flex().id('sidebar-root').size_full().bg(t.chrome).border_r(1).border_color(t.border)
+    .overflow_hidden().items_center()
+    .on_size_change((sz, cx) => {
+      const w = Math.round(sz?.width || 0);
+      if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) {
+        view.sidebarWidth = w;
+        cx.notify();
+      }
+    })
+    .child(v_flex().w_full().flex_shrink(0).py(8).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().id('sidebar-expand-btn').size(30).rounded(7).items_center().justify_center().cursor_pointer()
+        .bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted)
+        .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+        .on_click(() => run('layout.resize', { id: 'sidebar', px: 220 }))
+        .child('»'))
+      .child(h_flex().id('sidebar-rail-new').size(30).rounded(7).items_center().justify_center().cursor_pointer()
+        .bg(t.surface).border(1).border_color(t.border).text_size(13).text_color(t.muted)
+        .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+        .on_click(() => openLauncherOverlay(channel))
+        .child('+')))
+    .child(v_flex().id('sidebar-rail-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full()
+      .overflow_y_scrollbar().items_center().gap(6).py(8)
+      .when(blockedAgents.length > 0, (e) => e.child(
+        h_flex().id('rail-blocked').size(34).flex_shrink(0).rounded(8).cursor_pointer()
+          .items_center().justify_center()
+          .bg(alpha(t.blocked, 0.22)).border(1).border_color(t.blocked)
+          .text_size(10.5).font_semibold().text_color(t.blocked)
+          .on_click((_e, cx) => {
+            const first = blockedAgents[0];
+            if (first) view.selectItem(describeAgent(first, paneMap), false, cx);
+          })
+          .child(`!${blockedAgents.length}`)
+      ))
+      .when(Boolean(doriTarget), (e) => e.child(
+        h_flex().id('rail-dori').size(34).flex_shrink(0).rounded(8).cursor_pointer()
+          .items_center().justify_center()
+          .bg(doriSelected ? t.selected : alpha(t.accent, 0.12))
+          .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
+          .hover((st) => st.border_color(t.accent))
+          .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
+          .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
+      ))
+      .children(spacesList.map(({ space: s, summary }) => {
+        const active = Boolean(s.active && !doriSelected);
+        return iconTile(
+          `rail-sp-${s.id}`,
+          monogram(s.name),
+          active,
+          summary?.aggStatus || s.status || 'idle',
+          t,
+          (_e, cx) => {
+            if (summary?.primaryItem) { view.selectItem(summary.primaryItem, false, cx); return; }
+            setShared(TARGET_KEY, null);
+            run('space.select', { id: s.id });
+            run('chat-layout.refresh');
+          },
+        );
+      })))
+    .child(v_flex().w_full().flex_shrink(0).py(8).gap(2).items_center().border_t(1).border_color(t.border)
+      .child(dot(aggStatus, t))
+      .child(div().text_size(9.5).text_color(t.muted).child(String(chatAgents.length))));
+};

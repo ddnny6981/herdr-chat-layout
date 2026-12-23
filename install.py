@@ -105,6 +105,14 @@ def install_files(repo_dir: Path, app_home: Path) -> int:
     theme_dst = app_home / "themes" / "tokyo-night.json"
     if not theme_dst.exists():
         shutil.copy2(repo_dir / "themes" / "tokyo-night.json", theme_dst)
+    else:
+        try:
+            tdata = json.loads(theme_dst.read_text(encoding="utf-8"))
+            if isinstance(tdata, dict) and tdata.get("selection") == "#292e42":
+                tdata["selection"] = "#3b5998"
+                theme_dst.write_text(json.dumps(tdata, indent=2) + "\n", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
     merge_keys(app_home / "keys.json", repo_dir / "keys.chat.json")
     return sum(1 for p in mod_dst.rglob("*") if p.is_file())
 

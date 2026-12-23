@@ -169,3 +169,30 @@ export const probeSlashCommands = async (target, providerOverride) => {
   }
   return [];
 };
+
+export const probeWorkspaceFiles = async (target, fallbackCwd = '') => {
+  if (checking()) return [];
+  const cwd = String((target?.isDori ? '' : (target?.cwd || target?.folder)) || fallbackCwd || '').trim();
+  const machine = target?.isDori ? null : (target?.machine || (target?.address?.includes('/') ? target.address.split('/')[0] : null));
+  const dir = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
+  let src = scriptCache.get('files');
+  if (!src) {
+    src = await readTextFile(`${dir}/file_probe.py`);
+    if (src) scriptCache.set('files', src);
+  }
+  if (!src) return [];
+  const opts = machine ? { on: machine, timeout: 8000 } : { timeout: 8000 };
+  for (const py of ['python3', 'python']) {
+    const res = await exec(py, ['-c', src, cwd], opts).catch(() => null);
+    if (res?.code === 0 && res.stdout?.trim()) {
+      try {
+        const parsed = JSON.parse(res.stdout.trim());
+        return Array.isArray(parsed?.files) ? parsed.files : [];
+      } catch (err) {
+        if (err instanceof SyntaxError) return [];
+        throw err;
+      }
+    }
+  }
+  return [];
+};

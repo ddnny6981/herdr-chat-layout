@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  copyTextToClipboard,
+  handleTextSelectionChange,
+  isDarkColor,
+  resolveRightClickCopyText,
+  selectionHighlightColor,
+} from '../mods/chat-layout/lib/message-copy.js';
+
+test('selectionHighlightColor produces high-contrast RGBA hex for both dark and light themes', () => {
+  assert.equal(isDarkColor('#1a1b26'), true);
+  assert.equal(isDarkColor('#ffffff'), false);
+
+  const dark = selectionHighlightColor({ background: '#1a1b26', accent: '#7aa2f7' });
+  const light = selectionHighlightColor({ background: '#f8fafc', accent: '#2563eb' });
+  assert.match(dark, /^#7aa2f7[0-9a-f]{2}$/i);
+  assert.match(light, /^#2563eb[0-9a-f]{2}$/i);
+  assert.notEqual(dark.slice(-2), '00');
+  assert.notEqual(light.slice(-2), '00');
+});
+
+test('selection tracking, right-click resolution, and clipboard copy work cleanly', () => {
+  const view = { activeSel: null, copiedId: null };
+  let notifies = 0;
+  let clipboard = '';
+  let toast = null;
+  let timerCb = null;
+  const cx = {
+    write_to_clipboard: (t) => { clipboard = t; },
+    notify: () => { notifies += 1; },
+    timer: { after: (_ms, fn) => { timerCb = fn; } },
+  };
+
+  handleTextSelectionChange(view, 'msg-1', 'blk-1', { text: 'selected bit', range: { start: 2, end: 14 } }, cx);
+  assert.deepEqual(resolveRightClickCopyText(view, 'msg-1', 'full message'), { text: 'selected bit', partial: true });
+  assert.deepEqual(resolveRightClickCopyText(view, 'msg-2', 'other full'), { text: 'other full', partial: false });
+
+  copyTextToClipboard(view, 'msg-1', 'selected bit', cx, {
+    notify: (info) => { toast = info; },
+    toastTitle: '선택 텍스트 복사됨',
+  });
+  assert.equal(clipboard, 'selected bit');
+  assert.equal(view.copiedId, 'msg-1');
+  assert.equal(toast?.title, '선택 텍스트 복사됨');
+  assert.ok(notifies >= 2);
+
+  timerCb?.(cx);
+  assert.equal(view.copiedId, null);
+
+  handleTextSelectionChange(view, 'msg-1', 'blk-2', null, cx);
+  assert.equal(view.activeSel?.blockId, 'blk-1');
+  handleTextSelectionChange(view, 'msg-1', 'blk-1', null, cx);
+  assert.equal(view.activeSel, null);
+});

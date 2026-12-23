@@ -1,5 +1,5 @@
 import {
-  agents, checking, focused, hc, layout, panes, readTextFile, setShared, shared, spaces, terminals,
+  agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals,
 } from 'herdr';
 import {
   buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
@@ -63,10 +63,16 @@ export const publishSessionArtifacts = (
   if (!sameArtifactRef(prevArt, nextArt)) setShared(ARTIFACT_KEY, nextArt);
 };
 
+const READ_TEXT_PY = 'import os,sys; p=os.path.expanduser(sys.argv[1]); sys.stdout.write(open(p,"r",encoding="utf-8",errors="replace").read(524288)) if os.path.isfile(p) else sys.exit(1)';
+
 export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) => {
   const p = artOverride || propsObj || {};
-  const fp = normalizeFilePath(p.path || '');
+  let fp = normalizeFilePath(p.path || '');
   const machine = p.machine || null;
+  if (!machine && fp.startsWith('~/')) {
+    const h = String(home() || '').replace(/[\\/]+$/, '');
+    if (h) fp = `${h}/${fp.slice(2)}`;
+  }
   const key = `${fp}|${machine || ''}`;
   if (!fp) {
     view.artifactError = '파일 경로가 없습니다.';
@@ -82,6 +88,13 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
       if (text == null && machine) {
         const res = await hc(['file', 'read', '--on', machine, fp]).catch(() => null);
         if (res?.code === 0) text = res.stdout ?? '';
+      }
+      if (text == null) {
+        const opts = machine ? { on: machine, timeout: 8000 } : { timeout: 6000 };
+        for (const py of ['python3', 'python']) {
+          const res = await exec(py, ['-c', READ_TEXT_PY, fp], opts).catch(() => null);
+          if (res?.code === 0) { text = res.stdout ?? ''; break; }
+        }
       }
       if (view.artifactLoadedKey !== key) return;
       view.artifactContent = text ?? '';

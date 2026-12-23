@@ -1,10 +1,56 @@
 import { div } from 'gpui-kit';
 import { TextView, h_flex, v_flex } from 'gpui-base';
-import { alpha } from '../lib/format.js';
+import { alpha, baseName } from '../lib/format.js';
+import { IMG_EXT_RE, normalizeFilePath } from '../lib/media.js';
 import { computeColumnWidths, splitMarkdownBlocks } from '../lib/markdown-blocks.js';
+import { handleTextSelectionChange, selectionHighlightColor } from '../lib/message-copy.js';
 
 const cleanCellText = (raw) =>
   String(raw || '').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').trim();
+
+const handleMdLink = (url, cx, selCtx) => {
+  const raw = String(url || '').trim();
+  if (!raw) return;
+  if (/^https?:\/\//i.test(raw)) {
+    cx?.open_url?.(raw);
+    return;
+  }
+  const view = selCtx?.view;
+  if (!view) return;
+  const cleaned = normalizeFilePath(raw.replace(/#.*$/, ''));
+  if (!cleaned) return;
+  const machine = selCtx?.machine || null;
+  if (IMG_EXT_RE.test(cleaned)) {
+    const kind = machine ? 'remote' : 'local';
+    const key = `${kind}|${machine || ''}|${cleaned}`;
+    const entry = view.imgCache?.get?.(key);
+    if (entry?.status === 'ready' && entry.rel) {
+      view.openImageViewer(entry, { label: baseName(cleaned), src: cleaned, machine });
+      return;
+    }
+    view.imgCache?.ensure?.(cx, { key, src: cleaned, label: baseName(cleaned), kind, machine, explicit: true });
+    view.openImageViewer({ src: cleaned, label: baseName(cleaned) }, { src: cleaned, label: baseName(cleaned), machine });
+    return;
+  }
+  view.openArtifactViewer({ path: cleaned, name: baseName(cleaned), machine });
+};
+
+const attachInteractive = (el, blockId, t, selCtx) => {
+  let out = el.raw_html(false).selectable(true)
+    .on_link_click((url, cx) => handleMdLink(url, cx, selCtx));
+  if (selCtx?.view) {
+    out = out.on_selection_change((sel, cx) =>
+      handleTextSelectionChange(selCtx.view, selCtx.msgKey, blockId, sel, cx));
+    const active = selCtx.view.activeSel;
+    if (active?.blockId === blockId && active.range && active.range.end > active.range.start) {
+      out = out.highlight_range(active.range.start, active.range.end, selectionHighlightColor(t));
+    }
+  }
+  return out;
+};
+
+export const renderSelectableText = (id, text, t, selCtx = null) =>
+  attachInteractive(TextView.markdown(id, String(text || '')), id, t, selCtx);
 
 export const renderGfmTable = (idPrefix, block, t) => {
   const headers = block?.headers || [];
@@ -40,16 +86,16 @@ export const renderGfmTable = (idPrefix, block, t) => {
       )));
 };
 
-export const renderMarkdownBlocks = (idPrefix, text, t) => {
+export const renderMarkdownBlocks = (idPrefix, text, t, selCtx = null) => {
   const blocks = splitMarkdownBlocks(text);
   if (blocks.length === 0) return div();
   if (blocks.length === 1 && blocks[0].type === 'markdown') {
-    return TextView.markdown(idPrefix, blocks[0].text).raw_html(false).selectable(true);
+    return attachInteractive(TextView.markdown(idPrefix, blocks[0].text), idPrefix, t, selCtx);
   }
   return v_flex().w_full().min_w(0).gap(8)
     .children(blocks.map((blk, i) => (
       blk.type === 'table'
         ? renderGfmTable(`${idPrefix}-tbl-${i}`, blk, t)
-        : TextView.markdown(`${idPrefix}-md-${i}`, blk.text).raw_html(false).selectable(true)
+        : attachInteractive(TextView.markdown(`${idPrefix}-md-${i}`, blk.text), `${idPrefix}-md-${i}`, t, selCtx)
     )));
 };

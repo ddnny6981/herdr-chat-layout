@@ -3,6 +3,9 @@ import {
 } from './channels.js';
 import { buildMachineOptions, machineKey, normalizeMachine } from './launcher.js';
 
+export const COMPACT_SIDEBAR_PX = 135;
+export const isCompactSidebar = (width) => Boolean(Number(width) > 0 && Number(width) < COMPACT_SIDEBAR_PX);
+
 export const agentMachine = (address) => {
   const s = String(address || '');
   return s.includes('/') ? s.split('/')[0] : null;

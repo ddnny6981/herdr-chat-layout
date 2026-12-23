@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  applyFileMentionInsert,
+  detectFileMention,
+  filterFileCandidates,
+} from '../mods/chat-layout/lib/file-mentions.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'file_probe.py');
+
+test('detectFileMention handles plain, mid-sentence, emails, dismissedAt, and manualOpen', () => {
+  assert.deepEqual(detectFileMention('@'), { open: true, query: '', startIndex: 0, endIndex: 1 });
+  assert.deepEqual(detectFileMention('check @src/app'), { open: true, query: 'src/app', startIndex: 6, endIndex: 14 });
+  assert.equal(detectFileMention('mail user@example.com').open, false);
+  assert.equal(detectFileMention('see @src/app', false, 'see @src/app').open, false);
+  assert.deepEqual(detectFileMention('hello', true), { open: true, query: '', startIndex: 5, endIndex: 5 });
+});
+
+test('filterFileCandidates ranks exact basename, prefixes, substring, fuzzy, and shallow empty query', () => {
+  const files = ['a/b/c/deep.js', 'index.js', 'src/app.js', 'src/utils/app-helper.js', 'docs/readme.md', 'src/ap_p.js'];
+  const empty = filterFileCandidates(files, '');
+  assert.equal(empty[0], 'index.js');
+  assert.equal(empty[empty.length - 1], 'a/b/c/deep.js');
+
+  const ranked = filterFileCandidates(files, 'app.js');
+  assert.equal(ranked[0], 'src/app.js');
+
+  const fuzzy = filterFileCandidates(files, 'saj');
+  assert.ok(fuzzy.includes('src/app.js'));
+});
+
+test('applyFileMentionInsert inserts standard and space-containing paths cleanly', () => {
+  const d1 = detectFileMention('open @app');
+  assert.equal(applyFileMentionInsert('open @app', d1, 'src/app.js'), 'open @src/app.js ');
+
+  const d2 = detectFileMention('@doc');
+  assert.equal(applyFileMentionInsert('@doc', d2, 'docs/my file.md'), '@"docs/my file.md" ');
+});
+
+test('file_probe.py respects gitignore in git repos and prunes junk dirs otherwise', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-fprobe-'));
+  try {
+    const repo = path.join(tmp, 'repo');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'ignored.log\n');
+    fs.writeFileSync(path.join(repo, 'src', 'main.js'), 'ok\n');
+    fs.writeFileSync(path.join(repo, 'ignored.log'), 'skip\n');
+    execFileSync('git', ['init', '-q', repo]);
+    const gitOut = JSON.parse(execFileSync('python3', ['-B', PROBE, repo], { encoding: 'utf8' }));
+    assert.ok(gitOut.files.includes('src/main.js'));
+    assert.ok(!gitOut.files.includes('ignored.log'));
+
+    const plain = path.join(tmp, 'plain');
+    fs.mkdirSync(path.join(plain, 'node_modules', 'pkg'), { recursive: true });
+    fs.mkdirSync(path.join(plain, '__pycache__'), { recursive: true });
+    fs.mkdirSync(path.join(plain, 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(plain, 'node_modules', 'pkg', 'index.js'), '');
+    fs.writeFileSync(path.join(plain, '__pycache__', 'x.pyc'), '');
+    fs.writeFileSync(path.join(plain, 'lib', 'util.py'), '');
+    const walkOut = JSON.parse(execFileSync('python3', ['-B', PROBE, plain], { encoding: 'utf8' }));
+    assert.deepEqual(walkOut.files, ['lib/util.py']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -9,6 +9,7 @@ import { filterSidebarGroups, groupSessionsByMachine, isCollapsed, matchesDoriSe
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { badge, botAvatar, dot, miniStatusTag, sectionLabel } from './primitives.js';
 import { closeBtn, pinBtn, renderPinnedSection, renderSubRow } from './sidebar-pins.js';
+import { isCompactSidebar, renderSidebarRail } from './sidebar-rail.js';
 
 export const renderSidebar = (ctx) => {
   const { view, t, channel, allAgents, allPanes, paneMap, liveTerminals, activeTarget } = ctx;
@@ -32,6 +33,9 @@ export const renderSidebar = (ctx) => {
   const showDori = Boolean(doriTarget && matchesDoriSearch(doriTarget, searchQuery));
   const sq = searchQuery.trim().toLowerCase();
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked' && (!sq || [a.address, a.pane_name, a.space_name, a.program?.name].some((v) => v && String(v).toLowerCase().includes(sq))));
+  if (isCompactSidebar(view.sidebarWidth)) {
+    return renderSidebarRail({ view, t, channel, allMachineGroups, blockedAgents, doriTarget, doriSelected, chatAgents, paneMap });
+  }
 
   const chevron = (id, key, size, onToggle) => {
     const hidden = isCollapsed(col, key);
@@ -143,30 +147,41 @@ export const renderSidebar = (ctx) => {
 
   const sectionToggle = (id, key, label, count, accent = false) => {
     const hidden = !searching && isCollapsed(col, key);
-    return h_flex().id(id).px(14).pt(12).pb(3).gap(5).items_center().cursor_pointer()
+    return h_flex().id(id).px(12).pt(12).pb(3).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .on_click((_e, cx) => { toggleCollapsed(col, key); cx.notify(); })
-      .child(div().text_size(9.5).text_color(t.muted).child(hidden ? '▸' : '▾'))
-      .child(div().flex_1().text_size(10).font_semibold().text_color(accent ? t.accent : t.muted).child(label))
+      .child(div().flex_shrink(0).text_size(9.5).text_color(t.muted).child(hidden ? '▸' : '▾'))
+      .child(div().flex_1().min_w(0).truncate().text_size(10).font_semibold().text_color(accent ? t.accent : t.muted).child(label))
       .child(badge(String(count), t, accent));
   };
   const needsHidden = !searching && isCollapsed(col, 'sec:needs-answer');
   const directHidden = !searching && isCollapsed(col, 'sec:direct');
   const machinesHidden = !searching && isCollapsed(col, 'sec:machines');
 
-  return v_flex().size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
+  return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
-    .child(h_flex().h(64).flex_shrink(0).px(20).items_center().gap(4).border_b(1).border_color(t.border)
-      .child(div().flex_1().text_size(18).font_semibold().child('Launch team'))
+    .on_size_change((sz, cx) => {
+      const w = Math.round(sz?.width || 0);
+      if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) {
+        view.sidebarWidth = w;
+        cx.notify();
+      }
+    })
+    .child(h_flex().h(64).flex_shrink(0).px(12).items_center().gap(4).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).truncate().text_size(17).font_semibold().child('Launch team'))
       .when(hasDef, (e) => e.child(
-        h_flex().id('sidebar-quick-agent').size(24).rounded(5).items_center().justify_center().cursor_pointer()
+        h_flex().id('sidebar-quick-agent').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
           .text_size(12).text_color(t.accent).hover((st) => st.bg(t.hover))
           .on_click(() => quickLaunchDefault(channel))
           .child('⚡')
       ))
-      .child(h_flex().id('sidebar-new-tab').size(24).rounded(5).items_center().justify_center().cursor_pointer()
+      .child(h_flex().id('sidebar-new-tab').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
         .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => openLauncherOverlay(channel))
-        .child('+')))
+        .child('+'))
+      .child(h_flex().id('sidebar-compact-btn').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+        .text_size(12).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .on_click(() => run('layout.resize', { id: 'sidebar', px: 64 }))
+        .child('«')))
     .when(Boolean(view.sidebarSearchInput), (e) => e.child(
       h_flex().flex_shrink(0).px(10).py(7).gap(5).items_center().border_b(1).border_color(alpha(t.border, 0.7))
         .child(h_flex().flex_1().min_w(0).h(28).px(8).gap(5).items_center().rounded(6)
@@ -181,15 +196,14 @@ export const renderSidebar = (ctx) => {
           )))
     ))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).overflow_y_scrollbar().pb(12)
-      .child(h_flex().id('sidebar-all-activity').px(20).mt(10).py(4).gap(10).items_center().text_color(t.muted).cursor_pointer()
+      .child(h_flex().id('sidebar-all-activity').px(14).mt(10).py(4).gap(8).items_center().min_w(0).overflow_hidden().text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => {
           const first = chatAgents.find((a) => a.status === 'blocked');
           if (first) view.selectItem(describeAgent(first, paneMap), false, cx);
         })
-        .child(div().child('All activity'))
-        .child(div().flex_1())
-        .child(div().px(6).py(1).rounded(99).bg(chatAgents.some((a) => a.status === 'blocked') ? alpha(t.blocked, 0.25) : t.surface).text_size(11).text_color(chatAgents.some((a) => a.status === 'blocked') ? t.blocked : t.foreground).child(String(chatAgents.filter((a) => a.status === 'blocked').length))))
+        .child(div().flex_1().min_w(0).truncate().child('All activity'))
+        .child(div().flex_shrink(0).px(6).py(1).rounded(99).bg(chatAgents.some((a) => a.status === 'blocked') ? alpha(t.blocked, 0.25) : t.surface).text_size(11).text_color(chatAgents.some((a) => a.status === 'blocked') ? t.blocked : t.foreground).child(String(chatAgents.filter((a) => a.status === 'blocked').length))))
       .when(blockedAgents.length > 0, (el) => el
         .child(sectionToggle('sec-needs-hdr', 'sec:needs-answer', 'NEEDS ANSWER', blockedAgents.length, true))
         .when(!needsHidden, (x) => x.children(blockedAgents.map((a) => {
@@ -214,8 +228,8 @@ export const renderSidebar = (ctx) => {
           .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
           .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
           .child(v_flex().flex_1().min_w(0).gap(1)
-            .child(h_flex().gap(5).items_center()
-              .child(div().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
+            .child(h_flex().gap(5).items_center().min_w(0).overflow_hidden()
+              .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
               .child(badge(doriTarget.machine || 'local', t, true)))
             .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : 'Direct channel · ~/.dori')))
           .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
@@ -225,15 +239,15 @@ export const renderSidebar = (ctx) => {
           div().px(14).py(16).text_size(11.5).text_color(t.dim).child('검색 결과가 없습니다.')
         ))
         .children(machineRows)))
-    .child(h_flex().h(48).flex_shrink(0).px(16).gap(6).items_center().border_t(1).border_color(t.border)
+    .child(h_flex().h(48).flex_shrink(0).px(12).gap(6).items_center().min_w(0).overflow_hidden().border_t(1).border_color(t.border)
       .child(dot(chatAgents.some((a) => a.status === 'blocked') ? 'blocked' : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done'), t))
-      .child(div().text_size(11).text_color(t.muted).child(`${allMachineGroups.length}M · ${chatAgents.length}A`))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`${allMachineGroups.length}M · ${chatAgents.length}A`))
       .when(chatAgents.some((a) => a.status === 'working'), (e) => e.child(
-        div().px(5).py(1).rounded(4).bg(alpha(t.working || t.accent, 0.16)).text_size(9.5).font_semibold().text_color(t.working || t.accent)
+        div().flex_shrink(0).px(5).py(1).rounded(4).bg(alpha(t.working || t.accent, 0.16)).text_size(9.5).font_semibold().text_color(t.working || t.accent)
           .child(`${chatAgents.filter((a) => a.status === 'working').length} 작업중`)
       ))
       .when(chatAgents.some((a) => a.status === 'blocked'), (e) => e.child(
-        div().px(5).py(1).rounded(4).bg(alpha(t.blocked, 0.2)).text_size(9.5).font_semibold().text_color(t.blocked)
+        div().flex_shrink(0).px(5).py(1).rounded(4).bg(alpha(t.blocked, 0.2)).text_size(9.5).font_semibold().text_color(t.blocked)
           .child(`${chatAgents.filter((a) => a.status === 'blocked').length} 대기`)
       )));
 };

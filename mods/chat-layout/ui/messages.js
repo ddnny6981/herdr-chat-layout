@@ -1,13 +1,37 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { hc, notify } from 'herdr';
+import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { alpha, shortTimeHHMM } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
+import { copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
 import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
-import { renderMarkdownBlocks } from './table-view.js';
+import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 
 const CAT_ICON = { read: '○', edit: '✎', command: '$', other: '·' };
+
+const copyBtn = (msgKey, text, view, t) => {
+  const copied = view.copiedId === msgKey;
+  return h_flex().id(`cp-${msgKey}`).px(5).py(1).rounded(4).cursor_pointer().flex_shrink(0)
+    .text_size(9.5).text_color(copied ? (t.done || t.accent) : t.dim)
+    .hover((st) => st.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      copyTextToClipboard(view, msgKey, text, cx);
+    })
+    .child(copied ? '✓ 복사됨' : '복사');
+};
+
+const onRightCopy = (msgKey, text, view) => (_e, cx) => {
+  cx.stop_propagation();
+  const res = resolveRightClickCopyText(view, msgKey, text);
+  copyTextToClipboard(view, msgKey, res.text, cx, {
+    notify,
+    toastTitle: res.partial ? '선택 텍스트 복사됨' : '메시지 복사됨',
+  });
+};
 
 const renderImageStrip = (view, refs, keyPrefix, t) => {
   if (!refs?.length) return null;
@@ -92,15 +116,21 @@ export const buildFeedChildren = (ctx) => {
         ))
       : null;
     const turnTime = shortTimeHHMM(turn.at);
+    const msgKey = `turn-${target?.address || 'x'}-${idx}`;
+    const selCtx = { view, msgKey, machine: targetMachine };
     if (turn.role === 'user') {
       children.push(
         h_flex().gap(10).items_start().justify_end()
           .child(v_flex().max_w(620).gap(3).items_end()
             .child(h_flex().gap(6).items_center()
+              .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
               .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
               .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
             .when(Boolean(text), (e) => e.child(
-              div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground).child(text)
+              div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
+                .text_size(12.5).text_color(t.foreground)
+                .on_mouse_down('right', onRightCopy(msgKey, text, view))
+                .child(renderSelectableText(msgKey, text, t, selCtx))
             ))
             .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
       );
@@ -118,11 +148,13 @@ export const buildFeedChildren = (ctx) => {
             .when(Boolean(target?.tabLabel), (e) => e.child(badge(target.tabLabel, t, false)))
             .when(Boolean(turn.model), (e) => e.child(badge(turn.model, t, false)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime)))
-            .when(turn.role === 'output', (e) => e.child(badge('LIVE SCREEN', t, false))))
+            .when(turn.role === 'output', (e) => e.child(badge('LIVE SCREEN', t, false)))
+            .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t))))
           .when(Boolean(workEl), (e) => e.child(workEl))
           .when(Boolean(text), (e) => e.child(
             div().w_full().min_w(0).px(12).py(9).rounded(9).bg(t.surface).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
-              .child(renderMarkdownBlocks(`turn-${target?.address || 'x'}-${idx}`, text, t))
+              .on_mouse_down('right', onRightCopy(msgKey, text, view))
+              .child(renderMarkdownBlocks(msgKey, text, t, selCtx))
           ))
           .when(Boolean(artStrip), (e) => e.child(artStrip))
           .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
@@ -135,15 +167,19 @@ export const buildFeedChildren = (ctx) => {
     }));
     const attFiles = (m.attachments || []).filter((a) => !a.isImage);
     const sentImgStrip = renderImageStrip(view, attImgs, `sent-${m.id}`, t);
+    const sentKey = `sent-${m.id}`;
     children.push(
       h_flex().gap(10).items_start().justify_end()
         .child(v_flex().max_w(580).gap(3).items_end()
           .child(h_flex().gap(6).items_center()
+            .when(Boolean(m.text), (e) => e.child(copyBtn(sentKey, m.text, view, t)))
             .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
             .child(div().text_size(9.5).text_color(t.dim).child(m.time))
             .child(div().text_size(9.5).text_color(m.status === 'error' ? t.blocked : m.status === 'sending' ? t.working : t.done).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
           .when(Boolean(m.text), (e) => e.child(
-            div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? t.blocked : alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground).child(m.text)
+            div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? t.blocked : alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground)
+              .on_mouse_down('right', onRightCopy(sentKey, m.text, view))
+              .child(renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine }))
           ))
           .when(attFiles.length > 0, (e) => e.child(
             h_flex().gap(6).flex_wrap().justify_end().children(attFiles.map((f) =>
@@ -169,7 +205,15 @@ export const buildFeedChildren = (ctx) => {
         .child(h_flex().gap(8).items_center()
           .child(dot('working', t))
           .child(div().flex_1().min_w(0).text_size(11.5).font_semibold().text_color(t.foreground).truncate().child(label))
-          .when(verbose, (e) => e.child(badge('VERBOSE', t, true))))
+          .when(verbose, (e) => e.child(badge('VERBOSE', t, true)))
+          .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
+            h_flex().id('live-esc-btn').px(7).py(2).rounded(5).cursor_pointer().flex_shrink(0)
+              .bg(alpha(t.blocked, 0.14)).border(1).border_color(alpha(t.blocked, 0.55))
+              .text_size(10).font_semibold().text_color(t.blocked)
+              .hover((st) => st.bg(alpha(t.blocked, 0.24)).border_color(t.blocked))
+              .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
+              .child('Esc 중단')
+          )))
         .when(Boolean(nativeState?.activeTodoPreview), (e) => e.child(
           div().text_size(10.5).text_color(t.muted).truncate().child(`▸ ${nativeState.activeTodoPreview}`)
         ))
@@ -188,7 +232,8 @@ export const buildFeedChildren = (ctx) => {
         .when(verbose && Boolean(liveAct.streamingText), (e) => e.child(
           div().w_full().min_w(0).px(10).py(7).rounded(7).bg(t.surface).border(1).border_color(t.border)
             .text_size(12).text_color(t.foreground)
-            .child(renderMarkdownBlocks(`live-stream-${target?.address || 'x'}`, liveAct.streamingText, t))
+            .on_mouse_down('right', onRightCopy(`live-${target?.address || 'x'}`, liveAct.streamingText, view))
+            .child(renderMarkdownBlocks(`live-stream-${target?.address || 'x'}`, liveAct.streamingText, t, { view, msgKey: `live-${target?.address || 'x'}`, machine: targetMachine }))
         ))
         .when(!verbose && Boolean(liveAct.running || liveAct.thought), (e) => e.child(
           div().text_size(10.5).text_color(t.muted).truncate().child(liveAct.running || liveAct.thought)

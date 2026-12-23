@@ -9,11 +9,13 @@ import { detectPendingPrompt } from '../mods/chat-layout/lib/prompt-detect.js';
 import {
   buildSubmissionPlan,
   draftProgress,
+  handleAnswerKey,
   isInteractionLocked,
   resolveActivePrompt,
   setDraftStep,
   toggleDraftOption,
 } from '../mods/chat-layout/lib/answer-state.js';
+import { mapKeyEventToHcKey } from '../mods/chat-layout/lib/answer-dispatch.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'agy_probe.py');
@@ -167,7 +169,7 @@ test('answer-state stages drafts, freezes against flicker, and compiles submissi
   toggleDraftOption(dRetry, 0, 1, false);
   toggleDraftOption(dRetry, 1, 2, false);
   assert.equal(draftProgress(dRetry).ready, true);
-  assert.deepEqual(buildSubmissionPlan(dRetry), { mode: 'keys-seq', steps: [['1', 'enter'], ['2', 'enter']] });
+  assert.deepEqual(buildSubmissionPlan(dRetry), { mode: 'keys-seq', steps: [['enter'], ['down', 'enter']] });
 
   const drafts2 = new Map();
   const multiQ = detectPendingPrompt({
@@ -181,8 +183,49 @@ test('answer-state stages drafts, freezes against flicker, and compiles submissi
   toggleDraftOption(d2, 0, 1, true);
   assert.deepEqual(d2.selections[0], [3]);
   toggleDraftOption(d2, 0, 2, true);
-  assert.deepEqual(buildSubmissionPlan(d2), { mode: 'text', text: 'Q1. Pick features\n- Sync\n- UI' });
+  assert.deepEqual(buildSubmissionPlan(d2), { mode: 'keys-seq', steps: [['down', 'space', 'down', 'space', 'enter']] });
 
   d2.dismissedSig = d2.sig;
   assert.equal(resolveActivePrompt(drafts2, 't2', multiQ, 'blocked'), null);
+});
+
+test('checkbox detection, screenTail, handleAnswerKey, and mapKeyEventToHcKey work like terminal TUIs', () => {
+  const cb = detectPendingPrompt({
+    status: 'blocked',
+    rawScreen: 'Select plugins:\n> [ ] alpha\n  [x] beta\n  [ ] gamma\nSpace to toggle, Enter to confirm',
+  });
+  assert.equal(cb?.kind, 'questions');
+  assert.equal(cb?.multi, true);
+  assert.equal(cb?.questions?.[0]?.options?.length, 3);
+  assert.ok(Array.isArray(cb?.screenTail) && cb.screenTail.length > 0);
+
+  const drafts = new Map();
+  const twoQ = detectPendingPrompt({
+    status: 'blocked',
+    nativePrompt: {
+      questions: [
+        { question: 'Q1', options: ['Opt A', 'Opt B'], multi: false },
+        { question: 'Q2', options: ['X', 'Y'], multi: true },
+      ],
+    },
+  });
+  resolveActivePrompt(drafts, 't7', twoQ, 'blocked');
+  const d = drafts.get('t7');
+  assert.equal(handleAnswerKey(d, { key: 'down' }).handled, true);
+  assert.equal(d.cursors[0], 1);
+  assert.equal(handleAnswerKey(d, { key: '2', keyChar: '2' }).handled, true);
+  assert.deepEqual(d.selections[0], [2]);
+  assert.equal(handleAnswerKey(d, { key: 'right' }).handled, true);
+  assert.equal(d.step, 1);
+  assert.equal(handleAnswerKey(d, { key: 'space', keyChar: ' ' }).handled, true);
+  assert.deepEqual(d.selections[1], [1]);
+  assert.equal(handleAnswerKey(d, { key: 'enter' }).action, 'submit');
+  assert.deepEqual(handleAnswerKey(d, { key: 'escape' }), { handled: true, action: 'send-key', keys: ['esc'] });
+
+  assert.equal(mapKeyEventToHcKey({ key: 'up' }), 'up');
+  assert.equal(mapKeyEventToHcKey({ key: 'return' }), 'enter');
+  assert.equal(mapKeyEventToHcKey({ key: 'escape' }), 'esc');
+  assert.equal(mapKeyEventToHcKey({ key: ' ', key_char: ' ' }), 'space');
+  assert.equal(mapKeyEventToHcKey({ key: 'tab', modifiers: { shift: true } }), 'shift+tab');
+  assert.equal(mapKeyEventToHcKey({ key: 'c', modifiers: { control: true } }), 'ctrl+c');
 });

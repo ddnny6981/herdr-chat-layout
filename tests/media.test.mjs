@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { decodeBase64, fmtQuotedPath, fnvHash, homeRel, parsePutPath } from '../mods/chat-layout/lib/format.js';
-import { extractArtifactLinks, extractImages, mergeTurnMedia } from '../mods/chat-layout/lib/media.js';
+import { ImageCacheManager, extractArtifactLinks, extractImages, mergeTurnMedia } from '../mods/chat-layout/lib/media.js';
 
 test('extractImages resolves markdown, file URI, https, home-relative, and cwd-relative paths', () => {
   const txt = [
@@ -62,4 +65,36 @@ test('extractImages and extractArtifactLinks handle Windows drive paths and file
   assert.equal(arts.length, 2);
   assert.equal(arts[0].path, 'C:/Users/demo/GATE_RESULT.md');
   assert.equal(arts[1].path, 'E:\\repo\\config.json');
+});
+
+test('ImageCacheManager.fetchOne copies local images via exec without fs.stat or fs.copyFile', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-media-'));
+  try {
+    const src = path.join(tmp, 'src.png');
+    const dst = path.join(tmp, 'cache', 'out.png');
+    fs.writeFileSync(src, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const calls = [];
+    const mgr = new ImageCacheManager({
+      checking: () => false,
+      appHome: () => tmp,
+      fs: {
+        mkdir: async (dir) => { fs.mkdirSync(dir, { recursive: true }); },
+        writeFile: async (p, data) => { fs.writeFileSync(p, data); },
+      },
+      exec: async (bin, args) => {
+        calls.push([bin, args]);
+        if (bin === 'python3') {
+          fs.copyFileSync(src, dst);
+          return { code: 0, stdout: '', stderr: '' };
+        }
+        return { code: 1, stdout: '', stderr: '' };
+      },
+    });
+    const ok = await mgr.fetchOne({ kind: 'local', src }, path.join(tmp, 'cache'), dst);
+    assert.equal(ok, true);
+    assert.equal(fs.existsSync(dst), true);
+    assert.equal(calls[0][0], 'python3');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

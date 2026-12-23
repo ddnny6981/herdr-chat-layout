@@ -8,13 +8,20 @@ import { badge, dot } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
 
 export const renderTopBar = (ctx) => {
-  const { t } = ctx;
+  const { t, sidebarHidden } = ctx;
   const currentTheme = String(settings()?.theme || 'theme');
   const currentLayout = String(shared('layout') || 'chat');
   const apMode = shared(APPEARANCE_KEY);
   const stopDrag = (_e, cx) => cx.stop_propagation();
-  return h_flex().size_full().items_center().bg(t.canvas).text_color(t.foreground).px(16).gap(12)
+  return h_flex().size_full().items_center().bg(t.canvas).text_color(t.foreground).px(12).gap(10)
     .border_b(1).border_color(t.border)
+    .child(h_flex().id('top-sidebar-btn').h(26).px(8).items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(sidebarHidden ? t.selected : t.surface).border(1).border_color(sidebarHidden ? t.accent : t.border)
+      .text_size(12).text_color(sidebarHidden ? t.accent : t.muted)
+      .hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down('left', stopDrag)
+      .on_click(() => run('layout.toggle', { id: 'sidebar' }))
+      .child('◧'))
     .child(div().text_size(14.5).font_semibold().child('herdr / team chat'))
     .child(div().flex_1())
     .child(h_flex().w(340).h(26).px(12).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()

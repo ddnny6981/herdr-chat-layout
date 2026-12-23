@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildInspectorBundle, nextSidebarToggle } from '../mods/chat-layout/lib/artifact-state.js';
-import { filterSidebarGroups, matchesDoriSearch } from '../mods/chat-layout/lib/sidebar-groups.js';
+import { filterSidebarGroups, isCompactSidebar, matchesDoriSearch } from '../mods/chat-layout/lib/sidebar-groups.js';
 
 test('nextSidebarToggle opens, switches tabs, and toggles closed cleanly', () => {
   assert.deepEqual(nextSidebarToggle({ hidden: true, currentTab: 'artifacts', clickedTab: 'todos' }), { show: true, tab: 'todos' });
@@ -53,4 +53,12 @@ test('filterSidebarGroups and matchesDoriSearch filter machines, spaces, agents,
   assert.equal(byAgent.groups[0].spaces[0].space.name, 'billing-api');
   assert.equal(matchesDoriSearch({ name: 'Dori', machine: 'node-b' }, '도리'), true);
   assert.equal(matchesDoriSearch({ name: 'Dori', machine: 'node-b' }, 'missing'), false);
+});
+
+test('isCompactSidebar switches cleanly below 135px', () => {
+  assert.equal(isCompactSidebar(0), false);
+  assert.equal(isCompactSidebar(56), true);
+  assert.equal(isCompactSidebar(134), true);
+  assert.equal(isCompactSidebar(135), false);
+  assert.equal(isCompactSidebar(210), false);
 });
