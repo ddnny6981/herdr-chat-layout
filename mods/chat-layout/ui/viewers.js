@@ -1,15 +1,19 @@
 import { div, image } from 'gpui-kit';
 import { TextView, h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, props, run, setShared } from 'herdr';
-import { ARTIFACT_KEY } from '../lib/channels.js';
-import { baseName, fnvHash } from '../lib/format.js';
+import { closeOverlay, props, run, setShared, shared } from 'herdr';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY } from '../lib/channels.js';
+import { alpha, baseName, fnvHash } from '../lib/format.js';
+import { IMG_EXT_RE } from '../lib/media.js';
+import { badge } from './primitives.js';
 
 const actionBtn = (id, label, t, onClick) =>
-  h_flex().id(id).h(26).px(8).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+  h_flex().id(id).h(26).px(7).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
     .bg(t.surface).border(1).border_color(t.border).text_size(11).font_medium().text_color(t.muted)
     .hover((st) => st.bg(t.hover).text_color(t.foreground))
     .on_click(onClick)
     .child(label);
+
+const isImgArt = (art) => art?.kind === 'image' || IMG_EXT_RE.test(String(art?.path || art?.name || ''));
 
 export const renderImageViewer = (ctx) => {
   const { view, t } = ctx;
@@ -19,23 +23,17 @@ export const renderImageViewer = (ctx) => {
   const label = String(p.label || baseName(rel));
   const src = String(p.src || rel);
   const zoom = view.viewerZoom || 1;
-  const zBtn = (id, text, onClick) =>
-    h_flex().id(id).h(26).px(8).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-      .bg(t.surface).border(1).border_color(t.border).text_size(11.5).text_color(t.foreground)
-      .hover((st) => st.bg(t.hover))
-      .on_click(onClick)
-      .child(text);
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
-    .child(h_flex().h(46).flex_shrink(0).px(14).gap(8).items_center().border_b(1).border_color(t.border)
+    .child(h_flex().h(46).flex_shrink(0).px(14).gap(6).items_center().border_b(1).border_color(t.border)
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(13).font_semibold().truncate().child(label))
         .child(div().text_size(10).text_color(t.dim).truncate().child(src)))
-      .child(zBtn('iv-minus', '−', (_e, cx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); cx.notify(); }))
-      .child(div().w(44).text_center().text_size(11).text_color(t.muted).child(`${Math.round(zoom * 100)}%`))
-      .child(zBtn('iv-plus', '+', (_e, cx) => { view.viewerZoom = Math.min(4, Math.round((zoom + 0.25) * 100) / 100); cx.notify(); }))
-      .child(zBtn('iv-fit', 'Fit', (_e, cx) => { view.viewerZoom = 1; cx.notify(); }))
-      .child(zBtn('iv-close', '✕', () => { if (overlayId) closeOverlay(overlayId); })))
+      .child(actionBtn('iv-minus', '−', t, (_e, cx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); cx.notify(); }))
+      .child(div().w(42).text_center().text_size(11).text_color(t.muted).child(`${Math.round(zoom * 100)}%`))
+      .child(actionBtn('iv-plus', '+', t, (_e, cx) => { view.viewerZoom = Math.min(4, Math.round((zoom + 0.25) * 100) / 100); cx.notify(); }))
+      .child(actionBtn('iv-fit', 'Fit', t, (_e, cx) => { view.viewerZoom = 1; cx.notify(); }))
+      .child(actionBtn('iv-close', '✕', t, () => { if (overlayId) closeOverlay(overlayId); })))
     .child(v_flex().id('iv-scroll').track_scroll(view.artifactScroll).flex_1().min_h(0).overflow_y_scrollbar().p(16).items_center().justify_center().bg(t.background)
       .when(Boolean(rel), (e) => e.child(image(rel).w(Math.round(820 * zoom)).h(Math.round(520 * zoom))))
       .when(!rel, (e) => e.child(div().text_size(12).text_color(t.muted).child('이미지를 표시할 수 없습니다.'))));
@@ -45,48 +43,70 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const { view, t } = ctx;
   const p = props() || {};
   const overlayId = p.overlay;
-  const art = ctx.art || { path: p.path || '', name: p.name || '', machine: p.machine || null };
+  const art = ctx.art || { path: p.path || '', name: p.name || '', machine: p.machine || null, kind: p.kind || '' };
   const path = String(art.path || '');
   const name = String(art.name || baseName(path || 'artifact'));
-  const bodyText = /\.json$/i.test(name) && view.artifactContent
-    ? `\`\`\`json\n${view.artifactContent}\n\`\`\``
-    : view.artifactContent;
+  const imgMode = Boolean(path) && isImgArt(art);
+  const imgKind = art.machine ? 'remote' : 'local';
+  const imgKey = imgMode ? `${imgKind}|${imgKind === 'remote' ? art.machine : ''}|${path}` : '';
+  const cached = imgMode ? view.imgCache.get(imgKey) : null;
+  const rel = cached?.status === 'ready' ? cached.rel : (art.rel || '');
+  const zoom = view.viewerZoom || 1;
+  const listBundle = isSidebar ? (shared(ARTIFACT_LIST_KEY) || {}) : {};
+  const listItems = Array.isArray(listBundle.items) ? listBundle.items : [];
+  const listMachine = listBundle.machine || null;
+  const bodyText = /\.json$/i.test(name) && view.artifactContent ? `\`\`\`json\n${view.artifactContent}\n\`\`\`` : view.artifactContent;
   const mdId = `artifact-md-${isSidebar ? 'sb' : 'md'}-${fnvHash(path || name)}`;
   const scrollId = isSidebar ? 'av-sb-scroll' : 'av-md-scroll';
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(h_flex().h(46).flex_shrink(0).px(12).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(div().text_size(14).child('📄'))
+      .child(div().text_size(13).child(imgMode ? '🖼' : '📄'))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(12.5).font_semibold().truncate().child(name))
-        .child(div().text_size(10).text_color(t.dim).truncate().child(path || '선택된 아티팩트 없음')))
-      .when(isSidebar && Boolean(path), (e) => e.child(
-        actionBtn('av-popout', '⤢ 모달', t, () => view.openArtifactModal(art))
-      ))
-      .when(!isSidebar && Boolean(path), (e) => e.child(
-        actionBtn('av-dock', '◫ 사이드바', t, () => {
-          setShared(ARTIFACT_KEY, { path, name, machine: art.machine || null });
-          run('layout.show', { id: 'artifact-pane' });
-          if (overlayId) closeOverlay(overlayId);
-        })
-      ))
-      .when(Boolean(path), (e) => e.child(
-        actionBtn('av-reload', '↻', t, (_e, cx) => view.loadArtifact(cx, art, true))
-      ))
+        .child(div().text_size(10).text_color(t.dim).truncate().child(path || '사이드바 아티팩트')))
+      .when(imgMode, (e) => e
+        .child(actionBtn('av-zm', '−', t, (_e, cx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); cx.notify(); }))
+        .child(actionBtn('av-zp', '+', t, (_e, cx) => { view.viewerZoom = Math.min(4, Math.round((zoom + 0.25) * 100) / 100); cx.notify(); })))
+      .when(isSidebar && Boolean(path), (e) => e.child(actionBtn('av-popout', '⤢', t, () => view.openArtifactModal(art))))
+      .when(!isSidebar && Boolean(path), (e) => e.child(actionBtn('av-dock', '◫ 사이드바', t, () => {
+        setShared(ARTIFACT_KEY, { path, name, kind: art.kind || '', machine: art.machine || null, rel: rel || '' });
+        run('layout.show', { id: 'artifact-pane' });
+        if (overlayId) closeOverlay(overlayId);
+      })))
+      .when(Boolean(path) && !imgMode, (e) => e.child(actionBtn('av-reload', '↻', t, (_e, cx) => view.loadArtifact(cx, art, true))))
       .child(actionBtn(isSidebar ? 'av-sb-close' : 'av-close', '✕', t, () => {
         if (isSidebar) run('layout.hide', { id: 'artifact-pane' });
         else if (overlayId) closeOverlay(overlayId);
       })))
-    .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_h(0).w_full().overflow_y_scrollbar().p(16).bg(t.background)
-      .when(!path, (e) => e.child(div().text_size(12).text_color(t.dim).child('채팅의 아티팩트 링크나 Artifacts & Images 목록에서 파일을 클릭하세요.')))
-      .when(Boolean(path) && view.artifactLoading, (e) => e.child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…')))
-      .when(Boolean(path) && Boolean(view.artifactError), (e) => e.child(div().text_size(12).text_color(t.blocked).child(view.artifactError)))
-      .when(Boolean(path) && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (e) => e.child(
-        v_flex().w_full().min_w(0).child(
-          TextView.markdown(mdId, bodyText).raw_html(false).selectable(true)
-        )
+    .when(isSidebar && listItems.length > 0, (e) => e.child(
+      v_flex().id('av-list-scroll').max_h(160).flex_shrink(0).overflow_y_scrollbar().px(10).py(6).gap(3)
+        .border_b(1).border_color(alpha(t.border, 0.8)).bg(alpha(t.chrome, 0.7))
+        .children(listItems.slice(0, 40).map((item, idx) => {
+          const active = item.path === path;
+          const img = isImgArt(item);
+          return h_flex().id(`av-li-${idx}`).px(8).py(4).gap(6).items_center().rounded(6).cursor_pointer()
+            .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
+            .hover((st) => st.bg(active ? t.selected : t.hover))
+            .on_click(() => {
+              view.viewerZoom = 1;
+              setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: item.kind, machine: listMachine || null });
+            })
+            .child(div().text_size(10.5).child(img ? '🖼' : '📄'))
+            .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(active ? t.foreground : t.muted).child(item.name))
+            .child(badge(img ? 'img' : 'doc', t, active));
+        }))
+    ))
+    .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_h(0).w_full().overflow_y_scrollbar().p(14).bg(t.background)
+      .when(!path, (e) => e.child(div().text_size(12).text_color(t.dim).child('목록이나 채팅의 아티팩트/이미지를 클릭하면 여기서 바로 볼 수 있습니다.')))
+      .when(imgMode && Boolean(rel), (e) => e.child(image(rel).w(Math.round(420 * zoom)).h(Math.round(300 * zoom))))
+      .when(imgMode && !rel, (e) => e.child(div().text_size(12).text_color(t.muted).child(cached?.status === 'error' ? '이미지를 불러오지 못했습니다.' : '이미지 로딩 중…')))
+      .when(Boolean(path) && !imgMode && view.artifactLoading, (e) => e.child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…')))
+      .when(Boolean(path) && !imgMode && Boolean(view.artifactError), (e) => e.child(div().text_size(12).text_color(t.blocked).child(view.artifactError)))
+      .when(Boolean(path) && !imgMode && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (e) => e.child(
+        v_flex().w_full().min_w(0).child(TextView.markdown(mdId, bodyText).raw_html(false).selectable(true))
       ))
-      .when(Boolean(path) && !view.artifactLoading && !view.artifactError && !bodyText, (e) => e.child(
+      .when(Boolean(path) && !imgMode && !view.artifactLoading && !view.artifactError && !bodyText, (e) => e.child(
         div().text_size(12).text_color(t.dim).child('빈 파일입니다.')
       )));
 };

@@ -259,7 +259,7 @@ def main():
         "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl),
         "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths),
         "pendingPrompt": pending_prompt,
-    }, ensure_ascii=False))
+    }))
 
 
 if __name__ == "__main__":

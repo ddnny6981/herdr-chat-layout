@@ -1,12 +1,11 @@
 import {
   agents, checking, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals,
 } from 'herdr';
-import {
-  TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren, describeAgent,
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren, describeAgent,
   describeSubTerminal, findNode, isRealAgent, resolveTargetItem, wantsTerminalView,
 } from './channels.js';
-import { nowHHMM } from './format.js';
-import { extractImages, mergeTurnMedia } from './media.js';
+import { baseName, nowHHMM } from './format.js';
+import { IMG_EXT_RE, extractImages, mergeTurnMedia, normalizeFilePath } from './media.js';
 import { parseScreenTranscript } from './transcript.js';
 import { detectProvider, mergeProviderState, probeProvider } from '../providers/index.js';
 
@@ -165,6 +164,7 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
           view.imgCache.ensure(cx, { key: `${kind}|${kind === 'remote' ? machine : ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
         }
         const nextKey = `${next.turns?.length || 0}:${next.turns?.[next.turns.length - 1]?.text?.length || 0}`;
+        setShared(ARTIFACT_LIST_KEY, { machine, items: next.artifacts || [] });
         if (forceScroll || nextKey !== prevKey) view.scrollToBottom(cx, forceScroll);
       }
     } finally {
@@ -212,7 +212,7 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
 
 export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) => {
   const p = artOverride || propsObj || {};
-  const fp = String(p.path || '');
+  const fp = normalizeFilePath(p.path || '');
   const machine = p.machine || null;
   const key = `${fp}|${machine || ''}`;
   if (!fp) {
@@ -225,7 +225,11 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
   view.artifactError = null;
   cx.spawn(async (cx) => {
     try {
-      const text = await readTextFile(fp, machine ? { on: machine } : undefined);
+      let text = await readTextFile(fp, machine ? { on: machine } : undefined).catch(() => null);
+      if (text == null && machine) {
+        const res = await hc(['file', 'read', '--on', machine, fp]).catch(() => null);
+        if (res?.code === 0) text = res.stdout ?? '';
+      }
       view.artifactContent = text ?? '';
       view.artifactError = text == null ? '파일을 찾을 수 없습니다.' : null;
     } catch (err) {
@@ -233,6 +237,23 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
     } finally {
       view.artifactLoading = false;
       cx.notify();
+    }
+  });
+};
+
+export const runStartArtifactSync = (view, cx) => {
+  cx.timer.every(300, (cx) => {
+    const art = shared(ARTIFACT_KEY);
+    if (!art?.path) return;
+    const isImg = art.kind === 'image' || IMG_EXT_RE.test(String(art.path));
+    if (isImg) {
+      const k = art.machine ? 'remote' : 'local';
+      const key = `${k}|${k === 'remote' ? art.machine : ''}|${art.path}`;
+      if (!view.imgCache.get(key)) {
+        view.imgCache.ensure(cx, { key, src: art.path, label: art.name || baseName(art.path), kind: k, machine: art.machine || null, explicit: true });
+      }
+    } else if (`${art.path}|${art.machine || ''}` !== view.artifactLoadedKey) {
+      view.loadArtifact(cx, art, false);
     }
   });
 };

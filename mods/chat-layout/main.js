@@ -10,8 +10,8 @@ import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTe
 import { appendAttachments, makeSentEntry, uploadAndSend } from './lib/composer-actions.js';
 import {
   activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden,
-  runLoadArtifact, runNativeRefresh, runTranscriptRefresh, setExplicitView,
-  setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView,
+  runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh,
+  setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView,
 } from './lib/controller.js';
 import {
   confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu,
@@ -53,6 +53,7 @@ export default class Chat extends View {
     const role = props()?.role;
     if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
     if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
+    if (role === 'artifact-sidebar' && !checking()) this.startArtifactSync(cx);
     if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
     if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); this.startNavLoop(cx); this.startSyncLoop(cx); }
@@ -207,20 +208,27 @@ export default class Chat extends View {
     });
   }
 
-  openImageViewer(entry, ref) { if (entry?.rel) openOverlay({ mod: 'chat-layout', props: { role: 'image-viewer', rel: entry.rel, label: entry.label || ref?.label || 'Image', src: entry.src || ref?.src || '' }, kind: 'dialog', width: 900, height: 640 }); }
-  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), machine: art.machine || null }); run('layout.show', { id: 'artifact-pane' }); } }
-  openArtifactModal(art) { if (art?.path) { run('layout.hide', { id: 'artifact-pane' }); openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 }); } }
+  startArtifactSync(cx) { runStartArtifactSync(this, cx); }
+
+  openImageViewer(entry, ref) {
+    const p = entry?.src || ref?.src || '';
+    if (!p && !entry?.rel) return;
+    setShared(ARTIFACT_KEY, { path: p || entry.rel, name: entry?.label || ref?.label || 'Image', kind: 'image', machine: ref?.machine || null, rel: entry?.rel || '' });
+    run('layout.show', { id: 'artifact-pane' });
+  }
+  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }); run('layout.show', { id: 'artifact-pane' }); } }
+  openArtifactModal(art) {
+    if (!art?.path) return;
+    run('layout.hide', { id: 'artifact-pane' });
+    openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });
+  }
 
   render(_cx) {
     const t = theme(), role = props()?.role;
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });
     if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t }, false);
-    if (role === 'artifact-sidebar') {
-      const art = shared(ARTIFACT_KEY) || null;
-      if (art?.path && `${art.path}|${art.machine || ''}` !== this.artifactLoadedKey && !checking()) this.loadArtifact(_cx, art, false);
-      return renderArtifactViewer({ view: this, t, art }, true);
-    }
+    if (role === 'artifact-sidebar') return renderArtifactViewer({ view: this, t, art: shared(ARTIFACT_KEY) || null }, true);
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'launcher') return renderLauncherOverlay({ view: this, t });
     if (role === 'top') return renderTopBar({ t });
@@ -242,7 +250,7 @@ export default class Chat extends View {
       turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
       targetMachine: activeTarget?.machine || (activeTarget?.address?.includes('/') ? activeTarget.address.split('/')[0] : null),
       canSend: Boolean((this.draft.trim() || this.attachments.length) && activeTarget && !this.sending),
-      slashOpen, slashLoading: this.slashCatalog.isLoading(slashKey),
+      slashOpen, slashLoading: this.slashCatalog.isLoading(slashKey), artifactHidden: isHidden('artifact-pane'),
       slashItems: slashOpen ? filterSlashCommands(this.slashCatalog.getAny(slashKey), slashDet.query) : [],
       pendingPrompt: detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }),
     };

@@ -1,13 +1,28 @@
 import { baseName, decodeBase64, fnvHash, homeRel, imageExt, slashed } from './format.js';
 
 export const IMG_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>()]*)?$/i;
+const WIN_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 const MD_IMG_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
-const MD_ART_LINK_RE = /(?<!!)\[([^\]]+)\]\((file:\/\/[^\s)]+?\.(?:md|txt)(?:#[^)]*)?|\/[^\s)]+?\.(?:md|txt)(?:#[^)]*)?)\)/gi;
+const MD_ART_LINK_RE = /(?<!!)\[([^\]]+)\]\((file:\/\/[^\s)]+?\.(?:md|txt|json)(?:#[^)]*)?|(?:\/|[A-Za-z]:[\\/])[^\s)]+?\.(?:md|txt|json)(?:#[^)]*)?)\)/gi;
 const FILE_URI_IMG_RE = /file:\/\/[^\s"'<>()]+\.(?:png|jpe?g|gif|webp|bmp|svg)/gi;
 const URL_IMG_RE = /https?:\/\/[^\s"'<>()]+\.(?:png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>()]*)?/gi;
-const PATH_IMG_RE = /(?:^|[\s"'(\[<])((?:~\/|\/)[^\s"'<>()]+?\.(?:png|jpe?g|gif|webp|bmp|svg))(?=$|[\s"'),.:;\]>])/gim;
+const PATH_IMG_RE = /(?:^|[\s"'(\[<])((?:~\/|\/|[A-Za-z]:[\\/])[^\s"'<>()]+?\.(?:png|jpe?g|gif|webp|bmp|svg))(?=$|[\s"'),.:;\]>])/gim;
 const MAX_IMAGES_PER_TURN = 6;
 const REMOTE_B64_PY = 'import base64,os,sys; p=os.path.expanduser(sys.argv[1]); ok=os.path.isfile(p) and os.path.getsize(p)<=8388608; sys.stdout.write(base64.b64encode(open(p,"rb").read()).decode() if ok else "")';
+
+export const normalizeFilePath = (raw) => {
+  let s = String(raw || '').trim();
+  if (/^file:\/\//i.test(s)) {
+    s = s.slice(7);
+    try {
+      s = decodeURIComponent(s);
+    } catch (err) {
+      if (!(err instanceof URIError)) throw err;
+    }
+  }
+  if (/^\/[A-Za-z]:[\\/]/.test(s)) s = s.slice(1);
+  return s;
+};
 
 export const extractImages = (text, cwd, machine, homeDir = '') => {
   if (!text) return [];
@@ -21,15 +36,9 @@ export const extractImages = (text, cwd, machine, homeDir = '') => {
     if (/^https?:\/\//i.test(src)) {
       kind = 'url';
     } else if (/^file:\/\//i.test(src)) {
-      let decoded = src.slice(7);
-      try {
-        decoded = decodeURIComponent(decoded);
-      } catch (err) {
-        if (!(err instanceof URIError)) throw err;
-      }
-      src = decoded;
+      src = normalizeFilePath(src);
       kind = machine ? 'remote' : 'local';
-    } else if (src.startsWith('/') || src.startsWith('~/')) {
+    } else if (src.startsWith('/') || src.startsWith('~/') || WIN_DRIVE_RE.test(src)) {
       kind = machine ? 'remote' : 'local';
       if (kind === 'local' && src.startsWith('~/') && homeDir) {
         src = `${slashed(homeDir).replace(/\/+$/, '')}/${src.slice(2)}`;
@@ -71,16 +80,9 @@ export const mergeTurnMedia = (textRefs, mediaList, machine) => {
   const out = [...textRefs];
   for (const item of mediaList || []) {
     if (out.length >= MAX_IMAGES_PER_TURN) break;
-    let src = String(item?.path || item?.uri || '').trim();
-    if (!src) continue;
-    if (/^file:\/\//i.test(src)) {
-      src = src.slice(7);
-      try {
-        src = decodeURIComponent(src);
-      } catch (err) {
-        if (!(err instanceof URIError)) throw err;
-      }
-    }
+    const raw = String(item?.path || item?.uri || '').trim();
+    if (!raw) continue;
+    const src = normalizeFilePath(raw);
     const kind = /^https?:\/\//i.test(src) ? 'url' : (machine ? 'remote' : 'local');
     const key = `${kind}|${kind === 'remote' ? (machine || '') : ''}|${src}`;
     if (seen.has(key)) continue;
@@ -104,15 +106,7 @@ export const extractArtifactLinks = (text, machine) => {
   MD_ART_LINK_RE.lastIndex = 0;
   let m;
   while ((m = MD_ART_LINK_RE.exec(text)) !== null && out.length < 6) {
-    let rawPath = String(m[2] || '').replace(/#.*$/, '');
-    if (/^file:\/\//i.test(rawPath)) {
-      rawPath = rawPath.slice(7);
-      try {
-        rawPath = decodeURIComponent(rawPath);
-      } catch (err) {
-        if (!(err instanceof URIError)) throw err;
-      }
-    }
+    const rawPath = normalizeFilePath(String(m[2] || '').replace(/#.*$/, ''));
     if (!rawPath || seen.has(rawPath)) continue;
     seen.add(rawPath);
     out.push({ name: String(m[1] || baseName(rawPath)).trim() || baseName(rawPath), path: rawPath, machine: machine || null });
@@ -134,7 +128,7 @@ export class ImageCacheManager {
 
   ensure(cx, ref) {
     if (this.deps.checking() || !ref?.key || this.cache.has(ref.key)) return;
-    const appDir = this.deps.appHome().replace(/\/+$/, '');
+    const appDir = this.deps.appHome().replace(/[\\/]+$/, '');
     if (ref.kind === 'local') {
       const directRel = homeRel(ref.src, appDir);
       if (directRel) {
@@ -150,25 +144,24 @@ export class ImageCacheManager {
   async fetchOne(ref, cacheDir, absDst) {
     const { exec, fs } = this.deps;
     if (ref.kind === 'local') {
-      const res = await exec('sh', [
-        '-c',
-        'mkdir -p "$1" && [ -f "$2" ] && [ "$(wc -c < "$2")" -le 12582912 ] && cp -- "$2" "$3"',
-        '_', cacheDir, ref.src, absDst,
-      ], { timeout: 15000 });
-      return res.code === 0;
+      try {
+        const st = await fs.stat(ref.src);
+        if (!st?.isFile?.() || st.size > 12582912) return false;
+        await fs.mkdir(cacheDir, { recursive: true });
+        await fs.copyFile(ref.src, absDst);
+        return true;
+      } catch {
+        return false;
+      }
     }
     if (ref.kind === 'url') {
-      const res = await exec('sh', [
-        '-c',
-        'mkdir -p "$1" && curl -fsSL --max-time 10 --max-filesize 10485760 -o "$2" -- "$3"',
-        '_', cacheDir, absDst, ref.src,
-      ], { timeout: 15000 });
-      return res.code === 0;
+      const res = await exec('curl', ['-fsSL', '--max-time', '10', '--max-filesize', '10485760', '-o', absDst, '--', ref.src], { timeout: 15000 }).catch(() => null);
+      return res?.code === 0;
     }
     const attempts = [
-      ['sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 8388608 ] && base64 "$p"', '_', ref.src]],
       ['python3', ['-c', REMOTE_B64_PY, ref.src]],
       ['python', ['-c', REMOTE_B64_PY, ref.src]],
+      ['sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 8388608 ] && base64 "$p"', '_', ref.src]],
     ];
     for (const [cmd, args] of attempts) {
       const res = await exec(cmd, args, { on: ref.machine, timeout: 15000 }).catch(() => null);
@@ -189,7 +182,7 @@ export class ImageCacheManager {
     while (this.inFlight < 3 && this.queue.length > 0) {
       const ref = this.queue.shift();
       this.inFlight += 1;
-      const appDir = this.deps.appHome().replace(/\/+$/, '');
+      const appDir = this.deps.appHome().replace(/[\\/]+$/, '');
       const cacheDir = `${appDir}/data/chat-layout/img-cache`;
       const rel = `data/chat-layout/img-cache/${fnvHash(ref.key)}.${imageExt(ref.src)}`;
       const absDst = `${appDir}/${rel}`;

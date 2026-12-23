@@ -50,3 +50,16 @@ test('format helpers decode base64, parse hc put output, hash, and quote paths',
   assert.equal(homeRel('/other/x.png', '/app'), null);
   assert.equal(fnvHash('abc').length, 16);
 });
+
+test('extractImages and extractArtifactLinks handle Windows drive paths and file URIs', () => {
+  const imgs = extractImages('![w](file:///C:/Users/demo/brain/shot.png) and E:\\repo\\out.jpg', 'E:\\repo', 'winbox', 'C:\\Users\\demo');
+  assert.equal(imgs.length, 2);
+  assert.equal(imgs[0].src, 'C:/Users/demo/brain/shot.png');
+  assert.equal(imgs[0].machine, 'winbox');
+  assert.equal(imgs[1].src, 'E:\\repo\\out.jpg');
+
+  const arts = extractArtifactLinks('[gate](file:///C:/Users/demo/GATE_RESULT.md) and [cfg](E:\\repo\\config.json)', 'winbox');
+  assert.equal(arts.length, 2);
+  assert.equal(arts[0].path, 'C:/Users/demo/GATE_RESULT.md');
+  assert.equal(arts[1].path, 'E:\\repo\\config.json');
+});

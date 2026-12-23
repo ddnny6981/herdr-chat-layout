@@ -240,7 +240,7 @@ def discover(provider, cwd):
 def main():
     provider = (sys.argv[1] if len(sys.argv) > 1 else "generic").strip().lower()
     cwd = sys.argv[2] if len(sys.argv) > 2 else ""
-    print(json.dumps(discover(provider, cwd), ensure_ascii=False))
+    print(json.dumps(discover(provider, cwd)))
 
 
 if __name__ == "__main__":

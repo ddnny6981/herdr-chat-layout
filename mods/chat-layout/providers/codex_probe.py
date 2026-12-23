@@ -197,7 +197,7 @@ def main():
         "recentSubagents": [],
         "turns": turns,
         "artifacts": [],
-    }, ensure_ascii=False))
+    }))
 
 
 if __name__ == "__main__":

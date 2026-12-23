@@ -4,6 +4,7 @@ export const TARGET_KEY = 'chat-layout.target';
 export const APPEARANCE_KEY = 'chat-layout.appearance';
 export const VIEW_OVERRIDE_KEY = 'chat-layout.view-override';
 export const ARTIFACT_KEY = 'chat-layout.artifact';
+export const ARTIFACT_LIST_KEY = 'chat-layout.artifact-list';
 export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
 
 export const findNode = (node, id) => {

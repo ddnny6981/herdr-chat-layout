@@ -176,7 +176,7 @@ def main():
         "mem": mem, "goal": goal, "plan": ({k: plan[k] for k in ("name", "done", "total")} if plan else None),
         "dags": dags, "todos": todos, "todoDone": sum(1 for x in todos if x["status"] == "done"), "todoTotal": len(todos),
         "hcLanes": hc_lanes, "recentSubagents": [], "turns": [], "artifacts": artifacts,
-    }, ensure_ascii=False))
+    }))
 
 
 if __name__ == "__main__":
