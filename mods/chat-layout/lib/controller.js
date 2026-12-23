@@ -1,5 +1,5 @@
 import {
-  agents, checking, focused, hc, home, layout, panes, run, setShared, shared, spaces, terminals,
+  agents, checking, exec, focused, hc, home, layout, panes, run, setShared, shared, spaces, terminals,
 } from 'herdr';
 import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
@@ -7,6 +7,8 @@ import {
 import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren, describeAgent,
   describeSubTerminal, findNode, isRealAgent, resolveTargetItem, wantsTerminalView,
 } from './channels.js';
+import { refreshDoriTranscript } from './dori-client.js';
+import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { nowHHMM } from './format.js';
 import { extractImages, mergeTurnMedia } from './media.js';
 import { parseScreenTranscript } from './transcript.js';
@@ -31,14 +33,31 @@ export const setOverride = (address, mode) => {
 };
 
 export const getCurrentTarget = () => {
+  const saved = shared(TARGET_KEY);
+  const dori = shared(DORI_INFO_KEY);
+  if (isDoriAddress(saved) && dori?.detected) return makeDoriTarget(dori);
   const channel = activeSpace();
   const { allItems } = buildChannelItems(channel, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  return resolveTargetItem(channel, allItems, shared(TARGET_KEY), focused()?.terminal);
+  return resolveTargetItem(channel, allItems, saved, focused()?.terminal);
 };
 
 export const applyTargetView = (view, item, cx) => {
   if (!item) return;
   view.lastAutoSyncAddr = item.address;
+  if (item.isDori) {
+    publishSessionArtifacts(item, null, { loading: false, guardCurrent: false });
+    if (!isHidden('thread')) run('layout.hide', { id: 'thread' });
+    if (isHidden('feed')) run('layout.show', { id: 'feed' });
+    if (view.ta) {
+      view.focusComposer(cx);
+      view.refreshTranscript(cx, item.address, true);
+      view.scrollToBottom(cx, true);
+    } else {
+      run('chat-layout.focus-input');
+      run('chat-layout.refresh');
+    }
+    return;
+  }
   if (view.nativeData?.has?.(item.address)) {
     publishSessionArtifacts(item, view.nativeData.get(item.address), { loading: false, guardCurrent: false });
   } else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) {
@@ -66,6 +85,7 @@ export const applyTargetView = (view, item, cx) => {
 
 export const setExplicitView = (view, mode, cx) => {
   const target = getCurrentTarget();
+  if (target?.isDori && mode === 'terminal') return;
   if (mode === 'terminal') {
     if (isHidden('feed') && !isHidden('thread')) return;
     if (target && !target.isSubAgent) setOverride(target.address, target.isAgent ? 'terminal' : null);
@@ -191,6 +211,10 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
 
 export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => {
   if (checking() || !address || view.readingAddr === address) return;
+  if (isDoriAddress(address)) {
+    refreshDoriTranscript(view, cx, address, forceScroll, { exec, shared, setShared });
+    return;
+  }
   view.readingAddr = address;
   const prev = view.transcripts.get(address);
   if (!prev) {

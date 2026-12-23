@@ -1,10 +1,13 @@
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
-import { agents, appHome, checking, exec, focused, knownAgents, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as appWindow } from 'herdr';
+import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as appWindow } from 'herdr';
+import { isInteractionLocked, resolveActivePrompt } from './lib/answer-state.js';
 import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTerminalView } from './lib/channels.js';
-import { appendAttachments, makeSentEntry, uploadAndSend } from './lib/composer-actions.js';
+import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView } from './lib/controller.js';
+import { runInitDori } from './lib/dori-client.js';
+import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './lib/dori-state.js';
 import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
 import { baseName } from './lib/format.js';
 import { initImageViewer } from './lib/image-zoom.js';
@@ -30,8 +33,8 @@ import { renderArtifactViewer, renderImageViewer } from './ui/viewers.js';
 export default class Chat extends View {
   init(_props, cx) {
     Object.assign(this, {
-      sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(),
-      workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false,
+      sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(), answerDrafts: new Map(),
+      workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false, lastDoriPollAt: 0,
       inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(),
       bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
       lastAddr: null, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
@@ -48,9 +51,11 @@ export default class Chat extends View {
     if (role === 'artifact-sidebar' && !checking()) this.startArtifactSync(cx);
     if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
-    if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); this.startNavLoop(cx); this.startSyncLoop(cx); }
+    if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (!role || role === 'feed') this.initFeed(cx);
   }
+
+  initDori(cx) { runInitDori(cx, { machinesList: machines(), appHome, readTextFile, exec, hc, checking, setShared }); }
 
   initFeed(cx) {
     this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
@@ -64,7 +69,7 @@ export default class Chat extends View {
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
     cx.bind_keys(COMPOSER_KEYS);
     if (checking()) return;
-    this.startFeedLoop(cx); this.startPolling(cx);
+    this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
     const target = getCurrentTarget();
     if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
   }
@@ -97,8 +102,12 @@ export default class Chat extends View {
     if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } });
   }
 
-  focusComposer(cx) { this.ta?.focus(); cx?.timer?.after(60, () => this.ta?.focus()); }
+  focusComposer(cx, force = false) {
+    if (!force && isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) return;
+    this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) this.ta?.focus(); });
+  }
   scrollToBottom(cx, force = false) {
+    if (!force && isInteractionLocked(this.answerDrafts, this.lastAddr)) { this.hasUnseenBelow = true; return; }
     const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.();
     if (off && vp && cs && cs.height > 0) this.stickToBottom = isScrollNearBottom(off.y, vp.height, cs.height);
     if (!shouldFollowBottom(this.stickToBottom, force)) { this.hasUnseenBelow = true; return; }
@@ -124,6 +133,7 @@ export default class Chat extends View {
 
   selectItem(item, openTerminal, cx) {
     setShared(TARGET_KEY, item.address);
+    if (item.isDori) { applyTargetView(this, item, cx); return; }
     if (openTerminal) {
       if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; }
       setOverride(item.address, item.isAgent ? 'terminal' : null);
@@ -175,30 +185,17 @@ export default class Chat extends View {
       const target = getCurrentTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
       const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
+      if (target.isDori) {
+        if (switched || (Date.now() - this.lastDoriPollAt) >= 2500) { this.lastAddr = target.address; this.lastDoriPollAt = Date.now(); this.refreshTranscript(cx, target.address, switched); }
+        return;
+      }
       if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched); }
       if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 4000 : 8000))) this.refreshNative(cx, target, switched, switched);
       if (switched) this.refreshSlash(cx, target, false);
     });
   }
 
-  send(cx) {
-    if (!this.ta || this.sending) return;
-    const text = this.ta.value().trim(), files = [...this.attachments]; if (!text && !files.length) return;
-    const target = getCurrentTarget();
-    if (!target) { notify({ title: '전송할 대상 없음', body: '현재 채널에 열려 있는 에이전트가 없습니다.', level: 'warning' }); return; }
-    this.ta.set_value(''); this.draft = ''; this.slashManualOpen = false; this.attachments = []; this.sending = true; this.forceRefreshUntil = Date.now() + 8000;
-    setShared(TARGET_KEY, target.address);
-    const entry = makeSentEntry(this.nextMsgId++, target, text, files);
-    this.sent.set(target.address, [...(this.sent.get(target.address) || []).slice(-9), entry]);
-    cx.notify(); this.scrollToBottom(cx, true);
-    cx.spawn(async (cx) => {
-      try {
-        const res = await uploadAndSend(target, text, files, entry);
-        if (res.restore) { this.ta?.set_value(text); this.draft = text; this.attachments = files; }
-        if (res.ok) cx.timer.after(450, (cx) => { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); });
-      } finally { this.sending = false; this.focusComposer(cx); cx.notify(); this.scrollToBottom(cx, true); }
-    });
-  }
+  send(cx) { runSendMessage(this, getCurrentTarget(), cx); }
 
   startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
@@ -228,15 +225,17 @@ export default class Chat extends View {
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
     const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
     const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
-    const activeTarget = resolveTargetItem(channel, allItems, shared(TARGET_KEY), focused()?.terminal);
+    const savedTarget = shared(TARGET_KEY), doriInfo = shared(DORI_INFO_KEY);
+    const activeTarget = isDoriAddress(savedTarget) && doriInfo?.detected ? makeDoriTarget(doriInfo) : resolveTargetItem(channel, allItems, savedTarget, focused()?.terminal);
     const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget };
     if (role === 'sidebar') return renderSidebar(baseCtx);
     if (role === 'thread') return renderThreadBar(baseCtx);
     if (role === 'pane') return renderPaneHeader(baseCtx);
-    const provider = detectProvider(activeTarget), nativeState = activeTarget?.address ? this.nativeData.get(activeTarget.address) : null;
+    const provider = activeTarget?.isDori ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori ? this.nativeData.get(activeTarget.address) : null;
     const transcript = activeTarget?.address ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
     const slashDet = detectSlashQuery(this.draft, this.slashManualOpen), slashKey = slashCacheKey(activeTarget, provider);
     const slashOpen = Boolean(provider !== 'generic' && slashDet.open);
+    const livePrompt = activeTarget?.isDori ? null : detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw });
     const feedCtx = {
       ...baseCtx, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
       turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
@@ -244,11 +243,11 @@ export default class Chat extends View {
       canSend: Boolean((this.draft.trim() || this.attachments.length) && activeTarget && !this.sending),
       slashOpen, slashLoading: this.slashCatalog.isLoading(slashKey), artifactHidden: isHidden('artifact-pane'),
       slashItems: slashOpen ? filterSlashCommands(this.slashCatalog.getAny(slashKey), slashDet.query) : [],
-      pendingPrompt: detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }),
+      pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status),
     };
     return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden()
       .on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx)).when(allItems.length > 0, (el) => el.child(renderFeedTabStrip(feedCtx)))
+      .child(renderFeedHeader(feedCtx)).when(allItems.length > 0 && !activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx)))
       .child(renderStatusInspector(feedCtx) || div())
       .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(10).gap(12).children(buildFeedChildren(feedCtx)))
       .when(Boolean(feedCtx.pendingPrompt), (el) => el.child(renderAnswerCard(feedCtx)))

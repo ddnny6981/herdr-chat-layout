@@ -6,6 +6,14 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { detectPendingPrompt } from '../mods/chat-layout/lib/prompt-detect.js';
+import {
+  buildSubmissionPlan,
+  draftProgress,
+  isInteractionLocked,
+  resolveActivePrompt,
+  setDraftStep,
+  toggleDraftOption,
+} from '../mods/chat-layout/lib/answer-state.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'agy_probe.py');
@@ -45,15 +53,66 @@ test('agy_probe exposes pending ask_question and clears it once answered', () =>
   }
 });
 
-test('detectPendingPrompt handles native questions, numbered menus, confirm prompts, and blocked fallback', () => {
+test('agy_probe exposes artifact-approval across follow-up planner steps and clears on user reply', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-art-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const cwd = path.join(tmp, 'repo');
+    const convId = 'conv-art-1';
+    const logs = path.join(home, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'statusline-last.json'), JSON.stringify({
+      conversation_id: convId,
+      cwd,
+      model: { display_name: 'Model X' },
+      context_window: { used_percentage: 20 },
+    }));
+    const artPath = path.join(home, 'plan.md');
+    const lines = [
+      {
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [{ name: 'write_file', args: { Path: artPath, ArtifactMetadata: { Summary: 'Plan summary', RequestFeedback: true, UserFacing: true } } }],
+      },
+      { step_index: 2, type: 'PLANNER_RESPONSE', content: 'Please review the plan.' },
+    ];
+    fs.writeFileSync(path.join(logs, 'transcript.jsonl'), `${lines.map((x) => JSON.stringify(x)).join('\n')}\n`);
+    const env = { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: path.join(tmp, 'surf') };
+    const open = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' }));
+    assert.equal(open.pendingPrompt?.kind, 'artifact-approval');
+    assert.equal(open.pendingPrompt?.artifact?.name, 'plan.md');
+
+    fs.appendFileSync(path.join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 3, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: 'Approved' })}\n`);
+    const cleared = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' }));
+    assert.equal(cleared.pendingPrompt, null);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('detectPendingPrompt preserves multi-question array and artifact-approval shape', () => {
   const nat = detectPendingPrompt({
     status: 'blocked',
-    nativePrompt: { questions: [{ question: 'Pick mode?', options: ['(Recommended) Fast', 'Deep'] }] },
+    nativePrompt: {
+      questions: [
+        { question: 'Pick mode?', options: ['(Recommended) Fast', 'Deep'], multi: false },
+        { question: 'Extras?', options: ['Tests', 'Docs'], multi: true },
+      ],
+    },
     rawScreen: '',
   });
   assert.equal(nat?.kind, 'questions');
+  assert.equal(nat?.questions?.length, 2);
   assert.equal(nat?.options[0].recommended, true);
-  assert.deepEqual(nat?.options[0].keys, ['1', 'enter']);
+  assert.equal(nat?.questions[1].multi, true);
+
+  const art = detectPendingPrompt({
+    status: 'idle',
+    nativePrompt: { kind: 'artifact-approval', artifact: { path: '/tmp/plan.md', name: 'plan.md', summary: 'Review me' } },
+  });
+  assert.equal(art?.kind, 'artifact-approval');
+  assert.equal(art?.artifact?.name, 'plan.md');
 
   const menu = detectPendingPrompt({
     status: 'blocked',
@@ -63,14 +122,50 @@ test('detectPendingPrompt handles native questions, numbered menus, confirm prom
   assert.equal(menu?.options.length, 3);
   assert.deepEqual(menu?.options[1].keys, ['2', 'enter']);
 
-  const confirm = detectPendingPrompt({
-    status: 'idle',
-    rawScreen: 'Apply migration? [Y/n]',
-  });
+  const confirm = detectPendingPrompt({ status: 'idle', rawScreen: 'Apply migration? [Y/n]' });
   assert.equal(confirm?.kind, 'confirm');
   assert.equal(confirm?.options[0].recommended, true);
 
-  const fallback = detectPendingPrompt({ status: 'blocked', rawScreen: 'Waiting for approval...' });
-  assert.equal(fallback?.kind, 'blocked');
+  assert.equal(detectPendingPrompt({ status: 'blocked', rawScreen: 'Waiting for approval...' })?.kind, 'blocked');
   assert.equal(detectPendingPrompt({ status: 'idle', rawScreen: 'All done.' }), null);
+});
+
+test('answer-state stages drafts, freezes against flicker, and compiles submission plans', () => {
+  const drafts = new Map();
+  const singleMultiQ = detectPendingPrompt({
+    status: 'blocked',
+    nativePrompt: {
+      questions: [
+        { question: 'First?', options: ['A', 'B'], multi: false },
+        { question: 'Second?', options: ['X', 'Y'], multi: false },
+      ],
+    },
+  });
+  assert.equal(resolveActivePrompt(drafts, 't1', singleMultiQ, 'blocked')?.kind, 'questions');
+  assert.equal(isInteractionLocked(drafts, 't1'), true);
+  const d = drafts.get('t1');
+  toggleDraftOption(d, 0, 1, false);
+  setDraftStep(d, 1);
+  assert.deepEqual(draftProgress(d), { answered: 1, total: 2, firstUnanswered: 1, ready: false });
+  assert.equal(resolveActivePrompt(drafts, 't1', null, 'idle')?.kind, 'questions');
+  toggleDraftOption(d, 1, 2, false);
+  assert.equal(draftProgress(d).ready, true);
+  assert.deepEqual(buildSubmissionPlan(d), { mode: 'keys-seq', steps: [['1', 'enter'], ['2', 'enter']] });
+
+  const drafts2 = new Map();
+  const multiQ = detectPendingPrompt({
+    status: 'blocked',
+    nativePrompt: { questions: [{ question: 'Pick features', options: ['Auth', 'Sync', 'UI'], multi: true }] },
+  });
+  resolveActivePrompt(drafts2, 't2', multiQ, 'blocked');
+  const d2 = drafts2.get('t2');
+  toggleDraftOption(d2, 0, 1, true);
+  toggleDraftOption(d2, 0, 3, true);
+  toggleDraftOption(d2, 0, 1, true);
+  assert.deepEqual(d2.selections[0], [3]);
+  toggleDraftOption(d2, 0, 2, true);
+  assert.deepEqual(buildSubmissionPlan(d2), { mode: 'text', text: 'Q1. Pick features\n- Sync\n- UI' });
+
+  d2.dismissedSig = d2.sig;
+  assert.equal(resolveActivePrompt(drafts2, 't2', multiQ, 'blocked'), null);
 });

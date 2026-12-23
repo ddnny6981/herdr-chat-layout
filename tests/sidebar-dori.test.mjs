@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { groupSessionsByMachine } from '../mods/chat-layout/lib/sidebar-groups.js';
+import {
+  isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList,
+} from '../mods/chat-layout/lib/dori-state.js';
+
+test('groupSessionsByMachine separates local and remote sessions and keeps empty ready machines', () => {
+  const groups = groupSessionsByMachine({
+    machineList: [
+      { name: 'remote-b', layout: 'ready' },
+      { name: 'remote-a', layout: 'ready' },
+      { name: 'remote-empty', layout: 'ready' },
+    ],
+    spaceList: [
+      { id: 'sp-local', name: 'main', machine: null, tabs: [{ id: 'tb-1', name: 'dev', index: 1 }] },
+      { id: 'sp-a', name: 'app', machine: 'remote-a', tabs: [{ id: 'tb-a', name: 'web', index: 1 }] },
+    ],
+    allPanes: [
+      { pane: 'p1', tab: 'tb-1', terminal: 't1', program: { name: 'AGY', agent: true }, status: 'working' },
+      { pane: 'pa', tab: 'tb-a', terminal: 'remote-a/t7', program: { name: 'Codex', agent: true }, status: 'blocked' },
+    ],
+    allAgents: [
+      { address: 't1', pane: 'p1', tab: 'tb-1', space: 'sp-local', program: { name: 'AGY', agent: true }, status: 'working' },
+      { address: 'remote-a/t7', pane: 'pa', tab: 'tb-a', space: 'sp-a', program: { name: 'Codex', agent: true }, status: 'blocked' },
+      { address: 'remote-b/t9', pane: 'pb', tab: 'tb-b', space: 'sp-orphan', program: { name: 'OmO', agent: true }, status: 'idle' },
+    ],
+    liveTerminals: [
+      { address: 't1', state: 'live' },
+      { address: 'remote-a/t7', state: 'live' },
+      { address: 'remote-b/t9', state: 'live' },
+    ],
+  });
+
+  assert.deepEqual(groups.map((g) => g.label), ['This machine', 'remote-a', 'remote-b', 'remote-empty']);
+  assert.equal(groups[0].sessionCount, 1);
+  assert.equal(groups[1].sessionCount, 1);
+  assert.equal(groups[1].blockedCount, 1);
+  assert.equal(groups[2].orphanAgents.length, 1);
+  assert.equal(groups[3].sessionCount, 0);
+});
+
+test('parseHcMachineList parses connected machines and ignores disconnected entries', () => {
+  const out = [
+    'host-1   connected   exec /bin/connect',
+    'host-2   offline     exec /bin/connect',
+    'host-3   connected   exec /bin/connect',
+    'host-1   connected   exec /bin/connect',
+  ].join('\n');
+  assert.deepEqual(parseHcMachineList(out), ['host-1', 'host-3']);
+});
+
+test('mergeDoriMessages pairs replies and tracks waiting state', () => {
+  const inbound = [
+    JSON.stringify({ id: 'r1', at: '2026-12-23T01:00:00Z', text: 'Status?' }),
+    JSON.stringify({ id: 'r2', at: '2026-12-23T01:02:00Z', text: 'Deploy next' }),
+  ];
+  const outbox = [
+    JSON.stringify({ at: '2026-12-23T01:00:30Z', replyTo: 'r1', text: 'All healthy.' }),
+  ];
+  const m1 = mergeDoriMessages(inbound, outbox);
+  assert.equal(m1.waiting, true);
+  assert.equal(m1.pendingCount, 1);
+  assert.deepEqual(m1.turns.map((t) => [t.role, t.text]), [
+    ['user', 'Status?'],
+    ['agent', 'All healthy.'],
+    ['user', 'Deploy next'],
+  ]);
+
+  const m2 = mergeDoriMessages(inbound, [...outbox, JSON.stringify({ at: '2026-12-23T01:02:20Z', replyTo: 'r2', text: 'Done.' })]);
+  assert.equal(m2.waiting, false);
+  assert.equal(m2.pendingCount, 0);
+  assert.equal(isDoriAddress(makeDoriTarget({ machine: 'host-1' }).address), true);
+  assert.equal(makeDoriTarget({ machine: 'host-1' }).isDori, true);
+});

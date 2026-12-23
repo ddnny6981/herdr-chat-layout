@@ -1,4 +1,7 @@
-import { checking, hc, notify, pickFiles, run } from 'herdr';
+import { checking, exec, hc, notify, pickFiles, run, setShared, shared } from 'herdr';
+import { TARGET_KEY } from './channels.js';
+import { sendDoriMessage } from './dori-client.js';
+import { DORI_INFO_KEY } from './dori-state.js';
 import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
 import { IMG_EXT_RE } from './media.js';
 
@@ -95,3 +98,50 @@ export const makeSentEntry = (id, target, text, files) => ({
   status: 'sending',
   error: null,
 });
+
+export const runSendMessage = (view, target, cx) => {
+  if (!view.ta || view.sending) return;
+  const text = view.ta.value().trim();
+  const files = [...view.attachments];
+  if (!text && !files.length) return;
+  if (!target) {
+    notify({ title: '전송할 대상 없음', body: '현재 채널에 열려 있는 에이전트가 없습니다.', level: 'warning' });
+    return;
+  }
+  view.ta.set_value('');
+  view.draft = '';
+  view.slashManualOpen = false;
+  view.attachments = [];
+  view.sending = true;
+  view.forceRefreshUntil = Date.now() + 8000;
+  setShared(TARGET_KEY, target.address);
+  view.answerDrafts.delete(target.address);
+  const entry = makeSentEntry(view.nextMsgId++, target, text, files);
+  view.sent.set(target.address, [...(view.sent.get(target.address) || []).slice(-9), entry]);
+  cx.notify();
+  view.scrollToBottom(cx, true);
+  cx.spawn(async (cx) => {
+    try {
+      const res = target.isDori
+        ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc })
+        : await uploadAndSend(target, text, files, entry);
+      if (target.isDori) {
+        entry.status = res.ok ? 'sent' : 'error';
+        entry.error = res.error || null;
+        if (!res.ok) notify({ title: 'Dori 전송 실패', body: entry.error, level: 'error' });
+      }
+      if (res.restore) { view.ta?.set_value(text); view.draft = text; view.attachments = files; }
+      if (res.ok) {
+        cx.timer.after(target.isDori ? 700 : 450, (cx) => {
+          view.refreshTranscript(cx, target.address, true);
+          if (!target.isDori) view.refreshNative(cx, target, true, true);
+        });
+      }
+    } finally {
+      view.sending = false;
+      view.focusComposer(cx, true);
+      cx.notify();
+      view.scrollToBottom(cx, true);
+    }
+  });
+};

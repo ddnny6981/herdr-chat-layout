@@ -1,0 +1,92 @@
+import {
+  buildChannelItems, collectLiveChildren, describeAgent, describeSubTerminal, isRealAgent,
+} from './channels.js';
+import { buildMachineOptions, machineKey, normalizeMachine } from './launcher.js';
+
+export const agentMachine = (address) => {
+  const s = String(address || '');
+  return s.includes('/') ? s.split('/')[0] : null;
+};
+
+export const groupSessionsByMachine = ({
+  machineList = [], spaceList = [], allPanes = [], allAgents = [], liveTerminals = [],
+} = {}) => {
+  const baseMachines = buildMachineOptions(machineList);
+  const byId = new Map();
+  for (const m of baseMachines) {
+    byId.set(m.id, {
+      id: m.id,
+      name: m.name,
+      label: m.name === null ? 'This machine' : m.name,
+      ready: m.ready,
+      status: m.status,
+      spaces: [],
+      orphanAgents: [],
+      sessionCount: 0,
+      blockedCount: 0,
+    });
+  }
+
+  const ensureGroup = (rawName) => {
+    const norm = normalizeMachine(rawName);
+    const id = machineKey(norm);
+    if (!byId.has(id)) {
+      byId.set(id, {
+        id,
+        name: norm,
+        label: norm === null ? 'This machine' : norm,
+        ready: true,
+        status: 'ready',
+        spaces: [],
+        orphanAgents: [],
+        sessionCount: 0,
+        blockedCount: 0,
+      });
+    }
+    return byId.get(id);
+  };
+
+  const coveredAddrs = new Set();
+  const spaces = Array.isArray(spaceList) ? spaceList : [];
+  for (const sp of spaces) {
+    const mg = ensureGroup(sp?.machine);
+    const { tabItems, subItems } = buildChannelItems(sp, allPanes, allAgents, liveTerminals);
+    for (const it of tabItems) {
+      coveredAddrs.add(it.address);
+      mg.sessionCount += 1;
+      if (it.status === 'blocked') mg.blockedCount += 1;
+    }
+    for (const sub of subItems) {
+      coveredAddrs.add(sub.address);
+      if (sub.status === 'blocked') mg.blockedCount += 1;
+    }
+    mg.spaces.push({ space: sp, tabItems, subItems });
+  }
+
+  const paneMap = new Map((allPanes || []).map((p) => [p.pane, p]));
+  const seenOrphanSub = new Set();
+  for (const a of (allAgents || []).filter(isRealAgent)) {
+    if (!a?.address || coveredAddrs.has(a.address)) continue;
+    coveredAddrs.add(a.address);
+    const mg = ensureGroup(agentMachine(a.address));
+    const info = describeAgent(a, paneMap);
+    const children = collectLiveChildren(a.address, liveTerminals || [], seenOrphanSub)
+      .map((tm) => describeSubTerminal(tm, info));
+    mg.orphanAgents.push({ info, children });
+    mg.sessionCount += 1;
+    if (info.status === 'blocked') mg.blockedCount += 1;
+    for (const ch of children) {
+      if (ch.status === 'blocked') mg.blockedCount += 1;
+    }
+  }
+
+  return [...byId.values()].sort((a, b) => {
+    if (a.name === null && b.name !== null) return -1;
+    if (b.name === null && a.name !== null) return 1;
+    const aHas = a.sessionCount > 0 || a.spaces.length > 0;
+    const bHas = b.sessionCount > 0 || b.spaces.length > 0;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (a.ready !== b.ready) return a.ready ? -1 : 1;
+    return a.label.localeCompare(b.label);
+  });
+};

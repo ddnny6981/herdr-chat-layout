@@ -13,12 +13,16 @@ export const renderFeedHeader = (ctx) => {
   const tabKey = `hdr-tab-${target?.tabId || ''}`;
   const killOn = view.isConfirming(killKey);
   const tabOn = view.isConfirming(tabKey);
-  const subtitle = target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`;
+  const isDori = Boolean(target?.isDori);
+  const subtitle = isDori
+    ? `${target.machine || 'local'} · ~/.dori direct channel`
+    : (target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`);
   return v_flex().h(66).flex_shrink(0).border_b(1).border_color(t.border)
     .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center()
-      .child(div().text_size(17).font_semibold().truncate().child('# ' + (channel?.name || '')))
+      .child(div().text_size(17).font_semibold().truncate().child(isDori ? '✦ Dori Direct' : '# ' + (channel?.name || '')))
+      .when(isDori, (e) => e.child(badge(target.machine || 'local', t, true)))
       .child(div().flex_1())
-      .when(Boolean(target?.address), (e) => e.child(
+      .when(!isDori && Boolean(target?.address), (e) => e.child(
         h_flex().id('kill-active-agent').px(8).py(4).rounded(6).cursor_pointer()
           .border(1).border_color(killOn ? t.blocked : t.border)
           .bg(killOn ? alpha(t.blocked, 0.2) : t.surface)
@@ -30,7 +34,7 @@ export const renderFeedHeader = (ctx) => {
           })
           .child(killOn ? '종료?' : 'End')
       ))
-      .when(Boolean(target && !target.isSubAgent && target.tabId), (e) => e.child(
+      .when(!isDori && Boolean(target && !target.isSubAgent && target.tabId), (e) => e.child(
         h_flex().id('close-active-tab').px(8).py(4).rounded(6).cursor_pointer()
           .border(1).border_color(tabOn ? t.blocked : t.border)
           .bg(tabOn ? alpha(t.blocked, 0.2) : t.surface)
@@ -59,8 +63,10 @@ export const renderFeedHeader = (ctx) => {
           .child(div().text_size(11).text_color(t.muted).child(view.readingAddr === target.address ? '…' : '↻'))
           .when(Boolean(transcript?.updatedAt), (el) => el.child(div().text_size(10).text_color(t.dim).child(transcript.updatedAt)))
       ))
-      .child(headerDivider(t))
-      .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t)))
+      .when(!isDori, (e) => e
+        .child(headerDivider(t))
+        .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t)))
+      .when(isDori, (e) => e.child(badge('DIRECT', t, true))))
     .child(h_flex().h(20).flex_shrink(0).px(16).items_center()
       .child(div().text_size(11).text_color(t.muted).truncate().child(subtitle)));
 };

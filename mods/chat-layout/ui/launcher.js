@@ -13,20 +13,20 @@ import {
 } from '../lib/launcher.js';
 import { badge, dot, icon } from './primitives.js';
 
-export const openLauncherOverlay = (channel) => {
+export const openLauncherOverlay = (target) => {
   openOverlay({
     mod: 'chat-layout',
-    props: { role: 'launcher', machine: channel?.machine ?? null, spaceId: channel?.id || '' },
+    props: { role: 'launcher', machine: target?.machine ?? null, spaceId: target?.spaceId ?? target?.id ?? '' },
     kind: 'dialog',
     width: 580,
     height: 560,
   });
 };
 
-export const quickLaunchDefault = (channel) => {
+export const quickLaunchDefault = (target) => {
   const def = shared(DEFAULT_AGENT_KEY);
-  if (!def?.run?.length) { openLauncherOverlay(channel); return; }
-  const cmd = buildLaunchCommand({ machine: channel?.machine ?? null, spaceId: channel?.id || '', folder: '', argv: def.run });
+  if (!def?.run?.length) { openLauncherOverlay(target); return; }
+  const cmd = buildLaunchCommand({ machine: target?.machine ?? null, spaceId: target?.spaceId ?? target?.id ?? '', folder: '', argv: def.run });
   run(cmd.command, cmd.args);
 };
 

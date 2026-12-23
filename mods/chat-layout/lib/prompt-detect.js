@@ -52,19 +52,36 @@ const parseNumberedMenu = (tail) => {
 };
 
 export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) => {
-  if (nativePrompt?.questions?.length) {
-    const q = nativePrompt.questions[0];
+  if (nativePrompt?.kind === 'artifact-approval' && nativePrompt.artifact?.path) {
+    const art = nativePrompt.artifact;
     return {
-      kind: 'questions',
-      title: q.question || '응답이 필요합니다',
-      contextLines: nativePrompt.questions.slice(1).map((x) => x.question).filter(Boolean).slice(0, 3),
-      options: (q.options || []).slice(0, 8).map((label, i) => ({
+      kind: 'artifact-approval',
+      title: `아티팩트 승인 대기: ${art.name || 'artifact'}`,
+      contextLines: art.summary ? [art.summary] : [],
+      artifact: art,
+      options: [],
+      source: 'native',
+    };
+  }
+  if (nativePrompt?.questions?.length) {
+    const questions = nativePrompt.questions.map((item) => ({
+      question: item.question || '응답이 필요합니다',
+      multi: Boolean(item.multi),
+      options: (item.options || []).slice(0, 8).map((label, i) => ({
         index: i + 1,
         label: String(label),
         recommended: isRecommended(label),
         keys: [String(i + 1), 'enter'],
       })),
-      multi: Boolean(q.multi),
+    }));
+    const q = questions[0];
+    return {
+      kind: 'questions',
+      title: q.question,
+      contextLines: questions.slice(1).map((x) => x.question).filter(Boolean).slice(0, 3),
+      options: q.options,
+      questions,
+      multi: q.multi,
       source: 'native',
     };
   }

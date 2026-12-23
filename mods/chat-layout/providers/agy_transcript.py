@@ -68,6 +68,15 @@ def extract_media(obj):
     return out
 
 
+def parse_artifact_meta(raw):
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
 def parse_questions(raw):
     if isinstance(raw, str):
         try:
@@ -124,7 +133,7 @@ def reduce_transcript(brain_dir, model_fallback):
                 continue
             if isinstance(fobj, dict) and fobj.get("step_index") in need_full and isinstance(fobj.get("content"), str):
                 full_map[fobj["step_index"]] = fobj["content"]
-    turns, todos, subagents, art_paths, cur_asst = [], None, [], [], None
+    turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, None
 
     def flush():
         nonlocal cur_asst
@@ -137,6 +146,7 @@ def reduce_transcript(brain_dir, model_fallback):
         media = extract_media(obj)
         if t == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
             flush()
+            pending_art = None
             txt = unwrap_user(obj.get("content") or "")
             if txt or media:
                 turns.append({"role": "user", "text": txt, "at": str(obj.get("created_at") or ""), "work": [], "media": media})
@@ -162,6 +172,13 @@ def reduce_transcript(brain_dir, model_fallback):
                     ap = str(args.get("Path") or "").strip('"')
                     if ap:
                         art_paths.append(ap)
+                    meta = parse_artifact_meta(args.get("ArtifactMetadata"))
+                    if meta and meta.get("RequestFeedback") is True and ap:
+                        pending_art = {
+                            "path": ap,
+                            "name": os.path.basename(ap),
+                            "summary": str(meta.get("Summary") or "").strip()[:240],
+                        }
             content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
             if isinstance(content, str) and content.strip():
                 cur_asst["text"] = f"{cur_asst['text']}\n\n{content.strip()}".strip() if cur_asst["text"] else content.strip()
@@ -180,4 +197,6 @@ def reduce_transcript(brain_dir, model_fallback):
                     if qs:
                         pending = {"kind": "questions", "source": "agy_transcript", "questions": qs}
                         break
+    if pending is None and pending_art is not None:
+        pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_art}
     return turns[-12:], todos, subagents[-8:], art_paths, pending
