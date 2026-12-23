@@ -5,9 +5,11 @@ import { DEFAULT_AGENT_KEY, describeAgent, isRealAgent } from '../lib/channels.j
 import { closeTabItem } from '../lib/composer-actions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
+import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
 import { groupSessionsByMachine, isCollapsed, partitionSubItems, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { badge, dot, sectionLabel } from './primitives.js';
+import { pinBtn, renderPinnedSection } from './sidebar-pins.js';
 
 const closeBtn = (id, key, label, view, t, onConfirm) => {
   const confirming = view.isConfirming(key);
@@ -22,10 +24,10 @@ const closeBtn = (id, key, label, view, t, onConfirm) => {
     .child(confirming ? label : '✕');
 };
 
-const renderSubRow = (sub, activeTarget, prefix, view, t) => {
+const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
   const isSel = activeTarget?.address === sub.address;
   const key = `${prefix}-sub-${sub.address}`;
-  return h_flex().id(key).h(28).ml(28).mr(8).px(6).gap(5).items_center().rounded(5).cursor_pointer()
+  return h_flex().id(key).h(28).ml(28).mr(8).px(6).gap(4).items_center().rounded(5).cursor_pointer()
     .bg(isSel ? alpha(t.selected, 0.85) : '#00000000')
     .border_l(2).border_color(isSel ? t.accent : t.border)
     .hover((st) => st.bg(isSel ? alpha(t.selected, 0.85) : t.hover))
@@ -34,6 +36,7 @@ const renderSubRow = (sub, activeTarget, prefix, view, t) => {
     .child(dot(sub.status, t))
     .child(div().flex_1().truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(sub.name))
     .child(badge(sub.address, t, isSel))
+    .child(pinBtn(`pin-${key}`, makeItemPin(sub), isPinned(pins, pinKeyForItem(sub)), t))
     .child(closeBtn(`kill-${key}`, key, '?', view, t, () => run('terminal.kill', { terminal: sub.address })));
 };
 
@@ -45,6 +48,7 @@ export const renderSidebar = (ctx) => {
   const dori = shared(DORI_INFO_KEY);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
+  const pins = shared(PINNED_KEY) || [];
   const col = view.collapsed || (view.collapsed = new Map());
   const machineGroups = groupSessionsByMachine({
     machineList: machines(),
@@ -128,6 +132,7 @@ export const renderSidebar = (ctx) => {
           .child(div().flex_1().truncate().text_size(11.5).font_semibold().text_color(s.active && !doriSelected ? t.foreground : t.muted).child(s.name))
           .when(tabItems.length > 1 || (spHidden && hasChildren), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(String(tabItems.length))))
           .when(s.status === 'blocked', (e) => e.child(dot('blocked', t)))
+          .child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t))
       );
       if (spHidden) continue;
       for (const it of tabItems) {
@@ -145,10 +150,11 @@ export const renderSidebar = (ctx) => {
             .child(div().flex_1().truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(it.name || it.tabLabel))
             .when(kids.length > 0, (e) => e.child(subTogglePill(`sub-tog-${it.address}`, subKey, kids.length)))
             .child(badge(it.address.includes('/') ? it.address.split('/')[1] : it.address, t, isSel))
+            .child(pinBtn(`pin-${rowKey}`, makeItemPin(it), isPinned(pins, pinKeyForItem(it)), t))
             .child(closeBtn(`close-${rowKey}`, rowKey, '?', view, t, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1)))
         );
         if (kids.length > 0 && !isCollapsed(col, subKey)) {
-          for (const sub of kids) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t));
+          for (const sub of kids) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t, pins));
         }
       }
       if (ungrouped.length > 0) {
@@ -160,7 +166,7 @@ export const renderSidebar = (ctx) => {
             .child(`${isCollapsed(col, uKey) ? '▸' : '▾'} ↳ Sub (${ungrouped.length})`)
         );
         if (!isCollapsed(col, uKey)) {
-          for (const sub of ungrouped) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t));
+          for (const sub of ungrouped) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t, pins));
         }
       }
     }
@@ -170,7 +176,7 @@ export const renderSidebar = (ctx) => {
       const oKey = `m-ag-${info.address}`;
       const subKey = `sub:${info.address}`;
       machineRows.push(
-        h_flex().id(oKey).h(32).ml(14).mr(8).px(7).gap(5).items_center().rounded(5).cursor_pointer()
+        h_flex().id(oKey).h(32).ml(14).mr(8).px(7).gap(4).items_center().rounded(5).cursor_pointer()
           .bg(isSel ? t.selected : '#00000000')
           .border_l(2).border_color(isSel ? t.accent : t.border)
           .hover((st) => st.bg(isSel ? t.selected : t.hover))
@@ -179,10 +185,11 @@ export const renderSidebar = (ctx) => {
           .child(div().flex_1().truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(info.name))
           .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))
           .child(badge(info.address.includes('/') ? info.address.split('/')[1] : info.address, t, isSel))
+          .child(pinBtn(`pin-${oKey}`, makeItemPin(info), isPinned(pins, pinKeyForItem(info)), t))
           .child(closeBtn(`kill-${oKey}`, oKey, '?', view, t, () => run('terminal.kill', { terminal: info.address })))
       );
       if (children.length > 0 && !isCollapsed(col, subKey)) {
-        for (const ch of children) machineRows.push(renderSubRow(ch, activeTarget, 'mo', view, t));
+        for (const ch of children) machineRows.push(renderSubRow(ch, activeTarget, 'mo', view, t, pins));
       }
     }
   }
@@ -225,9 +232,10 @@ export const renderSidebar = (ctx) => {
               .child(div().text_size(9.5).text_color(t.muted).truncate().child(`#${info.spaceName} · ${info.address}`)))
             .child(badge('ANSWER', t, false));
         })))
+      .child(renderPinnedSection({ view, t, col, machineGroups, doriTarget, activeTarget, doriSelected }) || div())
       .when(Boolean(doriTarget), (el) => el
         .child(sectionLabel('DORI DIRECT', t))
-        .child(h_flex().id('dori-direct-row').h(42).mx(8).px(9).gap(8).items_center().rounded(7).cursor_pointer()
+        .child(h_flex().id('dori-direct-row').h(42).mx(8).px(9).gap(6).items_center().rounded(7).cursor_pointer()
           .bg(doriSelected ? t.selected : alpha(t.accent, 0.1))
           .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
           .hover((st) => st.bg(doriSelected ? t.selected : alpha(t.accent, 0.18)))
@@ -238,7 +246,8 @@ export const renderSidebar = (ctx) => {
               .child(div().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
               .child(badge(doriTarget.machine || 'local', t, true)))
             .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : 'Direct channel · ~/.dori')))
-          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t)))))
+          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t)))
+          .child(pinBtn('pin-dori', makeItemPin(doriTarget), isPinned(pins, pinKeyForItem(doriTarget)), t))))
       .child(sectionLabel('MACHINES', t))
       .children(machineRows))
     .child(h_flex().h(48).flex_shrink(0).px(20).gap(8).items_center().border_t(1).border_color(t.border)

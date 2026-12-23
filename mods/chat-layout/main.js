@@ -12,6 +12,7 @@ import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlas
 import { baseName } from './lib/format.js';
 import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
+import { hydratePins } from './lib/pins.js';
 import { ImageCacheManager } from './lib/media.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
@@ -51,7 +52,7 @@ export default class Chat extends View {
     if (role === 'artifact-sidebar' && !checking()) this.startArtifactSync(cx);
     if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
-    if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
+    if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (!role || role === 'feed') this.initFeed(cx);
   }
 
@@ -69,7 +70,7 @@ export default class Chat extends View {
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
     cx.bind_keys(COMPOSER_KEYS);
     if (checking()) return;
-    this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
+    hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
     const target = getCurrentTarget();
     if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
   }

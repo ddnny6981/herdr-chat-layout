@@ -1,0 +1,77 @@
+import * as fs from 'fs/promises';
+import { div } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import { appHome, run, setShared, shared } from 'herdr';
+import { alpha } from '../lib/format.js';
+import { PINNED_KEY, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
+import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { badge, dot } from './primitives.js';
+
+export const triggerTogglePin = (entry, cx) => {
+  const { next } = togglePinList(shared(PINNED_KEY), entry);
+  setShared(PINNED_KEY, next);
+  cx.spawn(async (cx) => {
+    try {
+      await savePins(next, { appHome, fs, setShared });
+    } finally {
+      cx.notify();
+    }
+  });
+};
+
+export const pinBtn = (id, entry, pinned, t) =>
+  div().id(id).px(3).py(1).rounded(4).flex_shrink(0).cursor_pointer().text_size(10)
+    .text_color(pinned ? t.accent : t.dim)
+    .opacity(pinned ? 1 : 0.55)
+    .hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)).text_color(t.accent))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      triggerTogglePin(entry, cx);
+    })
+    .child(pinned ? '★' : '☆');
+
+export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, activeTarget, doriSelected }) => {
+  const rows = resolvePinnedRows(shared(PINNED_KEY) || [], { machineGroups, doriTarget });
+  if (rows.length === 0) return null;
+  const pKey = 'sec:pinned';
+  const hidden = isCollapsed(col, pKey);
+
+  return v_flex().gap(2)
+    .child(
+      h_flex().id('pinned-hdr').px(14).pt(12).pb(3).gap(5).items_center().cursor_pointer()
+        .on_click((_e, cx) => { toggleCollapsed(col, pKey); cx.notify(); })
+        .child(div().text_size(9.5).text_color(t.muted).child(hidden ? '▸' : '▾'))
+        .child(div().flex_1().text_size(10).font_semibold().text_color(t.accent).child('PINNED'))
+        .child(badge(String(rows.length), t, true))
+    )
+    .when(!hidden, (el) => el.children(rows.map(({ pin, kind, live }) => {
+      if (kind === 'space') {
+        const active = Boolean(live.active && !doriSelected);
+        return h_flex().id(`pin-sp-${live.id}`).h(28).mx(8).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+          .bg(active ? t.selected : alpha(t.surface, 0.7))
+          .border(1).border_color(active ? t.accent : alpha(t.border, 0.7))
+          .hover((st) => st.bg(active ? t.selected : t.hover))
+          .on_click(() => {
+            run('space.select', { id: live.id });
+            run('chat-layout.refresh');
+          })
+          .child(div().text_size(13).text_color(active ? t.accent : t.muted).child('#'))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(active ? t.foreground : t.muted).child(live.name))
+          .when(Boolean(live.machine), (e) => e.child(badge(live.machine, t, false)))
+          .child(pinBtn(`unpin-sp-${live.id}`, pin, true, t));
+      }
+      const isSel = live.isDori ? doriSelected : (!doriSelected && activeTarget?.address === live.address);
+      const shortAddr = live.isDori
+        ? (live.machine || 'local')
+        : (live.address.includes('/') ? live.address.split('/')[1] : live.address);
+      return h_flex().id(`pin-it-${live.address}`).h(30).mx(8).px(8).gap(5).items_center().rounded(6).cursor_pointer()
+        .bg(isSel ? t.selected : alpha(t.surface, 0.7))
+        .border(1).border_color(isSel ? t.accent : alpha(t.border, 0.7))
+        .hover((st) => st.bg(isSel ? t.selected : t.hover))
+        .on_click((_e, cx) => view.selectItem(live, false, cx))
+        .child(live.isDori ? div().text_size(11).text_color(t.accent).child('✦') : dot(live.status, t))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : t.muted).child(live.name || live.tabLabel))
+        .child(badge(shortAddr, t, isSel))
+        .child(pinBtn(`unpin-it-${live.address}`, pin, true, t));
+    })));
+};

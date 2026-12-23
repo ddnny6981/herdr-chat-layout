@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isPinned, makeItemPin, makeSpacePin, normalizePins, pinKeyForItem, pinKeyForSpace,
+  resolvePinnedRows, togglePinList,
+} from '../mods/chat-layout/lib/pins.js';
+import {
   groupSessionsByMachine, isCollapsed, partitionSubItems, toggleCollapsed,
 } from '../mods/chat-layout/lib/sidebar-groups.js';
 import {
@@ -95,4 +99,33 @@ test('isCollapsed, toggleCollapsed, and partitionSubItems handle nesting and def
   assert.deepEqual((byParent.get('t1') || []).map((x) => x.address), ['s1', 's2']);
   assert.equal(byParent.has('t2'), false);
   assert.deepEqual(ungrouped.map((x) => x.address), ['s3']);
+});
+
+test('pins toggle, deduplicate, and resolve live items across spaces, agents, and Dori', () => {
+  const sp = { id: 'sp-1', name: 'main', machine: null };
+  const t1 = { address: 't1', name: 'AGY', machine: null, spaceName: 'main', status: 'idle' };
+  const sub1 = { address: 's1', name: 'helper', parentAddress: 't1', machine: null, status: 'working' };
+  const dori = makeDoriTarget({ machine: 'host-1' });
+
+  let res = togglePinList([], makeSpacePin(sp));
+  assert.equal(res.pinned, true);
+  res = togglePinList(res.next, makeItemPin(t1));
+  res = togglePinList(res.next, makeItemPin(sub1));
+  res = togglePinList(res.next, makeItemPin(dori));
+  res = togglePinList(res.next, { key: 'item:gone', kind: 'item', id: 'gone', label: 'gone' });
+  assert.equal(isPinned(res.next, pinKeyForSpace(sp)), true);
+  assert.equal(isPinned(res.next, pinKeyForItem(dori)), true);
+  assert.equal(normalizePins([...res.next, makeItemPin(t1)]).length, 5);
+
+  const rows = resolvePinnedRows(res.next, {
+    machineGroups: [{ spaces: [{ space: sp, tabItems: [t1], subItems: [sub1] }], orphanAgents: [] }],
+    doriTarget: dori,
+  });
+  assert.deepEqual(rows.map((r) => r.pin.key), [
+    pinKeyForSpace(sp), pinKeyForItem(t1), pinKeyForItem(sub1), pinKeyForItem(dori),
+  ]);
+
+  const unpinned = togglePinList(res.next, makeItemPin(t1));
+  assert.equal(unpinned.pinned, false);
+  assert.equal(isPinned(unpinned.next, pinKeyForItem(t1)), false);
 });

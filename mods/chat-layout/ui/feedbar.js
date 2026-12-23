@@ -4,9 +4,11 @@ import { run, shared } from 'herdr';
 import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
+import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { badge, dot, headerDivider, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
+import { pinBtn } from './sidebar-pins.js';
 
 export const renderFeedHeader = (ctx) => {
   const { view, t, channel, target, transcript, tabItems } = ctx;
@@ -63,6 +65,9 @@ export const renderFeedHeader = (ctx) => {
           })
           .child(div().text_size(11).text_color(t.muted).child(view.readingAddr === target.address ? '…' : '↻'))
           .when(Boolean(transcript?.updatedAt), (el) => el.child(div().text_size(10).text_color(t.dim).child(transcript.updatedAt)))
+      ))
+      .when(Boolean(target?.address), (e) => e.child(
+        pinBtn('hdr-pin', makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)
       ))
       .when(!isDori, (e) => e
         .child(headerDivider(t))
