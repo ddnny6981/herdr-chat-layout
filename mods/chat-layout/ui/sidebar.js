@@ -3,6 +3,7 @@ import { Input, h_flex, v_flex } from 'gpui-base';
 import { machines, run, setAgentOrder, setShared, shared, spaces } from 'herdr';
 import { DEFAULT_AGENT_KEY, TARGET_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
+import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
 import { filterSidebarGroups, groupSessionsByMachine, isCollapsed, matchesDoriSearch, toggleCollapsed } from '../lib/sidebar-groups.js';
@@ -93,30 +94,34 @@ export const renderSidebar = (ctx) => {
       continue;
     }
 
+    const spIds = mg.spaces.map((x) => x.space.id);
+    const spDrag = view.drag?.kind === 'space' ? view.drag : null;
     for (const { space: s, summary } of mg.spaces) {
       const isSpActive = Boolean(s.active && !doriSelected);
+      const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;
+      const sameMach = Boolean(spDrag && (spDrag.meta?.machine ?? null) === (s.machine ?? null));
+      const isDragged = Boolean(sameMach && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
+      const showLine = Boolean(sameMach && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
       machineRows.push(
-        h_flex().id(`space-${s.id}`).h(32).ml(12).mr(8).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-          .bg(isSpActive ? t.selected : '#00000000')
-          .border_l(2).border_color(isSpActive ? t.accent : '#00000000')
+        h_flex().id(`space-${s.id}`).relative().h(32).ml(12).mr(8).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+          .bg(isSpActive ? t.selected : '#00000000').border_l(2).border_color(isSpActive ? t.accent : '#00000000')
+          .when(isDragged, (e) => e.opacity(0.5))
+          .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
           .hover((st) => st.bg(isSpActive ? t.selected : t.hover))
-          .on_click((_e, cx) => {
+          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id, { machine: s.machine ?? null }); })
+          .on_mouse_move((_e, cx) => hoverDrag(view, 'space', s.id, cx, (d) => (d.meta?.machine ?? null) === (s.machine ?? null)))
+          .on_mouse_up('left', (_e, cx) => {
+            cx.stop_propagation();
+            const res = finishDrag(view, 'space', s.id, cx);
+            if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
             if (summary?.primaryItem) { view.selectItem(summary.primaryItem, false, cx); return; }
-            setShared(TARGET_KEY, null);
-            run('space.select', { id: s.id });
-            run('chat-layout.refresh');
+            setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh');
           })
           .child(dot(summary?.aggStatus || s.status || 'idle', t))
           .child(div().text_color(isSpActive ? t.accent : t.muted).text_size(13).child('#'))
           .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isSpActive ? t.foreground : t.muted).child(s.name))
-          .when((summary?.blockedCount || 0) > 0, (e) => e.child(
-            div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.blocked, 0.2)).text_size(8.5).font_semibold().text_color(t.blocked)
-              .child(summary.blockedCount > 1 ? `대기 ${summary.blockedCount}` : '대기')
-          ))
-          .when((summary?.workingCount || 0) > 0, (e) => e.child(
-            div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.working || t.accent, 0.18)).text_size(8.5).font_semibold().text_color(t.working || t.accent)
-              .child(summary.workingCount > 1 ? `작업중 ${summary.workingCount}` : '작업중')
-          ))
+          .when((summary?.blockedCount || 0) > 0, (e) => e.child(div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.blocked, 0.2)).text_size(8.5).font_semibold().text_color(t.blocked).child(summary.blockedCount > 1 ? `대기 ${summary.blockedCount}` : '대기')))
+          .when((summary?.workingCount || 0) > 0, (e) => e.child(div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.working || t.accent, 0.18)).text_size(8.5).font_semibold().text_color(t.working || t.accent).child(summary.workingCount > 1 ? `작업중 ${summary.workingCount}` : '작업중')))
           .child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t))
       );
     }
@@ -159,13 +164,8 @@ export const renderSidebar = (ctx) => {
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
-    .on_size_change((sz, cx) => {
-      const w = Math.round(sz?.width || 0);
-      if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) {
-        view.sidebarWidth = w;
-        cx.notify();
-      }
-    })
+    .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
+    .on_size_change((sz, cx) => { const w = Math.round(sz?.width || 0); if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); } })
     .child(h_flex().h(64).flex_shrink(0).px(12).items_center().gap(4).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
       .child(div().flex_1().min_w(0).truncate().text_size(17).font_semibold().child('Launch team'))
       .when(hasDef, (e) => e.child(

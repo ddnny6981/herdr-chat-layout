@@ -1,3 +1,5 @@
+import { reorderListByKey } from './drag-reorder.js';
+
 export const PINNED_KEY = 'chat-layout.pinned';
 const MAX_PINS = 30;
 
@@ -58,6 +60,12 @@ export const togglePinList = (list, entry) => {
     return { next: cur.filter((p) => p.key !== key), pinned: false };
   }
   return { next: normalizePins([...cur, { ...entry, key }]), pinned: true };
+};
+
+export const reorderPinList = (list, fromKey, toKey) => {
+  const cur = normalizePins(list);
+  const next = reorderListByKey(cur, fromKey, toKey, (p) => p?.key);
+  return next ? normalizePins(next) : null;
 };
 
 export const resolvePinnedRows = (pins, { machineGroups = [] } = {}) => {

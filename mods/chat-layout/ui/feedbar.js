@@ -3,6 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { run, shared } from 'herdr';
 import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
+import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
@@ -97,17 +98,33 @@ export const renderFeedTabStrip = (ctx) => {
   const col = view.collapsed || (view.collapsed = new Map());
   const subsKey = `feed-subs:${channel?.id || ''}`;
   const subsHidden = isCollapsed(col, subsKey);
+  const orderedTabIds = tabItems.map((x) => x.tabId).filter(Boolean);
+  const activeDrag = view.drag?.kind === 'tab' ? view.drag : null;
+  const stop = (_e, cx) => cx.stop_propagation();
   return h_flex().flex_shrink(0).px(18).py(7).gap(6).items_center().flex_wrap()
     .border_b(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.surface, 0.55))
+    .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .children(tabItems.map((it) => {
       const sel = target?.address === it.address;
       const ck = `chip-tab-${it.address}`;
       const cl = view.isConfirming(ck);
-      return h_flex().id('tab-chip-' + it.address).px(8).py(4).gap(6).items_center().rounded(7).cursor_pointer()
+      const dir = activeDrag && it.tabId ? dragDirection(orderedTabIds, activeDrag.fromId, it.tabId) : null;
+      const isDragged = Boolean(activeDrag && activeDrag.fromId === it.tabId && activeDrag.overId && activeDrag.overId !== it.tabId);
+      const showBar = Boolean(activeDrag && activeDrag.overId === it.tabId && activeDrag.fromId !== it.tabId && dir);
+      return h_flex().id('tab-chip-' + it.address).relative().px(8).py(4).gap(6).items_center().rounded(7).cursor_pointer()
         .border(1).border_color(sel ? t.accent : t.border)
         .bg(sel ? t.selected : t.surface)
+        .when(isDragged, (e) => e.opacity(0.5))
+        .when(showBar, (e) => e.child(div().absolute().top(2).bottom(2).w(2).rounded(2).bg(t.accent).when(dir === 'before', (b) => b.left(0)).when(dir === 'after', (b) => b.right(0))))
         .hover((st) => st.bg(sel ? t.selected : t.hover))
-        .on_click((_e, cx) => view.selectItem(it, false, cx))
+        .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); if (it.tabId) startDrag(view, 'tab', it.tabId); })
+        .on_mouse_move((_e, cx) => { if (it.tabId) hoverDrag(view, 'tab', it.tabId, cx); })
+        .on_mouse_up('left', (_e, cx) => {
+          cx.stop_propagation();
+          const res = finishDrag(view, 'tab', it.tabId, cx);
+          if (res?.moved) { const mv = computeTabMoveTarget(channel?.tabs || [], res.fromId, it.tabId); if (mv) run('tab.move', mv); }
+          else view.selectItem(it, false, cx);
+        })
         .child(dot(it.status, t))
         .child(div().text_size(11.5).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
         .when(Boolean(miniStatusTag(it.status, t)), (e) => e.child(miniStatusTag(it.status, t)))
@@ -115,12 +132,14 @@ export const renderFeedTabStrip = (ctx) => {
         .child(div().text_size(10.5).text_color(t.dim).child(it.isAgent ? 'chat' : 'term'))
         .child(div().id('open-thread-' + it.address).ml(2).px(4).py(1).rounded(4).text_size(10).text_color(t.muted)
           .hover((st) => st.bg(t.raised).text_color(t.foreground))
+          .on_mouse_down('left', stop).on_mouse_up('left', stop)
           .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(it, true, cx); })
           .child('↗'))
         .child(div().id('close-tab-chip-' + it.address).px(4).py(1).rounded(4).text_size(10)
           .bg(cl ? alpha(t.blocked, 0.25) : '#00000000')
           .text_color(cl ? t.blocked : t.dim)
           .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+          .on_mouse_down('left', stop).on_mouse_up('left', stop)
           .on_click((_e, cx) => {
             cx.stop_propagation();
             view.requestClose(ck, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1), cx);
