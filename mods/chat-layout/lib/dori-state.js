@@ -12,7 +12,7 @@ export const makeDoriTarget = (info) => {
     name: label,
     avatarRel: info?.avatarRel || '',
     tabLabel: machine ? `direct · ${machine}` : 'direct · local',
-    spaceName: `${label} Direct`,
+    spaceName: label,
     folder: '~/.dori',
     branch: null,
     title: null,

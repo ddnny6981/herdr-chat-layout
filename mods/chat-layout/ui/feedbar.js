@@ -25,12 +25,12 @@ export const renderFeedHeader = (ctx) => {
         ? statusPill('working', t, isDori ? `${target.name || 'Dori'} 응답 대기 중…` : '작업 진행 중…')
         : null));
   const subtitle = isDori
-    ? `${target.machine || 'local'} · ~/.dori direct channel`
+    ? `${target.machine || 'local'} · ~/.dori`
     : (target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`);
   return v_flex().h(66).flex_shrink(0).border_b(1).border_color(t.border)
     .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center()
       .when(isDori, (e) => e.child(botAvatar(target.avatarRel, 24, '✦', t)))
-      .child(div().text_size(17).font_semibold().truncate().child(isDori ? `${target.name || 'Dori'} Direct` : '# ' + (channel?.name || '')))
+      .child(div().text_size(17).font_semibold().truncate().child(isDori ? (target.name || 'Dori') : '# ' + (channel?.name || '')))
       .when(isDori, (e) => e.child(badge(target.machine || 'local', t, true)))
       .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())
@@ -87,8 +87,7 @@ export const renderFeedHeader = (ctx) => {
       ))
       .when(!isDori, (e) => e
         .child(headerDivider(t))
-        .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t)))
-      .when(isDori, (e) => e.child(badge('DIRECT', t, true))))
+        .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t))))
     .child(h_flex().h(20).flex_shrink(0).px(16).items_center()
       .child(div().text_size(11).text_color(t.muted).truncate().child(subtitle)));
 };

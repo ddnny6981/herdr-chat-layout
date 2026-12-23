@@ -220,7 +220,7 @@ export const renderSidebar = (ctx) => {
         }))))
       .when(!searching, (el) => el.child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, activeTarget, doriSelected }) || div()))
       .when(showDori, (el) => el
-        .child(sectionToggle('sec-direct-hdr', 'sec:direct', `${String(doriTarget.name || 'Dori').toUpperCase()} DIRECT`, 1, true))
+        .child(sectionToggle('sec-direct-hdr', 'sec:direct', String(doriTarget.name || 'Dori').toUpperCase(), 1, true))
         .when(!directHidden, (x) => x.child(h_flex().id('dori-direct-row').h(44).mx(8).px(9).gap(7).items_center().rounded(7).cursor_pointer()
           .bg(doriSelected ? t.selected : alpha(t.accent, 0.1))
           .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
@@ -231,7 +231,7 @@ export const renderSidebar = (ctx) => {
             .child(h_flex().gap(5).items_center().min_w(0).overflow_hidden()
               .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
               .child(badge(doriTarget.machine || 'local', t, true)))
-            .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : 'Direct channel · ~/.dori')))
+            .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : '~/.dori')))
           .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
       .child(sectionToggle('sec-machines-hdr', 'sec:machines', 'MACHINES', machineGroups.length))
       .when(!machinesHidden, (x) => x

@@ -187,7 +187,7 @@ test('fetchDoriThread extracts inline images and applies dynamic bot label', asy
   const target = makeDoriTarget(info);
   assert.equal(target.name, 'HelperBot');
   assert.equal(target.avatarRel, 'data/chat-layout/dori-avatar.png');
-  assert.equal(target.spaceName, 'HelperBot Direct');
+  assert.equal(target.spaceName, 'HelperBot');
 
   const res = await fetchDoriThread(info, {
     exec: async () => ({
