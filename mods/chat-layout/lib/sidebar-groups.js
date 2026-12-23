@@ -8,6 +8,23 @@ export const agentMachine = (address) => {
   return s.includes('/') ? s.split('/')[0] : null;
 };
 
+export const summarizeSpaceStatus = (space, tabItems = [], subItems = []) => {
+  const all = [...tabItems, ...subItems];
+  const workingCount = all.filter((it) => it.status === 'working').length;
+  const blockedCount = all.filter((it) => it.status === 'blocked').length;
+  const agentCount = all.filter((it) => it.isAgent).length;
+  const aggStatus = (blockedCount > 0 || space?.status === 'blocked')
+    ? 'blocked'
+    : (workingCount > 0 ? 'working' : (agentCount > 0 ? 'done' : 'idle'));
+  const activeTab = (space?.tabs || []).find((tb) => tb.active);
+  const primaryItem = all.find((it) => it.status === 'blocked')
+    || (activeTab && tabItems.find((it) => it.tabId === activeTab.id))
+    || tabItems.find((it) => it.isAgent)
+    || tabItems[0]
+    || null;
+  return { workingCount, blockedCount, agentCount, aggStatus, primaryItem };
+};
+
 export const groupSessionsByMachine = ({
   machineList = [], spaceList = [], allPanes = [], allAgents = [], liveTerminals = [],
 } = {}) => {
@@ -60,7 +77,7 @@ export const groupSessionsByMachine = ({
       coveredAddrs.add(sub.address);
       if (sub.status === 'blocked') mg.blockedCount += 1;
     }
-    mg.spaces.push({ space: sp, tabItems, subItems });
+    mg.spaces.push({ space: sp, tabItems, subItems, summary: summarizeSpaceStatus(sp, tabItems, subItems) });
   }
 
   const paneMap = new Map((allPanes || []).map((p) => [p.pane, p]));

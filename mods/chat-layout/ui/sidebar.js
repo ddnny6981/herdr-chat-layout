@@ -1,18 +1,17 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { machines, run, setAgentOrder, shared, spaces } from 'herdr';
-import { DEFAULT_AGENT_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
-import { closeTabItem } from '../lib/composer-actions.js';
+import { machines, run, setAgentOrder, setShared, shared, spaces } from 'herdr';
+import { DEFAULT_AGENT_KEY, TARGET_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
-import { groupSessionsByMachine, isCollapsed, partitionSubItems, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { badge, dot, miniStatusTag, sectionLabel } from './primitives.js';
 import { closeBtn, pinBtn, renderPinnedSection, renderSubRow } from './sidebar-pins.js';
 
 export const renderSidebar = (ctx) => {
-  const { view, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, activeTarget } = ctx;
+  const { view, t, channel, allAgents, allPanes, paneMap, liveTerminals, activeTarget } = ctx;
   const chatAgents = allAgents.filter(isRealAgent);
   setAgentOrder(chatAgents.map((a) => a.address));
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
@@ -85,62 +84,32 @@ export const renderSidebar = (ctx) => {
       continue;
     }
 
-    for (const { space: s, tabItems, subItems } of mg.spaces) {
-      const spKey = `sp:${s.id}`;
-      const spHidden = isCollapsed(col, spKey);
-      const hasChildren = tabItems.length > 0 || subItems.length > 0;
-      const { byParent, ungrouped } = partitionSubItems(tabItems, subItems);
+    for (const { space: s, summary } of mg.spaces) {
+      const isSpActive = Boolean(s.active && !doriSelected);
       machineRows.push(
-        h_flex().id(`space-${s.id}`).h(28).ml(10).mr(8).px(5).gap(4).items_center().rounded(5).cursor_pointer()
-          .bg(s.active && !doriSelected ? alpha(t.selected, 0.7) : '#00000000')
-          .hover((st) => st.bg(t.hover))
-          .on_click(() => {
+        h_flex().id(`space-${s.id}`).h(32).ml(12).mr(8).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+          .bg(isSpActive ? t.selected : '#00000000')
+          .border_l(2).border_color(isSpActive ? t.accent : '#00000000')
+          .hover((st) => st.bg(isSpActive ? t.selected : t.hover))
+          .on_click((_e, cx) => {
+            if (summary?.primaryItem) { view.selectItem(summary.primaryItem, false, cx); return; }
+            setShared(TARGET_KEY, null);
             run('space.select', { id: s.id });
             run('chat-layout.refresh');
           })
-          .when(hasChildren, (e) => e.child(chevron(`sp-tog-${s.id}`, spKey, 9.5)))
-          .child(div().text_color(s.active && !doriSelected ? t.accent : t.muted).text_size(14).child('#'))
-          .child(div().flex_1().truncate().text_size(11.5).font_semibold().text_color(s.active && !doriSelected ? t.foreground : t.muted).child(s.name))
-          .when(tabItems.length > 1 || (spHidden && hasChildren), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(String(tabItems.length))))
-          .when(s.status === 'blocked', (e) => e.child(dot('blocked', t)))
+          .child(dot(summary?.aggStatus || s.status || 'idle', t))
+          .child(div().text_color(isSpActive ? t.accent : t.muted).text_size(13).child('#'))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isSpActive ? t.foreground : t.muted).child(s.name))
+          .when((summary?.blockedCount || 0) > 0, (e) => e.child(
+            div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.blocked, 0.2)).text_size(8.5).font_semibold().text_color(t.blocked)
+              .child(summary.blockedCount > 1 ? `대기 ${summary.blockedCount}` : '대기')
+          ))
+          .when((summary?.workingCount || 0) > 0, (e) => e.child(
+            div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.working || t.accent, 0.18)).text_size(8.5).font_semibold().text_color(t.working || t.accent)
+              .child(summary.workingCount > 1 ? `작업중 ${summary.workingCount}` : '작업중')
+          ))
           .child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t))
       );
-      if (spHidden) continue;
-      for (const it of tabItems) {
-        const isSel = !doriSelected && activeTarget?.address === it.address;
-        const rowKey = `m-tab-${it.address}`;
-        const kids = byParent.get(it.address) || [];
-        const subKey = `sub:${it.address}`;
-        machineRows.push(
-          h_flex().id(rowKey).h(30).ml(18).mr(8).px(7).gap(4).items_center().rounded(5).cursor_pointer()
-            .bg(isSel ? t.selected : '#00000000')
-            .border_l(2).border_color(isSel ? t.accent : t.border)
-            .hover((st) => st.bg(isSel ? t.selected : t.hover))
-            .on_click((_e, cx) => view.selectItem(it, false, cx))
-            .child(dot(it.status, t))
-            .child(div().flex_1().truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(it.name || it.tabLabel))
-            .when(Boolean(miniStatusTag(it.status, t)), (e) => e.child(miniStatusTag(it.status, t)))
-            .when(kids.length > 0, (e) => e.child(subTogglePill(`sub-tog-${it.address}`, subKey, kids.length)))
-            .child(badge(it.address.includes('/') ? it.address.split('/')[1] : it.address, t, isSel))
-            .child(pinBtn(`pin-${rowKey}`, makeItemPin(it), isPinned(pins, pinKeyForItem(it)), t))
-            .child(closeBtn(`close-${rowKey}`, rowKey, '?', view, t, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1)))
-        );
-        if (kids.length > 0 && !isCollapsed(col, subKey)) {
-          for (const sub of kids) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t, pins));
-        }
-      }
-      if (ungrouped.length > 0) {
-        const uKey = `sub:sp:${s.id}`;
-        machineRows.push(
-          h_flex().id(`u-sub-tog-${s.id}`).h(24).ml(22).mr(8).px(6).gap(4).items_center().rounded(4).cursor_pointer()
-            .text_size(10).text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.muted))
-            .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, uKey); cx.notify(); })
-            .child(`${isCollapsed(col, uKey) ? '▸' : '▾'} ↳ Sub (${ungrouped.length})`)
-        );
-        if (!isCollapsed(col, uKey)) {
-          for (const sub of ungrouped) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t, pins));
-        }
-      }
     }
 
     for (const { info, children } of mg.orphanAgents) {

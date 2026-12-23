@@ -183,7 +183,8 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
     try {
       const kids = collectLiveChildren(target.address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, target));
       const prev = view.nativeData.get(target.address);
-      const prevKey = `${prev?.turns?.length || 0}:${prev?.turns?.[prev.turns.length - 1]?.text?.length || 0}`;
+      const prevLast = prev?.turns?.[prev.turns.length - 1];
+      const prevKey = `${prev?.turns?.length || 0}:${prevLast?.text?.length || 0}:${prevLast?.work?.length || 0}:${prev?.pendingPrompt?.kind || ''}`;
       const next = await probeProvider(target, view.transcripts.get(target.address)?.raw || '', kids);
       if (next) {
         view.nativeData.set(target.address, next);
@@ -193,7 +194,8 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
           const kind = machine ? 'remote' : 'local';
           view.imgCache.ensure(cx, { key: `${kind}|${kind === 'remote' ? machine : ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
         }
-        const nextKey = `${next.turns?.length || 0}:${next.turns?.[next.turns.length - 1]?.text?.length || 0}`;
+        const nextLast = next.turns?.[next.turns.length - 1];
+        const nextKey = `${next.turns?.length || 0}:${nextLast?.text?.length || 0}:${nextLast?.work?.length || 0}:${next.pendingPrompt?.kind || ''}`;
         publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
         if (forceScroll || nextKey !== prevKey) view.scrollToBottom(cx, forceScroll);
       } else {

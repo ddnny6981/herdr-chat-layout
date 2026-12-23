@@ -44,10 +44,16 @@ test('agy_probe exposes pending ask_question and clears it once answered', () =>
     assert.equal(open.pendingPrompt?.kind, 'questions');
     assert.equal(open.pendingPrompt?.questions[0].question, 'Update now?');
     assert.deepEqual(open.pendingPrompt?.questions[0].options, ['(Recommended) Yes', 'Skip']);
+    assert.ok(open.turns.some((t) => t.role === 'agent' && t.text.includes('Update now?')));
 
-    fs.appendFileSync(path.join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 3, type: 'GENERIC', content: 'A1: (Recommended) Yes' })}\n`);
+    fs.appendFileSync(path.join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 3, type: 'GENERIC', content: 'read_file ok' })}\n`);
+    const stillOpen = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' }));
+    assert.equal(stillOpen.pendingPrompt?.kind, 'questions');
+
+    fs.appendFileSync(path.join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 4, type: 'GENERIC', content: 'Created At: 2026-12-23T14:12:29+09:00\nCompleted At: 2026-12-23T14:14:48+09:00\nDuration: 2m18s\nA1: (Recommended) Yes' })}\n`);
     const answered = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' }));
     assert.equal(answered.pendingPrompt, null);
+    assert.ok(answered.turns.some((t) => t.role === 'user' && t.text.includes('A1: (Recommended) Yes')));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -147,10 +153,21 @@ test('answer-state stages drafts, freezes against flicker, and compiles submissi
   toggleDraftOption(d, 0, 1, false);
   setDraftStep(d, 1);
   assert.deepEqual(draftProgress(d), { answered: 1, total: 2, firstUnanswered: 1, ready: false });
-  assert.equal(resolveActivePrompt(drafts, 't1', null, 'idle')?.kind, 'questions');
-  toggleDraftOption(d, 1, 2, false);
-  assert.equal(draftProgress(d).ready, true);
-  assert.deepEqual(buildSubmissionPlan(d), { mode: 'keys-seq', steps: [['1', 'enter'], ['2', 'enter']] });
+  assert.equal(resolveActivePrompt(drafts, 't1', null, 'blocked'), null);
+
+  const screenDrafts = new Map();
+  const choicePrompt = detectPendingPrompt({ status: 'blocked', rawScreen: 'Proceed?\n❯ 1. Yes\n  2. No\nEnter' });
+  resolveActivePrompt(screenDrafts, 't9', choicePrompt, 'blocked');
+  screenDrafts.get('t9').locked = true;
+  assert.equal(resolveActivePrompt(screenDrafts, 't9', null, 'blocked')?.kind, 'choice');
+  assert.equal(resolveActivePrompt(screenDrafts, 't9', null, 'working'), null);
+
+  resolveActivePrompt(drafts, 't1', singleMultiQ, 'blocked');
+  const dRetry = drafts.get('t1');
+  toggleDraftOption(dRetry, 0, 1, false);
+  toggleDraftOption(dRetry, 1, 2, false);
+  assert.equal(draftProgress(dRetry).ready, true);
+  assert.deepEqual(buildSubmissionPlan(dRetry), { mode: 'keys-seq', steps: [['1', 'enter'], ['2', 'enter']] });
 
   const drafts2 = new Map();
   const multiQ = detectPendingPrompt({

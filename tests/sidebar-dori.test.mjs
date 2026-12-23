@@ -5,7 +5,7 @@ import {
   resolvePinnedRows, togglePinList,
 } from '../mods/chat-layout/lib/pins.js';
 import {
-  groupSessionsByMachine, isCollapsed, partitionSubItems, toggleCollapsed,
+  groupSessionsByMachine, isCollapsed, partitionSubItems, summarizeSpaceStatus, toggleCollapsed,
 } from '../mods/chat-layout/lib/sidebar-groups.js';
 import {
   isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList,
@@ -128,4 +128,25 @@ test('pins toggle, deduplicate, and resolve live items across spaces, agents, an
   const unpinned = togglePinList(res.next, makeItemPin(t1));
   assert.equal(unpinned.pinned, false);
   assert.equal(isPinned(unpinned.next, pinKeyForItem(t1)), false);
+});
+
+test('summarizeSpaceStatus aggregates blocked > working > done > idle and picks primaryItem', () => {
+  const sp = { id: 'sp-1', name: 'work', tabs: [{ id: 'tb-2', active: true }] };
+  const t1 = { address: 't1', tabId: 'tb-1', isAgent: true, status: 'working' };
+  const t2 = { address: 't2', tabId: 'tb-2', isAgent: true, status: 'idle' };
+  const s1 = { address: 's1', tabId: 'tb-1', isAgent: true, status: 'blocked' };
+
+  const blocked = summarizeSpaceStatus(sp, [t1, t2], [s1]);
+  assert.equal(blocked.aggStatus, 'blocked');
+  assert.equal(blocked.blockedCount, 1);
+  assert.equal(blocked.workingCount, 1);
+  assert.equal(blocked.primaryItem?.address, 's1');
+
+  const working = summarizeSpaceStatus(sp, [t1, t2], []);
+  assert.equal(working.aggStatus, 'working');
+  assert.equal(working.primaryItem?.address, 't2');
+
+  const idle = summarizeSpaceStatus(sp, [{ address: 't9', tabId: 'tb-2', isAgent: false, status: 'idle' }], []);
+  assert.equal(idle.aggStatus, 'idle');
+  assert.equal(idle.agentCount, 0);
 });

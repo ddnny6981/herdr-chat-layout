@@ -96,6 +96,35 @@ def parse_questions(raw):
     return out
 
 
+def format_ask_questions(qs):
+    if not qs:
+        return ""
+    lines = ["**질문**"]
+    if len(qs) == 1:
+        q = qs[0]
+        if q.get("question"):
+            lines.append(q["question"])
+        for opt in (q.get("options") or []):
+            lines.append(f"- {opt}")
+    else:
+        for i, q in enumerate(qs, 1):
+            lines.append(f"{i}. {q.get('question') or ''}".rstrip())
+            for opt in (q.get("options") or []):
+                lines.append(f"   - {opt}")
+    return "\n".join(lines).strip()
+
+
+def extract_ask_answer(content):
+    if not isinstance(content, str) or not content.strip():
+        return ""
+    lines = content.splitlines()
+    idx = 0
+    while idx < len(lines) and re.match(r"^\s*(?:Created At|Completed At|Duration):", lines[idx]):
+        idx += 1
+    body = "\n".join(lines[idx:]).strip()
+    return body if re.match(r"^A\d+:", body) else ""
+
+
 def reduce_transcript(brain_dir, model_fallback):
     logs = os.path.join(brain_dir, ".system_generated", "logs") if brain_dir else ""
     tp, tp_full = os.path.join(logs, "transcript.jsonl"), os.path.join(logs, "transcript_full.jsonl")
@@ -134,6 +163,7 @@ def reduce_transcript(brain_dir, model_fallback):
             if isinstance(fobj, dict) and fobj.get("step_index") in need_full and isinstance(fobj.get("content"), str):
                 full_map[fobj["step_index"]] = fobj["content"]
     turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, None
+    pending_ask, awaiting_ask_answer = None, False
 
     def flush():
         nonlocal cur_asst
@@ -147,12 +177,22 @@ def reduce_transcript(brain_dir, model_fallback):
         if t == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
             flush()
             pending_art = None
+            pending_ask, awaiting_ask_answer = None, False
             txt = unwrap_user(obj.get("content") or "")
             if txt or media:
                 turns.append({"role": "user", "text": txt, "at": str(obj.get("created_at") or ""), "work": [], "media": media})
-        elif t == "GENERIC" and media and cur_asst is not None:
-            cur_asst["media"].extend(media)
+        elif t == "GENERIC":
+            if media and cur_asst is not None:
+                cur_asst["media"].extend(media)
+            raw_c = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
+            ans = extract_ask_answer(raw_c)
+            if ans and (awaiting_ask_answer or ans.startswith("A1:")):
+                flush()
+                turns.append({"role": "user", "text": ans, "at": str(obj.get("created_at") or ""), "work": [], "media": []})
+                pending_ask, awaiting_ask_answer = None, False
+                pending_art = None
         elif t == "PLANNER_RESPONSE":
+            pending_ask = None
             if cur_asst is None:
                 cur_asst = {"role": "agent", "text": "", "model": str(obj.get("model") or model_fallback), "at": str(obj.get("created_at") or ""), "work": [], "media": []}
             for tc in (obj.get("tool_calls") or []):
@@ -164,6 +204,14 @@ def reduce_transcript(brain_dir, model_fallback):
                     cur_asst["work"].append({"name": nm, "summary": tool_summary(args), "status": "done"})
                 if nm == "update_steps":
                     todos = parse_steps(args.get("steps")) or todos
+                elif nm == "ask_question":
+                    qs = parse_questions(args.get("questions"))
+                    if qs:
+                        q_md = format_ask_questions(qs)
+                        if q_md:
+                            cur_asst["text"] = f"{cur_asst['text']}\n\n{q_md}".strip() if cur_asst["text"] else q_md
+                            cur_asst["at"] = str(obj.get("created_at") or cur_asst["at"])
+                        pending_ask, awaiting_ask_answer = qs, True
                 elif nm == "invoke_subagent":
                     role, tn = str(args.get("Role") or "").strip('"'), str(args.get("TypeName") or "").strip('"')
                     if role or tn:
@@ -188,15 +236,8 @@ def reduce_transcript(brain_dir, model_fallback):
                 cur_asst["media"].extend(media)
     flush()
     pending = None
-    if records:
-        last = records[-1]
-        if last.get("type") == "PLANNER_RESPONSE":
-            for tc in (last.get("tool_calls") or []):
-                if isinstance(tc, dict) and tc.get("name") == "ask_question":
-                    qs = parse_questions((tc.get("args") or {}).get("questions") if isinstance(tc.get("args"), dict) else None)
-                    if qs:
-                        pending = {"kind": "questions", "source": "agy_transcript", "questions": qs}
-                        break
-    if pending is None and pending_art is not None:
+    if pending_ask:
+        pending = {"kind": "questions", "source": "agy_transcript", "questions": pending_ask}
+    elif pending_art is not None:
         pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_art}
     return turns[-12:], todos, subagents[-8:], art_paths, pending

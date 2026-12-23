@@ -50,7 +50,7 @@ export const resolveActivePrompt = (draftsMap, address, livePrompt, status) => {
       draftsMap.set(address, createAnswerDraft(livePrompt));
       return livePrompt;
     }
-    if (!livePrompt && draft.submitting && (status === 'working' || status === 'done')) {
+    if (!livePrompt && (draft.frozenPrompt?.source === 'native' || status === 'working' || status === 'done')) {
       draftsMap.delete(address);
       return null;
     }

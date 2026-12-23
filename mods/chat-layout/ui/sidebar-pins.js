@@ -2,6 +2,7 @@ import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, run, setShared, shared } from 'herdr';
+import { TARGET_KEY } from '../lib/channels.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
@@ -82,7 +83,10 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
           .bg(active ? t.selected : alpha(t.surface, 0.7))
           .border(1).border_color(active ? t.accent : alpha(t.border, 0.7))
           .hover((st) => st.bg(active ? t.selected : t.hover))
-          .on_click(() => {
+          .on_click((_e, cx) => {
+            const spEntry = machineGroups.flatMap((mg) => mg.spaces || []).find((x) => x.space?.id === live.id);
+            if (spEntry?.summary?.primaryItem) { view.selectItem(spEntry.summary.primaryItem, false, cx); return; }
+            setShared(TARGET_KEY, null);
             run('space.select', { id: live.id });
             run('chat-layout.refresh');
           })

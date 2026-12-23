@@ -4,7 +4,7 @@ import { openOverlay, props, run } from 'herdr';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { detectProvider } from '../providers/index.js';
-import { badge, dot, headerDivider, icon, viewModeToggle } from './primitives.js';
+import { badge, dot, headerDivider, icon, miniStatusTag, statusPill, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
 
 export const renderThreadBar = (ctx) => {
@@ -15,6 +15,9 @@ export const renderThreadBar = (ctx) => {
   const closeTabConfirm = view.isConfirming(closeTabKey);
   const termProvider = detectProvider(activeTarget);
   const termMachine = activeTarget?.machine || (activeTarget?.address?.includes('/') ? activeTarget.address.split('/')[0] : null);
+  const termPill = activeTarget?.status === 'blocked'
+    ? statusPill('blocked', t, '응답 대기')
+    : (activeTarget?.status === 'working' ? statusPill('working', t, '작업 진행 중…') : null);
 
   return v_flex().size_full().bg(t.surface).border_b(1).border_color(t.border).text_color(t.foreground).overflow_hidden()
     .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.7))
@@ -23,6 +26,7 @@ export const renderThreadBar = (ctx) => {
       .when(Boolean(activeTarget), (e) => e
         .child(div().text_size(12).font_medium().text_color(t.muted).truncate().child(activeTarget.name))
         .child(badge(activeTarget.address, t, false))
+        .when(Boolean(termPill), (el) => el.child(termPill))
         .child(div().text_size(10.5).text_color(t.dim).truncate().child(activeTarget.tabLabel)))
       .child(div().flex_1())
       .when(Boolean(activeTarget?.address && termProvider !== 'generic'), (e) => e.child(
@@ -88,6 +92,7 @@ export const renderThreadBar = (ctx) => {
           .on_click((_e, cx) => view.selectItem(it, false, cx))
           .child(dot(it.status, t))
           .child(div().text_size(11.5).font_medium().text_color(selected ? t.foreground : t.muted).child(it.name))
+          .when(Boolean(miniStatusTag(it.status, t)), (e) => e.child(miniStatusTag(it.status, t)))
           .child(badge(it.address, t, selected))
           .child(div().text_size(10).text_color(t.dim).child(it.isAgent ? 'chat' : 'term'))
           .child(div().id('th-close-chip-' + it.address).px(4).py(1).rounded(4).text_size(10)
@@ -112,6 +117,7 @@ export const renderThreadBar = (ctx) => {
           .child(div().text_size(10).text_color(t.dim).child('↳'))
           .child(dot(sub.status, t))
           .child(div().text_size(11).font_medium().text_color(selected ? t.foreground : t.muted).child(sub.name))
+          .when(Boolean(miniStatusTag(sub.status, t)), (e) => e.child(miniStatusTag(sub.status, t)))
           .child(badge(sub.address, t, selected))
           .child(div().id('th-kill-sub-' + sub.address).px(4).py(1).rounded(4).text_size(10)
             .bg(subKilling ? alpha(t.blocked, 0.25) : '#00000000')
