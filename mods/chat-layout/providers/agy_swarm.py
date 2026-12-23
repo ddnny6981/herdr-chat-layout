@@ -1,5 +1,9 @@
 import json
 import os
+import re
+
+_MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9_-]{0,31})", re.I)
+_SHOT_RE = re.compile(r"^Screenshot:\s*([^\s|]+)\s*\|\s*(.+)$", re.M)
 
 
 def _read_swarm_json(p):
@@ -11,9 +15,9 @@ def _read_swarm_json(p):
         return None
 
 
-def _read_board_tail(p, max_bytes=65536, limit=6):
+def _read_board_tail(p, max_bytes=262144, limit=40):
     if not os.path.isfile(p):
-        return []
+        return [], 0, []
     try:
         sz = os.path.getsize(p)
         with open(p, "rb") as f:
@@ -22,9 +26,9 @@ def _read_board_tail(p, max_bytes=65536, limit=6):
                 f.readline()
             lines = f.read().splitlines()
     except OSError:
-        return []
-    out = []
-    for raw in lines[-limit * 2:]:
+        return [], 0, []
+    posts, shots, total = [], [], 0
+    for raw in lines:
         s = raw.strip()
         if not s.startswith(b"{"):
             continue
@@ -34,15 +38,36 @@ def _read_board_tail(p, max_bytes=65536, limit=6):
             continue
         if not isinstance(obj, dict):
             continue
-        txt = str(obj.get("text") or "").replace("\n", " ").strip()
-        if not txt:
+        full_txt = str(obj.get("text") or "").strip()
+        if not full_txt:
             continue
-        out.append({
-            "seq": obj.get("seq") if isinstance(obj.get("seq"), int) else 0,
-            "agent": str(obj.get("agent") or "worker"),
-            "preview": txt[:180],
+        total += 1
+        seq = obj.get("seq") if isinstance(obj.get("seq"), int) else total
+        agent = str(obj.get("agent") or "worker")
+        one_line = " ".join(full_txt.split())
+        mentions = []
+        seen_m = set()
+        for m in _MENTION_RE.findall(full_txt):
+            low = m.lower()
+            if low not in seen_m:
+                seen_m.add(low)
+                mentions.append(m)
+        posts.append({
+            "seq": seq,
+            "agent": agent,
+            "time": str(obj.get("time") or ""),
+            "preview": one_line[:180],
+            "text": full_txt[:4000],
+            "mentions": mentions[:12],
         })
-    return out[-limit:]
+        for sm in _SHOT_RE.finditer(full_txt):
+            shots.append({
+                "seq": seq,
+                "agent": agent,
+                "path": sm.group(1).strip(),
+                "caption": sm.group(2).strip()[:160],
+            })
+    return posts[-limit:], total, shots[-24:]
 
 
 def collect_swarm(brain_dir):
@@ -65,7 +90,7 @@ def collect_swarm(brain_dir):
     }
     tasks_map = plan.get("tasks") if isinstance(plan.get("tasks"), dict) else {}
     threads = []
-    for th in (plan.get("threads") if isinstance(plan.get("threads"), list) else [])[:8]:
+    for th in (plan.get("threads") if isinstance(plan.get("threads"), list) else [])[:12]:
         if not isinstance(th, dict):
             continue
         t_list = [str(x) for x in (th.get("tasks") if isinstance(th.get("tasks"), list) else []) if x]
@@ -73,7 +98,7 @@ def collect_swarm(brain_dir):
             "id": str(th.get("id") or ""),
             "title": str(th.get("title") or th.get("id") or "Thread")[:120],
             "goal": str(th.get("goal") or "")[:200],
-            "tasks": t_list[:12],
+            "tasks": t_list[:20],
         })
 
     order = {"working": 0, "waiting": 1, "stopped": 2, "killed": 3}
@@ -95,6 +120,7 @@ def collect_swarm(brain_dir):
             counts[phase] = counts.get(phase, 0) + 1
         members.append({
             "name": str(name),
+            "conversationId": str(info.get("conversation_id") or ""),
             "role": str(info.get("role") or "worker"),
             "phase": phase,
             "model": str(info.get("model") or info.get("applied_model") or ""),
@@ -106,7 +132,7 @@ def collect_swarm(brain_dir):
 
     members.sort(key=lambda m: (order.get(m["phase"], 4), m["name"]))
     live_members = [m for m in members if not m["killed"]][:24]
-    recent_board = _read_board_tail(os.path.join(sdir, "board.jsonl"), 65536, 6)
+    recent_board, board_total, screenshots = _read_board_tail(os.path.join(sdir, "board.jsonl"), 262144, 40)
     return {
         "swarmId": str(meta.get("swarm_id") or ""),
         "title": title[:160],
@@ -114,5 +140,8 @@ def collect_swarm(brain_dir):
         "threads": threads,
         "counts": counts,
         "members": live_members,
+        "allMembers": members[:60],
         "recentBoard": recent_board,
+        "boardTotal": board_total,
+        "screenshots": screenshots,
     }

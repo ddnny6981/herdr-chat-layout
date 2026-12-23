@@ -185,6 +185,10 @@ def reduce_transcript(brain_dir, model_fallback):
             if media and cur_asst is not None:
                 cur_asst["media"].extend(media)
             raw_c = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
+            if subagents and not subagents[-1].get("conversationId") and isinstance(raw_c, str):
+                cm = re.search(r"conversation_?[Ii]d[\"'=:\s]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", raw_c)
+                if cm:
+                    subagents[-1]["conversationId"] = cm.group(1)
             ans = extract_ask_answer(raw_c)
             if ans and (awaiting_ask_answer or ans.startswith("A1:")):
                 flush()

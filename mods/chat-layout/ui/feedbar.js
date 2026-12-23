@@ -28,15 +28,15 @@ export const renderFeedHeader = (ctx) => {
   const subtitle = isDori
     ? `${target.machine || 'local'} · ~/.dori`
     : (target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`);
-  return v_flex().h(66).flex_shrink(0).border_b(1).border_color(t.border)
-    .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center()
+  return v_flex().w_full().min_w(0).overflow_hidden().h(66).flex_shrink(0).border_b(1).border_color(t.border)
+    .child(h_flex().w_full().min_w(0).overflow_hidden().h(46).flex_shrink(0).px(16).gap(6).items_center()
       .when(isDori, (e) => e.child(botAvatar(target.avatarRel, 24, '✦', t)))
-      .child(div().text_size(17).font_semibold().truncate().child(isDori ? (target.name || 'Dori') : '# ' + (channel?.name || '')))
+      .child(div().min_w(0).text_size(17).font_semibold().truncate().child(isDori ? (target.name || 'Dori') : '# ' + (channel?.name || '')))
       .when(isDori, (e) => e.child(badge(target.machine || 'local', t, true)))
       .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())
       .when(!isDori && Boolean(target?.address), (e) => e.child(
-        h_flex().id('kill-active-agent').px(8).py(4).rounded(6).cursor_pointer()
+        h_flex().id('kill-active-agent').flex_shrink(0).px(8).py(4).rounded(6).cursor_pointer()
           .border(1).border_color(killOn ? t.blocked : t.border)
           .bg(killOn ? alpha(t.blocked, 0.2) : t.surface)
           .text_size(11).font_medium().text_color(killOn ? t.blocked : t.muted)
@@ -48,7 +48,7 @@ export const renderFeedHeader = (ctx) => {
           .child(killOn ? '종료?' : 'End')
       ))
       .when(!isDori && Boolean(target && !target.isSubAgent && target.tabId), (e) => e.child(
-        h_flex().id('close-active-tab').px(8).py(4).rounded(6).cursor_pointer()
+        h_flex().id('close-active-tab').flex_shrink(0).px(8).py(4).rounded(6).cursor_pointer()
           .border(1).border_color(tabOn ? t.blocked : t.border)
           .bg(tabOn ? alpha(t.blocked, 0.2) : t.surface)
           .text_size(11).font_medium().text_color(tabOn ? t.blocked : t.muted)
@@ -59,14 +59,14 @@ export const renderFeedHeader = (ctx) => {
           })
           .child(tabOn ? '탭 닫기?' : 'Close tab')
       ))
-      .child(h_flex().id('toggle-verbose-btn').px(7).py(4).rounded(6).cursor_pointer()
+      .child(h_flex().id('toggle-verbose-btn').flex_shrink(0).px(7).py(4).rounded(6).cursor_pointer()
         .border(1).border_color(view.verboseMode ? t.accent : t.border)
         .bg(view.verboseMode ? alpha(t.accent, 0.16) : t.surface)
         .text_size(10.5).font_medium().text_color(view.verboseMode ? t.accent : t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent))
         .on_click((_e, cx) => { view.verboseMode = !view.verboseMode; cx.notify(); })
         .child('Verbose'))
-      .child(h_flex().id('scroll-bottom-btn').px(8).py(4).rounded(6).cursor_pointer()
+      .child(h_flex().id('scroll-bottom-btn').flex_shrink(0).px(8).py(4).rounded(6).cursor_pointer()
         .border(1).border_color(view.hasUnseenBelow ? t.accent : t.border)
         .bg(view.hasUnseenBelow ? t.selected : t.surface)
         .text_size(11).text_color(view.hasUnseenBelow ? t.foreground : t.muted)
@@ -74,7 +74,7 @@ export const renderFeedHeader = (ctx) => {
         .on_click((_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
         .child(view.hasUnseenBelow ? '↓ 최신' : '↓'))
       .when(Boolean(target?.address), (e) => e.child(
-        h_flex().id('refresh-chat').px(8).py(4).gap(5).items_center().rounded(6).cursor_pointer()
+        h_flex().id('refresh-chat').flex_shrink(0).px(8).py(4).gap(5).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(t.border).bg(t.surface).hover((st) => st.bg(t.hover))
           .on_click((_e, cx) => {
             view.refreshTranscript(cx, target.address, true);
@@ -89,8 +89,8 @@ export const renderFeedHeader = (ctx) => {
       .when(!isDori, (e) => e
         .child(headerDivider(t))
         .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t))))
-    .child(h_flex().h(20).flex_shrink(0).px(16).items_center()
-      .child(div().text_size(11).text_color(t.muted).truncate().child(subtitle)));
+    .child(h_flex().w_full().min_w(0).overflow_hidden().h(20).flex_shrink(0).px(16).items_center()
+      .child(div().flex_1().min_w(0).text_size(11).text_color(t.muted).truncate().child(subtitle)));
 };
 
 export const renderFeedTabStrip = (ctx) => {

@@ -14,6 +14,15 @@ export const isCompactSidebar = (width, zoom = 1) => {
   return Boolean(w > 0 && w < COMPACT_SIDEBAR_PX);
 };
 
+export const syncMeasuredWidth = (view, key, rawWidth, zoom = 1, cx = null) => {
+  const w = effectiveSidebarWidth(rawWidth, zoom);
+  if (!view || w <= 0) return false;
+  if (Math.abs((view[key] || 0) - w) < 4) return false;
+  view[key] = w;
+  cx?.notify?.();
+  return true;
+};
+
 export const agentMachine = (address) => {
   const s = String(address || '');
   return s.includes('/') ? s.split('/')[0] : null;

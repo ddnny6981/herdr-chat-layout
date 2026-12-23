@@ -24,6 +24,7 @@ export const LIVE_KEYS = [
   ['→', ['right']],
   ['Space', ['space']],
   ['Tab', ['tab']],
+  ['Shift+Tab', ['shift-tab']],
   ['Enter', ['enter']],
   ['Esc', ['esc']],
   ['y', ['y', 'enter']],

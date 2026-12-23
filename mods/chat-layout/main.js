@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
-import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as appWindow, writeTextFile } from 'herdr';
+import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, settings, spaces, terminals, theme, window as appWindow, writeTextFile } from 'herdr';
 import { isInteractionLocked, resolveActivePrompt } from './lib/answer-state.js';
 import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTerminalView } from './lib/channels.js';
 import { pasteClipboardImage } from './lib/clipboard.js';
@@ -17,6 +17,7 @@ import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
 import { hydratePins } from './lib/pins.js';
 import { buildComposerMenuState, refreshFileCatalog } from './lib/file-mention-actions.js';
+import { syncMeasuredWidth } from './lib/sidebar-groups.js';
 import { FileCatalog, detectFileMention } from './lib/file-mentions.js';
 import { ImageCacheManager } from './lib/media.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
@@ -221,10 +222,10 @@ export default class Chat extends View {
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });
     if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t }, false);
-    if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, art: shared(ARTIFACT_KEY) || null });
+    if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null });
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'launcher') return renderLauncherOverlay({ view: this, t });
-    if (role === 'top') return renderTopBar({ t, sidebarHidden: isHidden('sidebar') });
+    if (role === 'top') return renderTopBar({ t, sidebarHidden: isHidden('sidebar'), artifactHidden: isHidden('artifact-pane') });
     const allAgents = agents(), allPanes = panes(), paneCountByTab = new Map();
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
     const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
@@ -247,12 +248,12 @@ export default class Chat extends View {
       canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending),
       pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status),
     };
-    return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden()
+    return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => clearDrag(this, cx))
       .on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
       .child(renderFeedHeader(feedCtx)).when(allItems.length > 0 && !activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx)))
       .child(renderStatusInspector(feedCtx) || div())
-      .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
+      .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
         .on_scroll_wheel((e, cx) => {
           const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.();
           const next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0);

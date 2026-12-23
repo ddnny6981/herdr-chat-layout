@@ -1,17 +1,18 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, layouts, openOverlay, props, run, settings, shared, themes } from 'herdr';
-import { APPEARANCE_KEY } from '../lib/channels.js';
+import { APPEARANCE_KEY, INSPECTOR_DATA_KEY } from '../lib/channels.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
 
 export const renderTopBar = (ctx) => {
-  const { t, sidebarHidden } = ctx;
+  const { t, sidebarHidden, artifactHidden } = ctx;
   const currentTheme = String(settings()?.theme || 'theme');
   const currentLayout = String(shared('layout') || 'chat');
   const apMode = shared(APPEARANCE_KEY);
+  const swarmWorking = (shared(INSPECTOR_DATA_KEY)?.swarm?.counts?.working || 0) > 0;
   const stopDrag = (_e, cx) => cx.stop_propagation();
   return h_flex().size_full().items_center().bg(t.canvas).text_color(t.foreground).px(12).gap(10)
     .border_b(1).border_color(t.border)
@@ -45,7 +46,15 @@ export const renderTopBar = (ctx) => {
       .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_mouse_down('left', stopDrag)
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 }))
-      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(`Mode · ${currentLayout}`)));
+      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(`Mode · ${currentLayout}`)))
+    .child(h_flex().id('top-right-sidebar-btn').h(26).px(8).gap(4).items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(!artifactHidden ? t.selected : t.surface).border(1).border_color(!artifactHidden ? t.accent : t.border)
+      .text_size(12).text_color(!artifactHidden ? t.accent : t.muted)
+      .hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down('left', stopDrag)
+      .on_click(() => run('layout.toggle', { id: 'artifact-pane' }))
+      .when(swarmWorking, (e) => e.child(div().size(6).rounded(99).bg(t.working || t.accent)))
+      .child('◨'));
 };
 
 export const renderSwitcher = (ctx) => {

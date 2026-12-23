@@ -199,7 +199,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
             .child(badge(img ? 'img' : 'doc', t, active));
         })));
     })
-    .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_h(0).w_full().overflow_y_scrollbar().p(14).bg(t.background)
+    .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().p(14).bg(t.background)
       .when(!path, (e) => e.child(div().text_size(12).text_color(t.dim).child(emptyMsg)))
       .when(imgMode && Boolean(rel), (e) => e.child(
         v_flex().id('av-img-open').w_full().gap(6).p(6).rounded(8).cursor_pointer()

@@ -43,17 +43,29 @@ export const isTableSeparator = (line) => {
 export const splitMarkdownBlocks = (text) => {
   const src = String(text || '');
   if (!src) return [];
-  if (!src.includes('|')) return [{ type: 'markdown', text: src }];
+  if (!src.includes('|') && !src.includes('```') && !src.includes('~~~')) {
+    return [{ type: 'markdown', text: src }];
+  }
   const lines = src.replace(/\r\n/g, '\n').split('\n');
   const blocks = [];
   let mdBuf = [];
+  let codeBuf = [];
   let inFence = false;
   let fenceChar = '';
+  let fenceLang = '';
 
   const flushMd = () => {
     const joined = mdBuf.join('\n').trim();
     mdBuf = [];
     if (joined) blocks.push({ type: 'markdown', text: joined });
+  };
+  const flushCode = () => {
+    const code = codeBuf.join('\n');
+    codeBuf = [];
+    blocks.push({ type: 'code', lang: fenceLang, code });
+    inFence = false;
+    fenceChar = '';
+    fenceLang = '';
   };
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -61,16 +73,22 @@ export const splitMarkdownBlocks = (text) => {
     const fm = FENCE_RE.exec(line);
     if (fm) {
       if (!inFence) {
+        flushMd();
         inFence = true;
-        fenceChar = fm[1];
-      } else if (line.trim().startsWith(fenceChar)) {
-        inFence = false;
-        fenceChar = '';
+        fenceChar = fm[1][0];
+        fenceLang = line.trim().slice(fm[1].length).trim().split(/\s+/)[0] || '';
+      } else if (line.trim().startsWith(fenceChar.repeat(3)) && !line.trim().replace(new RegExp(`^${fenceChar}+`), '').trim()) {
+        flushCode();
+      } else {
+        codeBuf.push(line);
       }
-      mdBuf.push(line);
       continue;
     }
-    if (!inFence && i + 1 < lines.length) {
+    if (inFence) {
+      codeBuf.push(line);
+      continue;
+    }
+    if (i + 1 < lines.length) {
       const aligns = isTableSeparator(lines[i + 1]);
       if (aligns) {
         const headers = splitTableCells(line);
@@ -94,6 +112,7 @@ export const splitMarkdownBlocks = (text) => {
     }
     mdBuf.push(line);
   }
+  if (inFence) flushCode();
   flushMd();
   return blocks;
 };
@@ -151,3 +170,54 @@ export const computeColumnWidths = (headers = [], rows = [], { minW = 72, maxW =
 
 export const tableTotalWidth = (widths = []) =>
   (Array.isArray(widths) ? widths : []).reduce((sum, w) => sum + (Number(w) || 0), 0);
+
+export const codeBlockWidth = (code, { minW = 240, maxW = 2400, charPx = 7.6, padPx = 24 } = {}) => {
+  const lines = String(code || '').split('\n');
+  let maxDw = 0;
+  for (let i = 0; i < lines.length && i < 400; i += 1) {
+    const dw = displayWidth(lines[i]);
+    if (dw > maxDw) maxDw = dw;
+  }
+  return Math.round(Math.max(minW, Math.min(maxW, maxDw * charPx + padPx)));
+};
+
+export const computeUserBubbleMaxWidth = (feedWidth) => {
+  const w = Number(feedWidth) || 0;
+  if (w <= 0) return 620;
+  return Math.max(180, Math.min(620, Math.floor((w - 40) * 0.85)));
+};
+
+const MD_TOKEN_RE = /(!?\[[^\]]*\]\([^)\s]+\)|`[^`\n]+`|https?:\/\/[^\s)<>]+)/g;
+
+export const wrapMarkdownProse = (md, threshold = 32) => {
+  const src = String(md || '');
+  if (!src || src.length <= threshold) return src;
+  const wrapPlain = (part) => wrapLongTokens(part, threshold);
+  let out = '';
+  let last = 0;
+  for (const m of src.matchAll(MD_TOKEN_RE)) {
+    const idx = m.index ?? 0;
+    if (idx > last) out += wrapPlain(src.slice(last, idx));
+    const tok = m[0];
+    if (tok.startsWith('`')) {
+      const inner = tok.slice(1, -1);
+      out += `\`${wrapLongTokens(inner, threshold)}\``;
+    } else if (tok.startsWith('http://') || tok.startsWith('https://')) {
+      out += tok.length > threshold ? `[${wrapLongTokens(tok, threshold)}](${tok})` : tok;
+    } else {
+      const splitAt = tok.indexOf('](');
+      if (splitAt > 0) {
+        const prefix = tok.slice(0, splitAt);
+        const rest = tok.slice(splitAt);
+        const bang = prefix.startsWith('!') ? '!' : '';
+        const label = prefix.slice(bang.length + 1);
+        out += `${bang}[${wrapLongTokens(label, threshold)}${rest}`;
+      } else {
+        out += tok;
+      }
+    }
+    last = idx + tok.length;
+  }
+  if (last < src.length) out += wrapPlain(src.slice(last));
+  return out;
+};

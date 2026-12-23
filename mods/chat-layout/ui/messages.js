@@ -5,6 +5,7 @@ import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { alpha, shortTimeHHMM } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
+import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
 import { copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
 import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
@@ -49,14 +50,14 @@ const renderImageStrip = (view, refs, keyPrefix, t) => {
           .child(div().px(8).py(4).border_t(1).border_color(t.border).text_size(10).text_color(t.muted).truncate().child(entry.label))
       );
     } else if (entry.status === 'loading') {
-      nodes.push(div().px(8).py(4).rounded(6).border(1).border_color(t.border).bg(t.raised)
+      nodes.push(div().max_w_full().min_w(0).truncate().px(8).py(4).rounded(6).border(1).border_color(t.border).bg(t.raised)
         .text_size(10.5).text_color(t.muted).child(`이미지 로딩: ${entry.label}`));
     } else if (entry.status === 'error' && ref.explicit) {
-      nodes.push(div().px(8).py(4).rounded(6).border(1).border_color(t.border).bg(t.raised)
+      nodes.push(div().max_w_full().min_w(0).truncate().px(8).py(4).rounded(6).border(1).border_color(t.border).bg(t.raised)
         .text_size(10.5).text_color(t.dim).child(`이미지 없음: ${entry.label}`));
     }
   });
-  return nodes.length > 0 ? h_flex().flex_wrap().gap(8).mt(6).children(nodes) : null;
+  return nodes.length > 0 ? h_flex().w_full().min_w(0).flex_wrap().gap(8).mt(6).children(nodes) : null;
 };
 
 const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
@@ -64,8 +65,8 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
   const defaultOpen = shouldStartWorkOpen(isLive, hasAnswer) || Boolean(view.verboseMode && isLive);
   const isOpen = view.workToggles.has(blockId) ? view.workToggles.get(blockId) : defaultOpen;
   const summary = summarizeWorkBlock(work);
-  return v_flex().w_full().min_w(0).rounded(7).border(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.raised, 0.5))
-    .child(h_flex().id('wb-' + blockId).px(10).py(5).gap(6).items_center().cursor_pointer()
+  return v_flex().w_full().min_w(0).overflow_hidden().rounded(7).border(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.raised, 0.5))
+    .child(h_flex().id('wb-' + blockId).w_full().min_w(0).px(10).py(5).gap(6).items_center().cursor_pointer()
       .hover((st) => st.bg(alpha(t.hover, 0.7)))
       .on_click((_e, cx) => {
         view.workToggles.set(blockId, !isOpen);
@@ -73,13 +74,13 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
       })
       .child(div().text_size(10).text_color(t.muted).child(isOpen ? '▾' : '▸'))
       .when(isLive, (e) => e.child(dot('working', t)))
-      .child(div().text_size(10.5).font_medium().text_color(t.muted).child(summary || `${work.length} actions`)))
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted).child(summary || `${work.length} actions`)))
     .when(isOpen, (e) => e.child(
-      v_flex().px(10).pb(7).pt(2).gap(3).border_t(1).border_color(alpha(t.border, 0.5))
+      v_flex().w_full().min_w(0).overflow_hidden().px(10).pb(7).pt(2).gap(3).border_t(1).border_color(alpha(t.border, 0.5))
         .children(work.slice(view.verboseMode ? -24 : -14).map((w) =>
-          h_flex().gap(6).items_center().min_w(0)
-            .child(div().w(12).text_size(10).text_color(t.accent).child(CAT_ICON[w.category] || '·'))
-            .child(div().text_size(10.5).font_medium().text_color(t.foreground).child(w.name))
+          h_flex().w_full().min_w(0).overflow_hidden().gap(6).items_center()
+            .child(div().w(12).flex_shrink(0).text_size(10).text_color(t.accent).child(CAT_ICON[w.category] || '·'))
+            .child(div().flex_shrink(0).max_w(160).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(w.name))
             .when(Boolean(w.summary), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(w.summary)))
         ))
     ));
@@ -87,18 +88,18 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
 
 export const buildFeedChildren = (ctx) => {
   const { view, t, target, transcript, nativeState, turns, targetMachine } = ctx;
-  const sentForTarget = target?.address ? (view.sent.get(target.address) || []) : [];
+  const userMaxW = computeUserBubbleMaxWidth(view.feedWidth), sentForTarget = target?.address ? (view.sent.get(target.address) || []) : [];
   const pendingSent = sentForTarget.filter((m) => !isSentEntryReflected(m, turns, transcript?.raw || ''));
 
   const children = [];
   if (transcript?.loading && turns.length === 0) {
-    children.push(div().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child('대화 내용을 불러오는 중…'));
+    children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child('대화 내용을 불러오는 중…'));
   }
   if (transcript?.error) {
-    children.push(div().p(12).rounded(8).bg(alpha(t.blocked, 0.14)).border(1).border_color(t.blocked).text_size(11.5).text_color(t.blocked).child(`응답 읽기 오류: ${transcript.error}`));
+    children.push(div().w_full().min_w(0).overflow_hidden().p(12).rounded(8).bg(alpha(t.blocked, 0.14)).border(1).border_color(t.blocked).text_size(11.5).text_color(t.blocked).child(`응답 읽기 오류: ${transcript.error}`));
   }
   if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
-    children.push(div().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name} (${target.address})의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
+    children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name} (${target.address})의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
 
   turns.forEach((turn, idx) => {
@@ -106,13 +107,13 @@ export const buildFeedChildren = (ctx) => {
     const imgStrip = renderImageStrip(view, turn.images, `turn-${target?.address || 'x'}-${idx}`, t);
     const artLinks = extractArtifactLinks(text, targetMachine);
     const artStrip = artLinks.length > 0
-      ? h_flex().flex_wrap().gap(6).mt(4).children(artLinks.map((a, ai) =>
-          h_flex().id(`turn-art-${idx}-${ai}`).px(7).py(3).gap(4).items_center().rounded(6).cursor_pointer()
+      ? h_flex().w_full().min_w(0).flex_wrap().gap(6).mt(4).children(artLinks.map((a, ai) =>
+          h_flex().id(`turn-art-${idx}-${ai}`).max_w_full().min_w(0).px(7).py(3).gap(4).items_center().rounded(6).cursor_pointer()
             .bg(t.raised).border(1).border_color(t.border)
             .hover((s) => s.border_color(t.accent).bg(t.hover))
             .on_click(() => view.openArtifactViewer(a))
-            .child(div().text_size(10.5).child('📄'))
-            .child(div().text_size(10.5).text_color(t.foreground).child(a.name))
+            .child(div().flex_shrink(0).text_size(10.5).child('📄'))
+            .child(div().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(a.name))
         ))
       : null;
     const turnTime = shortTimeHHMM(turn.at);
@@ -121,13 +122,13 @@ export const buildFeedChildren = (ctx) => {
     if (turn.role === 'user') {
       children.push(
         h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
-          .child(v_flex().max_w(620).min_w(0).gap(3).items_end()
+          .child(v_flex().max_w(userMaxW).max_w_full().min_w(0).gap(3).items_end()
             .child(h_flex().gap(6).items_center()
               .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
               .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
               .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
             .when(Boolean(text), (e) => e.child(
-              div().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
+              div().max_w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
                 .text_size(12.5).text_color(t.foreground)
                 .on_mouse_down('right', onRightCopy(msgKey, text, view))
                 .child(renderSelectableText(msgKey, text, t, selCtx))
@@ -141,8 +142,8 @@ export const buildFeedChildren = (ctx) => {
     children.push(
       h_flex().w_full().min_w(0).gap(10).items_start()
         .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, '✦', t) : icon(target?.program, t, 30))
-        .child(v_flex().flex_1().min_w(0).gap(4)
-          .child(h_flex().gap(6).items_center().flex_wrap()
+        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
+          .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
             .when(Boolean(target?.address), (e) => e.child(badge(target.address, t, false)))
             .when(Boolean(target?.tabLabel), (e) => e.child(badge(target.tabLabel, t, false)))
@@ -170,24 +171,24 @@ export const buildFeedChildren = (ctx) => {
     const sentKey = `sent-${m.id}`;
     children.push(
       h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
-        .child(v_flex().max_w(580).min_w(0).gap(3).items_end()
+        .child(v_flex().max_w(userMaxW).max_w_full().min_w(0).gap(3).items_end()
           .child(h_flex().gap(6).items_center()
             .when(Boolean(m.text), (e) => e.child(copyBtn(sentKey, m.text, view, t)))
             .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
             .child(div().text_size(9.5).text_color(t.dim).child(m.time))
             .child(div().text_size(9.5).text_color(m.status === 'error' ? t.blocked : m.status === 'sending' ? t.working : t.done).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
           .when(Boolean(m.text), (e) => e.child(
-            div().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? t.blocked : alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground)
+            div().max_w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? t.blocked : alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground)
               .on_mouse_down('right', onRightCopy(sentKey, m.text, view))
               .child(renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine }))
           ))
           .when(attFiles.length > 0, (e) => e.child(
-            h_flex().gap(6).flex_wrap().justify_end().children(attFiles.map((f) =>
-              div().px(8).py(3).rounded(6).border(1).border_color(t.border).bg(t.raised).text_size(11).text_color(t.muted).child(`📎 ${f.name}`)
+            h_flex().w_full().min_w(0).gap(6).flex_wrap().justify_end().children(attFiles.map((f) =>
+              div().max_w_full().min_w(0).truncate().px(8).py(3).rounded(6).border(1).border_color(t.border).bg(t.raised).text_size(11).text_color(t.muted).child(`📎 ${f.name}`)
             ))
           ))
           .when(Boolean(sentImgStrip), (e) => e.child(sentImgStrip))
-          .when(Boolean(m.error), (e) => e.child(div().text_size(10.5).text_color(t.blocked).child(m.error))))
+          .when(Boolean(m.error), (e) => e.child(div().max_w_full().min_w(0).text_size(10.5).text_color(t.blocked).child(m.error))))
     );
   }
 
@@ -200,9 +201,9 @@ export const buildFeedChildren = (ctx) => {
     const label = target?.isDori ? `${target?.name || 'Dori'} 응답을 기다리는 중…` : `${target?.name || '에이전트'} (${target?.address || ''}) 작업 진행 중…`;
     const verbose = Boolean(view.verboseMode);
     children.push(
-      v_flex().gap(6).px(12).py(9).rounded(9)
+      v_flex().w_full().min_w(0).overflow_hidden().gap(6).px(12).py(9).rounded(9)
         .bg(alpha(wc, 0.09)).border(1).border_color(alpha(wc, 0.45))
-        .child(h_flex().gap(8).items_center()
+        .child(h_flex().w_full().min_w(0).gap(8).items_center()
           .child(dot('working', t))
           .child(div().flex_1().min_w(0).text_size(11.5).font_semibold().text_color(t.foreground).truncate().child(label))
           .when(verbose, (e) => e.child(badge('VERBOSE', t, true)))
@@ -215,19 +216,19 @@ export const buildFeedChildren = (ctx) => {
               .child('Esc 중단')
           )))
         .when(Boolean(nativeState?.activeTodoPreview), (e) => e.child(
-          div().text_size(10.5).text_color(t.muted).truncate().child(`▸ ${nativeState.activeTodoPreview}`)
+          div().w_full().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(`▸ ${nativeState.activeTodoPreview}`)
         ))
         .when(verbose && Boolean(liveAct.thought), (e) => e.child(
-          div().px(8).py(4).rounded(6).bg(alpha(t.background, 0.6)).border(1).border_color(alpha(t.border, 0.5))
+          div().w_full().min_w(0).overflow_hidden().px(8).py(4).rounded(6).bg(alpha(t.background, 0.6)).border(1).border_color(alpha(t.border, 0.5))
             .text_size(10.5).italic().text_color(t.muted).child(`💭 ${liveAct.thought}`)
         ))
         .when(verbose && Boolean(liveAct.running), (e) => e.child(
-          div().px(8).py(4).rounded(6).bg(alpha(wc, 0.14)).border(1).border_color(alpha(wc, 0.35))
+          div().w_full().min_w(0).overflow_hidden().px(8).py(4).rounded(6).bg(alpha(wc, 0.14)).border(1).border_color(alpha(wc, 0.35))
             .text_size(10.5).font_medium().text_color(t.foreground).child(`⚙ ${liveAct.running}`)
         ))
         .when(verbose && Boolean(liveAct.actions?.length), (e) => e.child(
-          v_flex().px(8).py(5).gap(2).rounded(6).bg(alpha(t.background, 0.5)).border(1).border_color(alpha(t.border, 0.45))
-            .children(liveAct.actions.slice(-8).map((ln) => div().text_size(10).text_color(t.dim).truncate().child(`• ${ln}`)))
+          v_flex().w_full().min_w(0).overflow_hidden().px(8).py(5).gap(2).rounded(6).bg(alpha(t.background, 0.5)).border(1).border_color(alpha(t.border, 0.45))
+            .children(liveAct.actions.slice(-8).map((ln) => div().w_full().min_w(0).text_size(10).text_color(t.dim).truncate().child(`• ${ln}`)))
         ))
         .when(verbose && Boolean(liveAct.streamingText), (e) => e.child(
           div().w_full().min_w(0).overflow_hidden().px(10).py(7).rounded(7).bg(t.surface).border(1).border_color(t.border)
@@ -236,7 +237,7 @@ export const buildFeedChildren = (ctx) => {
             .child(renderMarkdownBlocks(`live-stream-${target?.address || 'x'}`, liveAct.streamingText, t, { view, msgKey: `live-${target?.address || 'x'}`, machine: targetMachine }))
         ))
         .when(!verbose && Boolean(liveAct.running || liveAct.thought), (e) => e.child(
-          div().text_size(10.5).text_color(t.muted).truncate().child(liveAct.running || liveAct.thought)
+          div().w_full().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(liveAct.running || liveAct.thought)
         ))
     );
   } else if (isWaitingAnswer) {
@@ -244,10 +245,10 @@ export const buildFeedChildren = (ctx) => {
       ? '아티팩트 승인을 기다리는 중입니다'
       : `${target?.name || '에이전트'}가 응답을 기다리고 있습니다`;
     children.push(
-      h_flex().gap(8).items_center().px(12).py(8).rounded(8)
+      h_flex().w_full().min_w(0).overflow_hidden().gap(8).items_center().px(12).py(8).rounded(8)
         .bg(alpha(t.blocked, 0.1)).border(1).border_color(alpha(t.blocked, 0.5))
         .child(dot('blocked', t))
-        .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(label))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(t.foreground).child(label))
     );
   }
   children.push(div().id('feed-bottom').h(6).flex_shrink(0));

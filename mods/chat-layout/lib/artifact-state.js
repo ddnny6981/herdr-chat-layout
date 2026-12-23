@@ -61,7 +61,7 @@ export const sameArtifactRef = (a, b) => {
 export const buildInspectorBundle = ({ target, nativeState, loading = false, provider = 'generic' } = {}) => {
   if (!target?.address) {
     return {
-      address: '', label: '', folder: '', machine: null, provider: 'generic', loading: false,
+      address: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', loading: false,
       todos: [], todoDone: 0, todoTotal: 0, goal: null, plan: null,
       liveSubagents: [], hcLanes: [], recentSubagents: [], swarm: null,
     };
@@ -73,6 +73,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     address: target.address,
     label: target.name || target.address,
     folder: target.folder || '',
+    cwd: target.cwd || target.folder || '',
     machine,
     provider,
     loading: Boolean(loading),
@@ -140,16 +141,42 @@ export const filterSwarmState = (swarm, query = '') => {
   const q = String(query || '').trim().toLowerCase();
   const threads = Array.isArray(swarm.threads) ? swarm.threads : [];
   const members = Array.isArray(swarm.members) ? swarm.members : [];
+  const allMembers = Array.isArray(swarm.allMembers) ? swarm.allMembers : members;
   const board = Array.isArray(swarm.recentBoard) ? swarm.recentBoard : [];
-  if (!q) return { ...swarm, threads, members, recentBoard: board, matchCount: threads.length + members.length + board.length };
+  const screenshots = Array.isArray(swarm.screenshots) ? swarm.screenshots : [];
+  if (!q) {
+    return {
+      ...swarm,
+      threads,
+      members,
+      allMembers,
+      recentBoard: board,
+      screenshots,
+      matchCount: threads.length + members.length + board.length,
+    };
+  }
   const fThreads = threads.filter((th) =>
     [th?.title, th?.goal, ...(Array.isArray(th?.tasks) ? th.tasks : [])].filter(Boolean).join(' ').toLowerCase().includes(q)
   );
   const fMembers = members.filter((m) =>
     [m?.name, m?.phase, m?.model, m?.task, m?.role].filter(Boolean).join(' ').toLowerCase().includes(q)
   );
-  const fBoard = board.filter((b) =>
-    [b?.agent, b?.preview, b?.seq != null ? `#${b.seq}` : ''].filter(Boolean).join(' ').toLowerCase().includes(q)
+  const fAllMembers = allMembers.filter((m) =>
+    [m?.name, m?.phase, m?.model, m?.task, m?.role].filter(Boolean).join(' ').toLowerCase().includes(q)
   );
-  return { ...swarm, threads: fThreads, members: fMembers, recentBoard: fBoard, matchCount: fThreads.length + fMembers.length + fBoard.length };
+  const fBoard = board.filter((b) =>
+    [b?.agent, b?.preview, b?.text, b?.seq != null ? `#${b.seq}` : ''].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+  const fShots = screenshots.filter((s) =>
+    [s?.agent, s?.caption, s?.path].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+  return {
+    ...swarm,
+    threads: fThreads,
+    members: fMembers,
+    allMembers: fAllMembers,
+    recentBoard: fBoard,
+    screenshots: fShots,
+    matchCount: fThreads.length + fMembers.length + fBoard.length,
+  };
 };

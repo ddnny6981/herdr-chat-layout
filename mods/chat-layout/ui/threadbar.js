@@ -1,7 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { openOverlay, props, run, setShared, shared } from 'herdr';
-import { ARTIFACT_LIST_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { openOverlay, props, run } from 'herdr';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha } from '../lib/format.js';
@@ -56,24 +55,6 @@ export const renderThreadBar = (ctx) => {
           }))
           .child('/')
       ))
-      .child((() => {
-        const artCount = Array.isArray(shared(ARTIFACT_LIST_KEY)?.items) ? shared(ARTIFACT_LIST_KEY).items.length : 0;
-        const artOpen = !ctx.artifactHidden;
-        return h_flex().id('th-art-btn').h(26).px(8).gap(4).items_center().justify_center().rounded(6).cursor_pointer()
-          .border(1).border_color(artOpen ? t.accent : t.border).bg(artOpen ? t.selected : t.raised)
-          .text_size(10.5).font_semibold().text_color(artOpen ? t.accent : t.muted)
-          .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-          .on_click((_e, cx) => {
-            if (ctx.artifactHidden) {
-              setShared(SIDEBAR_PANEL_KEY, 'artifacts');
-              run('layout.show', { id: 'artifact-pane' });
-            } else {
-              run('layout.hide', { id: 'artifact-pane' });
-            }
-            cx.notify();
-          })
-          .child(artCount > 0 ? `◫ Art ${artCount}` : '◫ Art');
-      })())
       .when(Boolean(activeTarget?.address), (e) => e.child(
         h_flex().id('th-kill-active').px(8).py(4).items_center().justify_center().rounded(6).cursor_pointer()
           .border(1).border_color(killTermConfirm ? t.blocked : t.border)

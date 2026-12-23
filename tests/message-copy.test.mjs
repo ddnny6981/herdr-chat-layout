@@ -6,6 +6,7 @@ import {
   isDarkColor,
   resolveRightClickCopyText,
   selectionHighlightColor,
+  stripSoftBreaks,
 } from '../mods/chat-layout/lib/message-copy.js';
 
 test('selectionHighlightColor produces high-contrast RGBA hex for both dark and light themes', () => {
@@ -52,4 +53,15 @@ test('selection tracking, right-click resolution, and clipboard copy work cleanl
   assert.equal(view.activeSel?.blockId, 'blk-1');
   handleTextSelectionChange(view, 'msg-1', 'blk-1', null, cx);
   assert.equal(view.activeSel, null);
+});
+
+test('stripSoftBreaks removes zero-width spaces from selection and clipboard copy', () => {
+  assert.equal(stripSoftBreaks('foo/\u200Bbar/\u200Bbaz'), 'foo/bar/baz');
+  const view = { activeSel: null, copiedId: null };
+  let clipboard = '';
+  const cx = { write_to_clipboard: (t) => { clipboard = t; }, notify: () => {}, timer: { after: () => {} } };
+  handleTextSelectionChange(view, 'm1', 'b1', { text: 'a/\u200Bb/\u200Bc', range: { start: 0, end: 5 } }, cx);
+  assert.equal(view.activeSel.text, 'a/b/c');
+  copyTextToClipboard(view, 'm1', 'path/\u200Bto/\u200Bfile', cx);
+  assert.equal(clipboard, 'path/to/file');
 });

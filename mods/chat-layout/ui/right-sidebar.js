@@ -5,7 +5,9 @@ import { filterArtifactItems, filterSubagentItems, filterSwarmState, filterTodoI
 import { ARTIFACT_LIST_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, todoGlyph } from '../lib/format.js';
 import { badge, dot } from './primitives.js';
+import { renderDiffPanel } from './diff-panel.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
+import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
 
 const renderTodoPanel = (insp, t, query = '') => {
@@ -79,11 +81,18 @@ const renderSubagentsPanel = (view, insp, t, query = '') => {
     }))
     .when(histRows.length > 0, (e) => e
       .child(div().pt(6).text_size(9.5).font_semibold().text_color(t.dim).child('RECENT DELEGATIONS'))
-      .children(histRows.map((h) =>
-        h_flex().px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(t.surface, 0.7)).border(1).border_color(alpha(t.border, 0.6))
+      .children(histRows.map((h, i) =>
+        h_flex().id(`sb-hist-${i}`).px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(t.surface, 0.7)).border(1).border_color(alpha(t.border, 0.6))
+          .when(Boolean(h.conversationId), (el) => el.cursor_pointer().hover((s) => s.border_color(t.accent).bg(t.hover))
+            .on_click((_ev, cx) => {
+              view.subSelectedWorker = { ...h, _from: 'subagents' };
+              ensureWorkerLoaded(view, h, insp.machine, cx, false);
+              cx.notify();
+            }))
           .child(badge(h.role || 'subagent', t, false))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(h.name))
           .when(Boolean(h.model), (el) => el.child(div().text_size(9.5).text_color(t.dim).child(h.model)))
+          .when(Boolean(h.conversationId), (el) => el.child(div().flex_shrink(0).text_size(9.5).text_color(t.accent).child('↗ 기록')))
       )));
 };
 
@@ -91,7 +100,7 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
   view.artifactListScroll = ScrollHandle.new();
   view.artifactQuery = '';
   view.artifactKindFilter = 'all';
-  view.artifactSearchInput = InputState.new({ placeholder: '검색… (아티팩트·Todo·에이전트·Swarm)' });
+  view.artifactSearchInput = InputState.new({ placeholder: '검색… (아티팩트·Todo·Sub·Swarm·Diff)' });
   view.artifactSearchInput.on('change', (_e, cx) => {
     view.artifactQuery = view.artifactSearchInput.value();
     cx.notify();
@@ -100,9 +109,15 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
 };
 
 export const renderRightSidebar = (ctx) => {
-  const { view, t } = ctx;
+  const { view, t, cx } = ctx;
   const activeTab = shared(SIDEBAR_PANEL_KEY) || 'artifacts';
   const insp = shared(INSPECTOR_DATA_KEY) || {};
+  if (view.rsLastAddr !== insp.address) {
+    view.rsLastAddr = insp.address || '';
+    view.swarmSelectedWorker = null;
+    view.subSelectedWorker = null;
+    view.diffState = null;
+  }
   const artList = shared(ARTIFACT_LIST_KEY) || {};
   const artItems = Array.isArray(artList.items) ? artList.items : [];
   const artCount = artItems.length;
@@ -118,15 +133,16 @@ export const renderRightSidebar = (ctx) => {
   const subFiltered = filterSubagentItems(allSubs, q).length + filterSubagentItems(insp.recentSubagents || [], q).length;
   const swLive = insp.swarm?.counts?.live || 0;
   const swMatch = insp.swarm ? filterSwarmState(insp.swarm, q).matchCount : 0;
+  const showSwarmTab = insp.provider === 'agy' || Boolean(insp.swarm);
 
   const tabBtn = (id, label) => {
     const on = activeTab === id;
-    return h_flex().id(`rs-tab-${id}`).h(28).px(8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    return h_flex().id(`rs-tab-${id}`).h(26).px(5).gap(2).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(on ? t.selected : '#00000000')
       .border(1).border_color(on ? t.accent : '#00000000')
-      .text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted)
+      .text_size(9.5).font_semibold().text_color(on ? t.foreground : t.muted)
       .hover((st) => st.bg(on ? t.selected : t.hover))
-      .on_click((_e, cx) => { setShared(SIDEBAR_PANEL_KEY, id); cx.notify(); })
+      .on_click((_e, nextCx) => { setShared(SIDEBAR_PANEL_KEY, id); nextCx.notify(); })
       .child(label);
   };
 
@@ -136,18 +152,19 @@ export const renderRightSidebar = (ctx) => {
       .bg(on ? t.selected : t.surface).border(1).border_color(on ? t.accent : t.border)
       .text_size(10).font_medium().text_color(on ? t.accent : t.muted)
       .hover((st) => st.bg(on ? t.selected : t.hover).border_color(t.accent))
-      .on_click((_ev, cx) => { view.artifactKindFilter = val; cx.notify(); })
+      .on_click((_ev, nextCx) => { view.artifactKindFilter = val; nextCx.notify(); })
       .child(label);
   };
 
-  const tabBar = h_flex().h(38).flex_shrink(0).px(8).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
-    .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}/${artCount}` : `Art ${artCount}`))
-    .child(tabBtn('todos', searching ? `Todo ${todoFiltered}/${todoTotal}` : `Todo ${todoTotal > 0 ? `${todoDone}/${todoTotal}` : '0'}`))
+  const tabBar = h_flex().w_full().min_w(0).overflow_hidden().h(36).flex_shrink(0).px(6).gap(2).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+    .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}` : `Art ${artCount}`))
+    .child(tabBtn('todos', searching ? `Todo ${todoFiltered}` : `Todo ${todoTotal > 0 ? `${todoDone}/${todoTotal}` : '0'}`))
     .child(tabBtn('subagents', searching ? `Sub ${subFiltered}` : `Sub ${subTotal}`))
-    .when(Boolean(insp.swarm), (e) => e.child(tabBtn('swarm', searching ? `Swarm ${swMatch}` : `Swarm ${swLive}`)))
+    .when(showSwarmTab, (e) => e.child(tabBtn('swarm', searching ? `Sw ${swMatch}` : `Swarm${swLive > 0 ? ` ${swLive}` : ''}`)))
+    .child(tabBtn('diff', 'Diff'))
     .child(div().flex_1())
-    .child(h_flex().id('rs-close').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
-      .text_size(11).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+    .child(h_flex().id('rs-close').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+      .text_size(10.5).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => run('layout.hide', { id: 'artifact-pane' }))
       .child('✕'));
 
@@ -176,16 +193,20 @@ export const renderRightSidebar = (ctx) => {
       .child(div().flex_1().min_h(0).w_full().child(renderArtifactViewer(ctx, true)));
   }
 
-  const scrollId = activeTab === 'todos' ? 'sb-todos-scroll' : (activeTab === 'subagents' ? 'sb-subs-scroll' : 'sb-swarm-scroll');
+  const scrollId = activeTab === 'todos' ? 'sb-todos-scroll' : (activeTab === 'subagents' ? 'sb-subs-scroll' : (activeTab === 'diff' ? 'sb-diff-scroll' : 'sb-swarm-scroll'));
   const body = activeTab === 'todos'
     ? renderTodoPanel(insp, t, q)
     : activeTab === 'subagents'
-      ? renderSubagentsPanel(view, insp, t, q)
-      : renderSwarmDrawer(insp, t, true, q);
+      ? (view.subSelectedWorker
+        ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
+        : renderSubagentsPanel(view, insp, t, q))
+      : activeTab === 'diff'
+        ? renderDiffPanel(view, insp, t, q, cx)
+        : renderSwarmDrawer(insp, t, true, q, view);
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(tabBar)
     .when(Boolean(searchBar), (e) => e.child(searchBar))
-    .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_h(0).w_full().overflow_y_scrollbar().bg(t.background)
+    .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().bg(t.background)
       .child(body));
 };

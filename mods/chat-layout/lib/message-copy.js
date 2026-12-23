@@ -16,8 +16,10 @@ export const selectionHighlightColor = (t) => {
   return alpha(base, dark ? 0.44 : 0.32);
 };
 
+export const stripSoftBreaks = (text) => String(text || '').replace(/\u200B/g, '');
+
 export const copyTextToClipboard = (view, copyId, text, cx, deps = {}) => {
-  const content = String(text || '');
+  const content = stripSoftBreaks(text);
   cx?.write_to_clipboard?.(content);
   if (view) view.copiedId = copyId;
   cx?.timer?.after?.(1600, (nextCx) => {
@@ -39,7 +41,7 @@ export const copyTextToClipboard = (view, copyId, text, cx, deps = {}) => {
 export const handleTextSelectionChange = (view, msgKey, blockId, sel, cx) => {
   if (!view) return;
   if (sel?.text) {
-    view.activeSel = { msgKey, blockId, text: String(sel.text), range: sel.range || null };
+    view.activeSel = { msgKey, blockId, text: stripSoftBreaks(sel.text), range: sel.range || null };
     cx?.notify?.();
     return;
   }
