@@ -54,8 +54,10 @@ const runProbeScript = async (provider, target) => {
   const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
   const bareAddr = target.address.includes('/') ? target.address.split('/').slice(1).join('/') : target.address;
   const opts = machine ? { on: machine, timeout: 10000 } : { timeout: 10000 };
+  const fgPid = target.fgPid ? String(target.fgPid) : '';
+  const createdMs = target.createdMs ? String(target.createdMs) : '';
   for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-c', src, cwd, bareAddr], opts).catch(() => null);
+    const res = await exec(py, ['-c', src, cwd, bareAddr, fgPid, createdMs], opts).catch(() => null);
     if (res?.code === 0 && res.stdout?.trim()) {
       const raw = res.stdout.trim();
       if (raw === 'null') return null;

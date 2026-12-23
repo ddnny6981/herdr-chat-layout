@@ -1,11 +1,11 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run, setAgentOrder, spaces } from 'herdr';
-import { collectLiveChildren, describeAgent, describeSubTerminal, isRealAgent } from '../lib/channels.js';
+import { run, setAgentOrder, shared, spaces } from 'herdr';
+import { DEFAULT_AGENT_KEY, collectLiveChildren, describeAgent, describeSubTerminal, isRealAgent } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { badge, dot, sectionLabel } from './primitives.js';
-import { openLauncherOverlay } from './launcher.js';
+import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 
 const closeBtn = (id, key, label, view, t, onConfirm) => {
   const confirming = view.isConfirming(key);
@@ -116,17 +116,42 @@ export const renderSidebar = (ctx) => {
 
   return v_flex().size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
-    .child(h_flex().h(64).flex_shrink(0).px(20).items_center().justify_between().border_b(1).border_color(t.border)
-      .child(div().text_size(18).font_semibold().child('Launch team'))
+    .child(h_flex().h(64).flex_shrink(0).px(20).items_center().gap(4).border_b(1).border_color(t.border)
+      .child(div().flex_1().text_size(18).font_semibold().child('Launch team'))
+      .when(Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length), (e) => e.child(
+        h_flex().id('sidebar-quick-agent').size(24).rounded(5).items_center().justify_center().cursor_pointer()
+          .text_size(12).text_color(t.accent).hover((st) => st.bg(t.hover))
+          .on_click(() => quickLaunchDefault(channel))
+          .child('⚡')
+      ))
       .child(h_flex().id('sidebar-new-tab').size(24).rounded(5).items_center().justify_center().cursor_pointer()
         .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => openLauncherOverlay(channel))
         .child('+')))
     .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().pb(12)
-      .child(h_flex().px(20).mt(14).gap(10).items_center().text_color(t.muted)
+      .child(h_flex().id('sidebar-all-activity').px(20).mt(14).py(4).gap(10).items_center().text_color(t.muted).cursor_pointer()
+        .hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => {
+          const first = chatAgents.find((a) => a.status === 'blocked');
+          if (first) view.selectItem(describeAgent(first, paneMap), false, cx);
+        })
         .child(div().child('All activity'))
         .child(div().flex_1())
-        .child(div().px(6).py(1).rounded(99).bg(t.surface).text_size(11).text_color(t.foreground).child(String(chatAgents.filter((a) => a.status === 'blocked').length))))
+        .child(div().px(6).py(1).rounded(99).bg(chatAgents.some((a) => a.status === 'blocked') ? alpha(t.blocked, 0.25) : t.surface).text_size(11).text_color(chatAgents.some((a) => a.status === 'blocked') ? t.blocked : t.foreground).child(String(chatAgents.filter((a) => a.status === 'blocked').length))))
+      .when(chatAgents.some((a) => a.status === 'blocked'), (el) => el
+        .child(sectionLabel('NEEDS ANSWER', t))
+        .children(chatAgents.filter((a) => a.status === 'blocked').map((a) => {
+          const info = describeAgent(a, paneMap);
+          return h_flex().id('need-ans-' + a.address).h(38).mx(8).mb(2).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+            .bg(alpha(t.blocked, 0.12)).border(1).border_color(alpha(t.blocked, 0.5))
+            .hover((st) => st.bg(alpha(t.blocked, 0.2)))
+            .on_click((_e, cx) => view.selectItem(info, false, cx))
+            .child(dot('blocked', t))
+            .child(v_flex().flex_1().min_w(0)
+              .child(div().text_size(11.5).font_semibold().text_color(t.foreground).truncate().child(info.name))
+              .child(div().text_size(9.5).text_color(t.muted).truncate().child(`#${info.spaceName} · ${info.address}`)))
+            .child(badge('ANSWER', t, false));
+        })))
       .child(sectionLabel('CHANNELS & TABS', t))
       .children(channelRows)
       .child(sectionLabel('DIRECT MESSAGES', t))

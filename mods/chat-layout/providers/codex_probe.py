@@ -32,20 +32,26 @@ def fmt_dur(sec):
     return f"{max(1, (s + 59) // 60)}m"
 
 
-def find_rollout(codex_home, cwd_norm):
+def find_rollout(codex_home, cwd_norm, created_s=0.0):
     pattern = os.path.join(codex_home, "sessions", "*", "*", "*", "rollout-*.jsonl")
     files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:40]
-    fallback = files[0] if files else ""
     for fp in files:
+        if created_s > 0:
+            try:
+                if os.path.getmtime(fp) < (created_s - 30.0):
+                    continue
+            except OSError:
+                continue
         try:
             with open(fp, "r", encoding="utf-8", errors="replace") as f:
                 first = f.readline()
             meta = json.loads(first)
-            if meta.get("type") == "session_meta" and real((meta.get("payload") or {}).get("cwd")) == cwd_norm:
-                return fp, meta.get("payload") or {}
+            if meta.get("type") == "session_meta":
+                if not cwd_norm or real((meta.get("payload") or {}).get("cwd")) == cwd_norm:
+                    return fp, meta.get("payload") or {}
         except IO_ERR:
             continue
-    return (fallback, {}) if fallback and not cwd_norm else ("", {})
+    return "", {}
 
 
 def parse_content_blocks(blocks):
@@ -149,10 +155,14 @@ def parse_rollout(fp, now):
 
 def main():
     cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
+    except ValueError:
+        created_s = 0.0
     home = os.path.expanduser("~")
     codex_home = os.environ.get("CODEX_HOME", "").strip() or os.path.join(home, ".codex")
     now = time.time()
-    fp, meta = find_rollout(codex_home, real(cwd_arg))
+    fp, meta = find_rollout(codex_home, real(cwd_arg), created_s)
     if not fp:
         print("null")
         return

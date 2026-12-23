@@ -1,3 +1,5 @@
+import { DEFAULT_AGENT_KEY } from './channels.js';
+
 export const LOCAL_MACHINE_ID = '__local__';
 
 export const normalizeMachine = (name) => {
@@ -18,22 +20,10 @@ export const buildMachineOptions = (machineList) => {
     if (seen.has(id)) continue;
     seen.add(id);
     const status = String(item?.layout || 'ready');
-    out.push({
-      id,
-      name: norm,
-      label: norm || 'This machine (local)',
-      status,
-      ready: status === 'ready',
-    });
+    out.push({ id, name: norm, label: norm || 'This machine (local)', status, ready: status === 'ready' });
   }
   if (!seen.has(LOCAL_MACHINE_ID)) {
-    out.push({
-      id: LOCAL_MACHINE_ID,
-      name: null,
-      label: 'This machine (local)',
-      status: 'ready',
-      ready: true,
-    });
+    out.push({ id: LOCAL_MACHINE_ID, name: null, label: 'This machine (local)', status: 'ready', ready: true });
   }
   return out.sort((a, b) => {
     if (a.name === null && b.name !== null) return -1;
@@ -57,10 +47,50 @@ export const buildLaunchCommand = ({ machine, spaceId, folder, argv }) => {
   const extra = {};
   if (cleanFolder) extra.folder = cleanFolder;
   if (cleanArgv.length > 0) extra.argv = cleanArgv;
-  if (cleanSpace) {
-    return { command: 'tab.new', args: { space: cleanSpace, ...extra } };
-  }
+  if (cleanSpace) return { command: 'tab.new', args: { space: cleanSpace, ...extra } };
   return { command: 'space.new', args: { machine: normalizeMachine(machine) || '', ...extra } };
+};
+
+export const resolveDefaultAgentArgv = (defaultAgent, installedList) => {
+  if (!defaultAgent) return null;
+  const list = Array.isArray(installedList) ? installedList : [];
+  const dKey = String(defaultAgent.key || '').toLowerCase();
+  const dName = String(defaultAgent.name || '').toLowerCase();
+  const match = list.find((a) =>
+    (dKey && String(a?.key || '').toLowerCase() === dKey)
+    || (dName && String(a?.name || '').toLowerCase() === dName)
+  );
+  if (match && Array.isArray(match.run) && match.run.length > 0) return match.run;
+  return Array.isArray(defaultAgent.run) && defaultAgent.run.length > 0 ? defaultAgent.run : null;
+};
+
+const defaultAgentFile = (appHome) => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/default-agent.json`;
+
+export const hydrateDefaultAgent = async ({ appHome, readTextFile, setShared, checking }) => {
+  if (checking()) return null;
+  try {
+    const raw = await readTextFile(defaultAgentFile(appHome));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.run) && parsed.run.length > 0) {
+      setShared(DEFAULT_AGENT_KEY, parsed);
+      return parsed;
+    }
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) return null;
+  }
+  return null;
+};
+
+export const saveDefaultAgent = async (agent, { appHome, fs, setShared }) => {
+  const payload = agent && Array.isArray(agent.run) && agent.run.length > 0
+    ? { key: String(agent.key || ''), name: String(agent.name || agent.key || 'Agent'), run: agent.run }
+    : null;
+  setShared(DEFAULT_AGENT_KEY, payload);
+  const dir = `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout`;
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(`${dir}/default-agent.json`, JSON.stringify(payload || {}, null, 2), 'utf8');
+  return payload;
 };
 
 export const loadLauncherAgents = (view, cx, machine, deps, force = false) => {
@@ -99,5 +129,8 @@ export const initLauncherState = (view, cx, p, deps) => {
     view.launcherFolder = view.launcherFolderInput.value();
     cx.notify();
   });
-  if (!checking()) loadLauncherAgents(view, cx, view.launcherMachine, deps, false);
+  if (!checking()) {
+    hydrateDefaultAgent(deps);
+    loadLauncherAgents(view, cx, view.launcherMachine, deps, false);
+  }
 };

@@ -1,10 +1,11 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run } from 'herdr';
+import { run, shared } from 'herdr';
+import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { badge, dot, headerDivider, viewModeToggle } from './primitives.js';
-import { openLauncherOverlay } from './launcher.js';
+import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 
 export const renderFeedHeader = (ctx) => {
   const { view, t, channel, target, transcript, tabItems } = ctx;
@@ -118,6 +119,13 @@ export const renderFeedTabStrip = (ctx) => {
           })
           .child(kl ? '종료?' : '✕'));
     }))
+    .when(Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length), (e) => e.child(
+      h_flex().id('feed-quick-agent').px(7).py(4).rounded(7).cursor_pointer()
+        .border(1).border_color(t.accent).bg(alpha(t.accent, 0.14)).text_size(11).text_color(t.accent)
+        .hover((st) => st.bg(alpha(t.accent, 0.24)))
+        .on_click(() => quickLaunchDefault(channel))
+        .child('⚡')
+    ))
     .child(h_flex().id('feed-new-tab').px(8).py(4).rounded(7).cursor_pointer()
       .border(1).border_color(t.border).bg(t.surface).text_size(11.5).text_color(t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))

@@ -49,36 +49,70 @@ def fmt_dur(sec):
     return f"{max(1, (s + 59) // 60)}m"
 
 
-def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now):
+def conv_mtime(agy_dir, cid, fallback_ts=0.0):
+    best = float(fallback_ts or 0.0)
+    for fp in (
+        os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"),
+        os.path.join(agy_dir, "presence", f"{cid}.lock"),
+    ):
+        try:
+            if os.path.isfile(fp):
+                best = max(best, os.path.getmtime(fp))
+        except OSError:
+            pass
+    return best
+
+
+def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0):
+    def fresh_ok(cid, ts=0.0):
+        return created_s <= 0 or conv_mtime(agy_dir, cid, ts) >= (created_s - 30.0)
+
+    if fg_pid > 0 and os.path.isdir(surface_base):
+        try:
+            for dn in os.listdir(surface_base):
+                if dn[:1] in ("_", "."):
+                    continue
+                sdir = os.path.join(surface_base, dn)
+                rs = read_json(os.path.join(sdir, "resume_state.json")) or {}
+                try:
+                    pid = int(rs.get("lastParentPid") or 0)
+                except (ValueError, TypeError):
+                    pid = 0
+                if pid != fg_pid:
+                    continue
+                kw = read_json(os.path.join(sdir, "active_keyword.json")) or {}
+                td = read_json(os.path.join(sdir, "active_todos.json")) or {}
+                cid = str(kw.get("convId") or td.get("convId") or "").strip()
+                if cid:
+                    return cid, "pid"
+        except OSError:
+            pass
     if sl and isinstance(sl.get("conversation_id"), str) and cwd_norm and real(sl.get("cwd")) == cwd_norm:
-        return sl["conversation_id"].strip(), "statusline"
+        cid = sl["conversation_id"].strip()
+        if fresh_ok(cid, float(sl.get("ts") or 0)):
+            return cid, "statusline"
     if cwd_norm and os.path.isdir(surface_base):
-        ckey = hashlib.sha256(cwd_norm.encode("utf-8", "replace")).hexdigest()[:12]
-        ctodo = read_json(os.path.join(surface_base, "_cwd_todos", f"{ckey}.json")) or {}
-        if ctodo.get("convId"):
-            return str(ctodo["convId"]).strip(), "cwd_todos"
         best_ts, best_cid = 0.0, ""
         try:
             for dn in os.listdir(surface_base):
                 if dn[:1] in ("_", "."):
                     continue
                 kw = read_json(os.path.join(surface_base, dn, "active_keyword.json"))
-                if kw and kw.get("convId") and real(kw.get("cwd")) == cwd_norm and float(kw.get("ts") or 0) > best_ts:
-                    best_ts, best_cid = float(kw["ts"]), str(kw["convId"]).strip()
+                if kw and kw.get("convId") and real(kw.get("cwd")) == cwd_norm:
+                    ts = float(kw.get("ts") or 0)
+                    cid = str(kw["convId"]).strip()
+                    if fresh_ok(cid, ts) and ts > best_ts:
+                        best_ts, best_cid = ts, cid
         except OSError:
             best_cid = ""
         if best_cid:
             return best_cid, "surface_cwd"
-    if sl and isinstance(sl.get("conversation_id"), str) and (now - float(sl.get("ts") or 0)) < 900:
-        return sl["conversation_id"].strip(), "statusline_recent"
-    pdir = os.path.join(agy_dir, "presence")
-    if os.path.isdir(pdir):
-        try:
-            locks = sorted(((os.path.getmtime(os.path.join(pdir, fn)), fn[:-5]) for fn in os.listdir(pdir) if fn.endswith(".lock")), reverse=True)
-            if locks:
-                return locks[0][1], "presence"
-        except OSError:
-            return "", ""
+        ckey = hashlib.sha256(cwd_norm.encode("utf-8", "replace")).hexdigest()[:12]
+        ctodo = read_json(os.path.join(surface_base, "_cwd_todos", f"{ckey}.json")) or {}
+        if ctodo.get("convId"):
+            cid = str(ctodo["convId"]).strip()
+            if fresh_ok(cid, float(ctodo.get("ts") or 0)):
+                return cid, "cwd_todos"
     return "", ""
 
 
@@ -179,13 +213,21 @@ def collect_workspace(cwd_arg, conv_id, home, now):
 def main():
     cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
     bare_addr = sys.argv[2] if len(sys.argv) > 2 else ""
+    try:
+        fg_pid = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].strip() else 0
+    except ValueError:
+        fg_pid = 0
+    try:
+        created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
+    except ValueError:
+        created_s = 0.0
     home = os.path.expanduser("~")
     agy_dir = os.path.join(home, ".gemini", "antigravity-cli")
     surface_base = os.environ.get("OMO_SURFACE_BASE", "").strip() or os.path.join(tempfile.gettempdir(), "omo-native-surface")
     now = time.time()
     sl = read_json(os.path.join(agy_dir, "statusline-last.json")) or {}
-    conv_id, conv_source = resolve_conv(agy_dir, surface_base, real(cwd_arg), sl, now)
-    if not sl and not conv_id:
+    conv_id, conv_source = resolve_conv(agy_dir, surface_base, real(cwd_arg), sl, now, fg_pid, created_s)
+    if not conv_id:
         print("null")
         return
     sl_ok = bool(not conv_id or sl.get("conversation_id") == conv_id)
@@ -193,7 +235,7 @@ def main():
     ctx_pct = round(float(cw["used_percentage"]), 1) if isinstance(cw.get("used_percentage"), (int, float)) else None
     model_name = str(sl["model"].get("display_name") or sl["model"].get("id") or "") if sl_ok and isinstance(sl.get("model"), dict) else ""
     brain_dir = os.path.join(agy_dir, "brain", conv_id) if conv_id else ""
-    turns, todos, recent_subs, art_paths = reduce_transcript(brain_dir, model_name)
+    turns, todos, recent_subs, art_paths, pending_prompt = reduce_transcript(brain_dir, model_name)
     conv_hash = hashlib.sha256(conv_id.encode("utf-8", "replace")).hexdigest()[:24] if conv_id else ""
     sdir = os.path.join(surface_base, conv_hash) if conv_hash else ""
     if todos is None and sdir:
@@ -216,6 +258,7 @@ def main():
         "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl,
         "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl),
         "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths),
+        "pendingPrompt": pending_prompt,
     }, ensure_ascii=False))
 
 

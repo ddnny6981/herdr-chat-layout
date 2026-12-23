@@ -10,20 +10,22 @@ import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTe
 import { appendAttachments, makeSentEntry, uploadAndSend } from './lib/composer-actions.js';
 import {
   activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden,
-  runNativeRefresh, runTranscriptRefresh, setExplicitView, setOverride,
-  stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView,
+  runLoadArtifact, runNativeRefresh, runTranscriptRefresh, setExplicitView,
+  setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView,
 } from './lib/controller.js';
 import {
   confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu,
 } from './lib/slash-actions.js';
 import { baseName } from './lib/format.js';
-import { initLauncherState } from './lib/launcher.js';
+import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
 import { ImageCacheManager } from './lib/media.js';
+import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, detectSlashQuery, filterSlashCommands, slashCacheKey } from './lib/slash.js';
 import { isScrollNearBottom, shouldFollowBottom } from './lib/transcript.js';
 import { detectProvider, probeSlashCommands } from './providers/index.js';
 import { COMPOSER_KEYS, renderComposer } from './ui/composer.js';
+import { renderAnswerCard } from './ui/answer-card.js';
 import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
@@ -52,8 +54,8 @@ export default class Chat extends View {
     if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
     if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
     if (role === 'slash-picker') this.initSlashOverlay(cx);
-    if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking });
-    if (role === 'sidebar' && !checking()) { this.startNavLoop(cx); this.startSyncLoop(cx); }
+    if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
+    if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (!role || role === 'feed') this.initFeed(cx);
   }
 
@@ -93,21 +95,7 @@ export default class Chat extends View {
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 
-  loadArtifact(cx, artOverride = null, force = false) {
-    const p = artOverride || props() || {}, fp = String(p.path || ''), machine = p.machine || null;
-    const key = `${fp}|${machine || ''}`;
-    if (!fp) { this.artifactError = '파일 경로가 없습니다.'; return; }
-    if (!force && key === this.artifactLoadedKey && !this.artifactLoading) return;
-    this.artifactLoadedKey = key; this.artifactLoading = true; this.artifactError = null;
-    cx.spawn(async (cx) => {
-      try {
-        const text = await readTextFile(fp, machine ? { on: machine } : undefined);
-        this.artifactContent = text ?? '';
-        this.artifactError = text == null ? '파일을 찾을 수 없습니다.' : null;
-      } catch (err) { this.artifactError = String(err?.message || err || '아티팩트 읽기 실패'); }
-      finally { this.artifactLoading = false; cx.notify(); }
-    });
-  }
+  loadArtifact(cx, artOverride = null, force = false) { runLoadArtifact(this, cx, artOverride, props(), force); }
 
   isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) {
@@ -256,12 +244,14 @@ export default class Chat extends View {
       canSend: Boolean((this.draft.trim() || this.attachments.length) && activeTarget && !this.sending),
       slashOpen, slashLoading: this.slashCatalog.isLoading(slashKey),
       slashItems: slashOpen ? filterSlashCommands(this.slashCatalog.getAny(slashKey), slashDet.query) : [],
+      pendingPrompt: detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }),
     };
     return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden()
       .on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
       .child(renderFeedHeader(feedCtx)).when(allItems.length > 0, (el) => el.child(renderFeedTabStrip(feedCtx)))
       .child(renderStatusInspector(feedCtx) || div())
       .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(10).gap(12).children(buildFeedChildren(feedCtx)))
+      .when(Boolean(feedCtx.pendingPrompt), (el) => el.child(renderAnswerCard(feedCtx)))
       .child(renderComposer(feedCtx));
   }
 }

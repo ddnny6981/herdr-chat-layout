@@ -72,3 +72,44 @@ test('agy_probe reduces rewind, media[], update_steps, invoke_subagent, truncate
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('agy_probe isolates sessions by foreground PID and refuses stale/foreign cwd hijack', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-pid-test-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const cwd = path.join(tmp, 'shared-repo');
+    const otherCwd = path.join(tmp, 'new-repo');
+    const surface = path.join(tmp, 'surface');
+    const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(otherCwd, { recursive: true });
+    const mkSess = (slug, convId, pid, text) => {
+      const sdir = path.join(surface, slug);
+      const logs = path.join(agyDir, 'brain', convId, '.system_generated', 'logs');
+      fs.mkdirSync(sdir, { recursive: true });
+      fs.mkdirSync(logs, { recursive: true });
+      fs.writeFileSync(path.join(sdir, 'resume_state.json'), JSON.stringify({ lastParentPid: pid }));
+      fs.writeFileSync(path.join(sdir, 'active_keyword.json'), JSON.stringify({ convId, cwd, ts: Date.now() / 1000 }));
+      fs.writeFileSync(path.join(logs, 'transcript.jsonl'), JSON.stringify({ step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: text }) + '\n');
+    };
+    mkSess('sessA', 'conv-a', 1111, 'Message A');
+    mkSess('sessB', 'conv-b', 2222, 'Message B');
+    fs.writeFileSync(path.join(agyDir, 'statusline-last.json'), JSON.stringify({ conversation_id: 'conv-a', cwd, ts: Date.now() / 1000 }));
+
+    const env = { ...process.env, HOME: home, OMO_SURFACE_BASE: surface };
+    const outA = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1', '1111', '0'], { env, encoding: 'utf8' }));
+    const outB = JSON.parse(execFileSync('python3', [PROBE, cwd, 't2', '2222', '0'], { env, encoding: 'utf8' }));
+    assert.equal(outA.convId, 'conv-a');
+    assert.equal(outB.convId, 'conv-b');
+    assert.equal(outB.turns[0].text, 'Message B');
+
+    const foreign = execFileSync('python3', [PROBE, otherCwd, 't3', '9999', String(Date.now())], { env, encoding: 'utf8' }).trim();
+    assert.equal(foreign, 'null');
+
+    const futureMs = String(Date.now() + 600000);
+    const stale = execFileSync('python3', [PROBE, cwd, 't4', '8888', futureMs], { env, encoding: 'utf8' }).trim();
+    assert.equal(stale, 'null');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

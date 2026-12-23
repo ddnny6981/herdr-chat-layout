@@ -18,6 +18,8 @@ A theme-aware workspace for `herdr-app` backed by `herdr-core (hc)` where spaces
    - Opens automatically when clicking any artifact link or `Artifacts & Images` entry; vertically scrollable Markdown/JSON viewer with **`⤢ 모달`** (pop out to dialog), `↻` reload, and `✕` close. Modal viewer includes **`◫ 사이드바`** to dock back.
 6. **Multi-Machine Agent & Terminal Launcher dialog (`role: "launcher"`)**:
    - Opened from any `+` button or `Mode → Launch agent`: pick a connected `hc` machine, choose `+ 새 스페이스` or an existing space (+ optional folder), and launch any installed agent (`knownAgents({ on: machine })`) or a plain terminal.
+7. **Answer & Approval Card (`ui/answer-card.js`) + Sidebar `NEEDS ANSWER`**:
+   - Detects unanswered `ask_question` tool calls (AGY), numbered TUI selection menus, `(y/n)` confirmations, and `blocked` status; sends answers via `hc keys` or `--force` composer input.
 
 ## Built from
 

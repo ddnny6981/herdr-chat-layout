@@ -68,11 +68,30 @@ def extract_media(obj):
     return out
 
 
+def parse_questions(raw):
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return []
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        q = str(item.get("question") or "").strip()
+        opts = [str(o).strip() for o in (item.get("options") or []) if str(o).strip()]
+        if q or opts:
+            out.append({"question": q, "options": opts[:8], "multi": bool(item.get("is_multi_select"))})
+    return out
+
+
 def reduce_transcript(brain_dir, model_fallback):
     logs = os.path.join(brain_dir, ".system_generated", "logs") if brain_dir else ""
     tp, tp_full = os.path.join(logs, "transcript.jsonl"), os.path.join(logs, "transcript_full.jsonl")
     if not (tp and os.path.isfile(tp)):
-        return [], None, [], []
+        return [], None, [], [], None
     records, need_full = [], set()
     for raw in read_tail_lines(tp, 1048576):
         s = raw.strip()
@@ -151,4 +170,14 @@ def reduce_transcript(brain_dir, model_fallback):
             if media:
                 cur_asst["media"].extend(media)
     flush()
-    return turns[-12:], todos, subagents[-8:], art_paths
+    pending = None
+    if records:
+        last = records[-1]
+        if last.get("type") == "PLANNER_RESPONSE":
+            for tc in (last.get("tool_calls") or []):
+                if isinstance(tc, dict) and tc.get("name") == "ask_question":
+                    qs = parse_questions((tc.get("args") or {}).get("questions") if isinstance(tc.get("args"), dict) else None)
+                    if qs:
+                        pending = {"kind": "questions", "source": "agy_transcript", "questions": qs}
+                        break
+    return turns[-12:], todos, subagents[-8:], art_paths, pending

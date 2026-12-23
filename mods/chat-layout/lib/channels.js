@@ -4,6 +4,7 @@ export const TARGET_KEY = 'chat-layout.target';
 export const APPEARANCE_KEY = 'chat-layout.appearance';
 export const VIEW_OVERRIDE_KEY = 'chat-layout.view-override';
 export const ARTIFACT_KEY = 'chat-layout.artifact';
+export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
 
 export const findNode = (node, id) => {
   if (!node || typeof node !== 'object') return null;
@@ -125,6 +126,7 @@ export const collectLiveChildren = (parentAddr, liveTerminals, seen = new Set())
 export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) => {
   if (!channel) return { tabItems: [], subItems: [], allItems: [] };
   const agentByTerm = new Map(allAgents.map((a) => [a.address, a]));
+  const termByAddr = new Map(liveTerminals.map((tm) => [tm.address, tm]));
   const tabItems = [];
   const subItems = [];
   const seenSub = new Set();
@@ -133,6 +135,12 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
     const tPanes = allPanes.filter((p) => p.tab === tb.id && p.terminal);
     for (const p of tPanes) {
       const item = describePane(p, channel, tb, agentByTerm);
+      const tm = termByAddr.get(item.address);
+      const liveCwd = tm?.foreground?.cwd || item.cwd || tm?.cwd || null;
+      item.cwd = liveCwd;
+      item.folder = shortPath(liveCwd);
+      item.fgPid = tm?.foreground?.pid || null;
+      item.createdMs = tm?.created_ms || null;
       const children = collectLiveChildren(item.address, liveTerminals, seenSub);
       item.subCount = children.length;
       tabItems.push(item);

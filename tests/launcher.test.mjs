@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLaunchCommand, buildMachineOptions, spacesForMachine } from '../mods/chat-layout/lib/launcher.js';
+import { buildLaunchCommand, buildMachineOptions, resolveDefaultAgentArgv, spacesForMachine } from '../mods/chat-layout/lib/launcher.js';
 
 test('buildMachineOptions puts local first, ready remotes sorted, and deduplicates', () => {
   const opts = buildMachineOptions([
@@ -43,4 +43,11 @@ test('buildLaunchCommand creates tab.new for existing space and space.new for ne
     buildLaunchCommand({ machine: 'box-a', spaceId: 'sp1', folder: '  /app  ', argv: ['codex', '--no-daemon'] }),
     { command: 'tab.new', args: { space: 'sp1', folder: '/app', argv: ['codex', '--no-daemon'] } }
   );
+});
+
+test('resolveDefaultAgentArgv matches installed entry or falls back to saved run', () => {
+  const saved = { key: 'codex', name: 'Codex', run: ['codex'] };
+  assert.deepEqual(resolveDefaultAgentArgv(saved, [{ key: 'codex', name: 'Codex', run: ['codex', '--no-daemon'] }]), ['codex', '--no-daemon']);
+  assert.deepEqual(resolveDefaultAgentArgv(saved, [{ key: 'agy', name: 'Antigravity', run: ['agy'] }]), ['codex']);
+  assert.equal(resolveDefaultAgentArgv(null, []), null);
 });

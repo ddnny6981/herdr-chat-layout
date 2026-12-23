@@ -1,5 +1,5 @@
 import {
-  agents, checking, focused, hc, home, layout, panes, run, setShared, shared, spaces, terminals,
+  agents, checking, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals,
 } from 'herdr';
 import {
   TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren, describeAgent,
@@ -206,6 +206,33 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
       view.readingAddr = null;
       cx.notify();
       if (changed) view.scrollToBottom(cx, forceScroll);
+    }
+  });
+};
+
+export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) => {
+  const p = artOverride || propsObj || {};
+  const fp = String(p.path || '');
+  const machine = p.machine || null;
+  const key = `${fp}|${machine || ''}`;
+  if (!fp) {
+    view.artifactError = '파일 경로가 없습니다.';
+    return;
+  }
+  if (!force && key === view.artifactLoadedKey && !view.artifactLoading) return;
+  view.artifactLoadedKey = key;
+  view.artifactLoading = true;
+  view.artifactError = null;
+  cx.spawn(async (cx) => {
+    try {
+      const text = await readTextFile(fp, machine ? { on: machine } : undefined);
+      view.artifactContent = text ?? '';
+      view.artifactError = text == null ? '파일을 찾을 수 없습니다.' : null;
+    } catch (err) {
+      view.artifactError = String(err?.message || err || '아티팩트 읽기 실패');
+    } finally {
+      view.artifactLoading = false;
+      cx.notify();
     }
   });
 };
