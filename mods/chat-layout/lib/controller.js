@@ -9,6 +9,7 @@ import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, co
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
+import { emitFeedPulse } from './feed-sync.js';
 import { nowHHMM } from './format.js';
 import { extractImages, mergeTurnMedia } from './media.js';
 import { parseScreenTranscript } from './transcript.js';
@@ -53,8 +54,7 @@ export const applyTargetView = (view, item, cx) => {
       view.refreshTranscript(cx, item.address, true);
       view.scrollToBottom(cx, true);
     } else {
-      run('chat-layout.focus-input');
-      run('chat-layout.refresh');
+      emitFeedPulse(item.address, { focus: true });
     }
     return;
   }
@@ -78,8 +78,7 @@ export const applyTargetView = (view, item, cx) => {
     view.refreshSlash(cx, item, false);
     view.scrollToBottom(cx, true);
   } else {
-    run('chat-layout.focus-input');
-    run('chat-layout.refresh');
+    emitFeedPulse(item.address, { focus: true });
   }
 };
 
@@ -108,8 +107,7 @@ export const setExplicitView = (view, mode, cx) => {
         view.refreshSlash(cx, target, false);
       }
     } else {
-      run('chat-layout.focus-input');
-      run('chat-layout.refresh');
+      emitFeedPulse(target?.address || '', { focus: true });
     }
     cx?.notify?.();
   }
@@ -199,7 +197,7 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
         const nextLast = next.turns?.[next.turns.length - 1];
         const nextKey = `${next.turns?.length || 0}:${nextLast?.text?.length || 0}:${nextLast?.work?.length || 0}:${next.pendingPrompt?.kind || ''}`;
         publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
-        if (forceScroll || nextKey !== prevKey) view.scrollToBottom(cx, forceScroll);
+        if (getCurrentTarget()?.address === target.address && (forceScroll || nextKey !== prevKey)) view.scrollToBottom(cx, forceScroll);
       } else {
         const curBundle = shared(ARTIFACT_LIST_KEY);
         if (curBundle?.address === target.address && curBundle?.loading) {
@@ -207,7 +205,7 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
         }
       }
     } finally {
-      view.probingAddr = null;
+      if (view.probingAddr === target.address) view.probingAddr = null;
       cx.notify();
     }
   });
@@ -246,9 +244,9 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
     } catch (err) {
       view.transcripts.set(address, { raw: prev?.raw || '', turns: prev?.turns || [], updatedAt: nowHHMM(), error: String(err?.message || err), loading: false });
     } finally {
-      view.readingAddr = null;
+      if (view.readingAddr === address) view.readingAddr = null;
       cx.notify();
-      if (changed) view.scrollToBottom(cx, forceScroll);
+      if (changed && getCurrentTarget()?.address === address) view.scrollToBottom(cx, forceScroll);
     }
   });
 };

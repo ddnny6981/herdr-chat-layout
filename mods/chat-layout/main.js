@@ -9,6 +9,7 @@ import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './lib/dori-state.js';
+import { emitFeedPulse, syncFeedOnRender } from './lib/feed-sync.js';
 import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
 import { baseName } from './lib/format.js';
 import { initImageViewer } from './lib/image-zoom.js';
@@ -44,7 +45,7 @@ export default class Chat extends View {
       workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false, lastDoriPollAt: 0,
       inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(), sidebarScroll: ScrollHandle.new(), sideScroll: ScrollHandle.new(),
       sidebarQuery: '', appliedKeysVer: 0, bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
-      lastAddr: null, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
+      lastAddr: null, lastRenderedAddr: null, lastPulseSeq: 0, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
       inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
       viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
       slashManualOpen: false, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '', mentionManualOpen: false, mentionSel: 0, voiceState: 'idle', voiceBackend: null,
@@ -146,7 +147,8 @@ export default class Chat extends View {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
         const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx) };
-        nav[cmd]?.(); cx.notify();
+        if (nav[cmd]) nav[cmd](); else if (cmd === 'refresh' || cmd === 'focus-input' || cmd === 'focus') emitFeedPulse(getCurrentTarget()?.address || '', { focus: cmd !== 'refresh' });
+        cx.notify();
       }
     });
   }
@@ -209,7 +211,7 @@ export default class Chat extends View {
     openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });
   }
 
-  render(_cx) {
+  render(cx) {
     const t = theme(), role = props()?.role;
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });
@@ -228,6 +230,7 @@ export default class Chat extends View {
     if (role === 'sidebar') return renderSidebar(baseCtx);
     if (role === 'thread') return renderThreadBar(baseCtx);
     if (role === 'pane') return renderPaneHeader(baseCtx);
+    syncFeedOnRender(this, cx, activeTarget);
     const provider = activeTarget?.isDori ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori ? this.nativeData.get(activeTarget.address) : null;
     const transcript = activeTarget?.address ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
     const slashDet = detectSlashQuery(this.draft, this.slashManualOpen), slashKey = slashCacheKey(activeTarget, provider);

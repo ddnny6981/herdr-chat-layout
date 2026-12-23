@@ -7,7 +7,19 @@ export const ARTIFACT_KEY = 'chat-layout.artifact';
 export const ARTIFACT_LIST_KEY = 'chat-layout.artifact-list';
 export const SIDEBAR_PANEL_KEY = 'chat-layout:side-panel';
 export const INSPECTOR_DATA_KEY = 'chat-layout:inspector-data';
+export const REFRESH_PULSE_KEY = 'chat-layout:refresh-pulse';
 export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
+
+export const shouldTriggerTargetSync = ({ activeAddr, lastRenderedAddr, pulse, lastPulseSeq }) => {
+  const switched = Boolean(activeAddr && activeAddr !== lastRenderedAddr);
+  const pulsed = Boolean(pulse?.seq && pulse.seq !== lastPulseSeq && (!pulse.addr || pulse.addr === activeAddr));
+  return {
+    switched,
+    pulsed,
+    focus: Boolean(pulsed && pulse?.focus),
+    nextPulseSeq: pulsed ? pulse.seq : (lastPulseSeq || 0),
+  };
+};
 
 export const findNode = (node, id) => {
   if (!node || typeof node !== 'object') return null;

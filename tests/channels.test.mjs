@@ -4,6 +4,7 @@ import {
   buildChannelItems,
   isRealAgent,
   resolveTargetItem,
+  shouldTriggerTargetSync,
   wantsTerminalView,
 } from '../mods/chat-layout/lib/channels.js';
 
@@ -55,4 +56,31 @@ test('buildChannelItems and resolveTargetItem handle sub-agents and external tab
 
   assert.equal(resolveTargetItem(ch, allItems, 't1', null)?.address, 't2');
   assert.equal(resolveTargetItem(ch, allItems, 't3', null)?.address, 't3');
+});
+
+test('shouldTriggerTargetSync detects switches and refresh pulses without loops', () => {
+  assert.deepEqual(
+    shouldTriggerTargetSync({ activeAddr: 't1', lastRenderedAddr: null, pulse: null, lastPulseSeq: 0 }),
+    { switched: true, pulsed: false, focus: false, nextPulseSeq: 0 },
+  );
+  assert.deepEqual(
+    shouldTriggerTargetSync({ activeAddr: 't1', lastRenderedAddr: 't1', pulse: null, lastPulseSeq: 0 }),
+    { switched: false, pulsed: false, focus: false, nextPulseSeq: 0 },
+  );
+  assert.deepEqual(
+    shouldTriggerTargetSync({ activeAddr: 't2', lastRenderedAddr: 't1', pulse: null, lastPulseSeq: 0 }),
+    { switched: true, pulsed: false, focus: false, nextPulseSeq: 0 },
+  );
+  assert.deepEqual(
+    shouldTriggerTargetSync({ activeAddr: 't2', lastRenderedAddr: 't2', pulse: { addr: 't2', seq: 5, focus: true }, lastPulseSeq: 4 }),
+    { switched: false, pulsed: true, focus: true, nextPulseSeq: 5 },
+  );
+  assert.deepEqual(
+    shouldTriggerTargetSync({ activeAddr: 't2', lastRenderedAddr: 't2', pulse: { addr: 't2', seq: 5, focus: true }, lastPulseSeq: 5 }),
+    { switched: false, pulsed: false, focus: false, nextPulseSeq: 5 },
+  );
+  assert.deepEqual(
+    shouldTriggerTargetSync({ activeAddr: 't2', lastRenderedAddr: 't2', pulse: { addr: 't9', seq: 6, focus: true }, lastPulseSeq: 5 }),
+    { switched: false, pulsed: false, focus: false, nextPulseSeq: 5 },
+  );
 });
