@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+BACKUP_TARGETS = (
+    ("layouts/chat.json", "file"),
+    ("mods/chat-layout", "dir"),
+    ("themes/tokyo-night.json", "file"),
+    ("keys.json", "file"),
+)
+
+
+def default_app_home() -> Path:
+    env_home = os.environ.get("HERDR_APP_HOME")
+    if env_home:
+        return Path(env_home).expanduser()
+    return Path.home() / ".config" / "herdr-app"
+
+
+def find_herdr_app() -> str | None:
+    found = shutil.which("herdr-app")
+    if found:
+        return found
+    home = Path.home()
+    candidates = [
+        home / ".local" / "bin" / "herdr-app",
+        Path("/Applications/Herdr.app/Contents/MacOS/Herdr"),
+    ]
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "Programs" / "herdr-app" / "herdr-app.exe")
+    for cand in candidates:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
+def make_backup(app_home: Path, backup_dir: Path) -> dict[str, dict[str, object]]:
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    manifest: dict[str, dict[str, object]] = {}
+    for rel, kind in BACKUP_TARGETS:
+        src = app_home / rel
+        dst = backup_dir / rel
+        exists = src.exists()
+        manifest[rel] = {"exists": exists, "kind": kind}
+        if exists:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if kind == "dir":
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+    with (backup_dir / "manifest.json").open("w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2)
+    return manifest
+
+
+def merge_keys(keys_path: Path, patch_path: Path) -> None:
+    with patch_path.open("r", encoding="utf-8") as fh:
+        patch = json.load(fh)
+    if keys_path.exists():
+        with keys_path.open("r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    else:
+        data = {}
+    if not isinstance(data, dict):
+        raise SystemExit(f"Expected JSON object in {keys_path}")
+    data["layout:chat"] = patch["layout:chat"]
+    with keys_path.open("w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+
+
+def install_files(repo_dir: Path, app_home: Path) -> int:
+    shutil.copy2(repo_dir / "layouts" / "chat.json", app_home / "layouts" / "chat.json")
+    mod_dst = app_home / "mods" / "chat-layout"
+    if mod_dst.exists():
+        shutil.rmtree(mod_dst)
+    shutil.copytree(
+        repo_dir / "mods" / "chat-layout",
+        mod_dst,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+    )
+    theme_dst = app_home / "themes" / "tokyo-night.json"
+    if not theme_dst.exists():
+        shutil.copy2(repo_dir / "themes" / "tokyo-night.json", theme_dst)
+    merge_keys(app_home / "keys.json", repo_dir / "keys.chat.json")
+    return sum(1 for p in mod_dst.rglob("*") if p.is_file())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Install herdr-chat-layout safely with backup.")
+    parser.add_argument("--skip-check", action="store_true", help="Skip running herdr-app check")
+    parser.add_argument("--json", action="store_true", help="Print structured JSON summary")
+    args = parser.parse_args(argv)
+
+    repo_dir = Path(__file__).resolve().parent
+    app_home = default_app_home()
+    for sub in ("layouts", "mods", "themes", ".backups"):
+        (app_home / sub).mkdir(parents=True, exist_ok=True)
+
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup_dir = app_home / ".backups" / f"herdr-chat-layout-{stamp}"
+    make_backup(app_home, backup_dir)
+
+    latest_file = app_home / ".backups" / "herdr-chat-layout-latest"
+    latest_file.write_text(f"{backup_dir}\n", encoding="utf-8")
+
+    standalone_rollback = app_home / ".backups" / "herdr-chat-layout-rollback.py"
+    rollback_src = repo_dir / "rollback.py"
+    shutil.copy2(rollback_src, standalone_rollback)
+
+    file_count = install_files(repo_dir, app_home)
+    herdr_bin = find_herdr_app()
+    check_status = "skipped"
+    check_output = ""
+
+    if not args.skip_check and herdr_bin:
+        env = os.environ.copy()
+        env["HERDR_APP_HOME"] = str(app_home)
+        proc = subprocess.run(
+            [herdr_bin, "check", str(app_home / "mods" / "chat-layout")],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        check_output = ((proc.stdout or "") + (proc.stderr or "")).strip()
+        if proc.returncode != 0:
+            subprocess.run(
+                [sys.executable, str(rollback_src), str(backup_dir)],
+                env=env,
+                check=False,
+            )
+            if args.json:
+                print(json.dumps({
+                    "ok": False,
+                    "app_home": str(app_home),
+                    "herdr_app": herdr_bin,
+                    "backup_dir": str(backup_dir),
+                    "check": "failed",
+                    "check_output": check_output,
+                    "file_count": file_count,
+                }, ensure_ascii=False))
+            else:
+                print(check_output, file=sys.stderr)
+                print("herdr-app check failed; rolled back.", file=sys.stderr)
+            return proc.returncode
+        check_status = "passed"
+    elif not herdr_bin:
+        check_status = "no-binary"
+
+    summary = {
+        "ok": True,
+        "app_home": str(app_home),
+        "herdr_app": herdr_bin,
+        "backup_dir": str(backup_dir),
+        "rollback_script": str(standalone_rollback),
+        "check": check_status,
+        "check_output": check_output,
+        "file_count": file_count,
+        "mods_chat_exists": (app_home / "mods" / "chat").exists(),
+    }
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False))
+    else:
+        if check_output:
+            print(check_output)
+        print(f"Installed herdr-chat-layout into {app_home} ({file_count} files)")
+        print(f"Backup saved to: {backup_dir}")
+        print(f"Rollback anytime with: {sys.executable} {standalone_rollback}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,172 @@
+import { div, image } from 'gpui-kit';
+import { TextView, h_flex, v_flex } from 'gpui-base';
+import { alpha, shortTimeHHMM } from '../lib/format.js';
+import { extractArtifactLinks } from '../lib/media.js';
+import { groupTurnParts, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
+import { badge, dot, icon } from './primitives.js';
+
+const CAT_ICON = { read: '○', edit: '✎', command: '$', other: '·' };
+
+const renderImageStrip = (view, refs, keyPrefix, t) => {
+  if (!refs?.length) return null;
+  const nodes = [];
+  refs.forEach((ref, i) => {
+    const entry = view.imgCache.get(ref.key);
+    if (!entry) return;
+    if (entry.status === 'ready' && entry.rel) {
+      nodes.push(
+        v_flex().id(`${keyPrefix}-img-${i}`).w(240).rounded(8).overflow_hidden().cursor_pointer()
+          .border(1).border_color(t.border).bg(t.raised)
+          .hover((st) => st.border_color(t.accent))
+          .on_click(() => view.openImageViewer(entry, ref))
+          .child(image(entry.rel).w(240).h(150))
+          .child(div().px(8).py(4).border_t(1).border_color(t.border).text_size(10).text_color(t.muted).truncate().child(entry.label))
+      );
+    } else if (entry.status === 'loading') {
+      nodes.push(div().px(8).py(4).rounded(6).border(1).border_color(t.border).bg(t.raised)
+        .text_size(10.5).text_color(t.muted).child(`이미지 로딩: ${entry.label}`));
+    } else if (entry.status === 'error' && ref.explicit) {
+      nodes.push(div().px(8).py(4).rounded(6).border(1).border_color(t.border).bg(t.raised)
+        .text_size(10.5).text_color(t.dim).child(`이미지 없음: ${entry.label}`));
+    }
+  });
+  return nodes.length > 0 ? h_flex().flex_wrap().gap(8).mt(6).children(nodes) : null;
+};
+
+const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
+  if (!work.length) return null;
+  const defaultOpen = shouldStartWorkOpen(isLive, hasAnswer);
+  const isOpen = view.workToggles.has(blockId) ? view.workToggles.get(blockId) : defaultOpen;
+  const summary = summarizeWorkBlock(work);
+  return v_flex().w_full().min_w(0).rounded(7).border(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.raised, 0.5))
+    .child(h_flex().id('wb-' + blockId).px(10).py(5).gap(6).items_center().cursor_pointer()
+      .hover((st) => st.bg(alpha(t.hover, 0.7)))
+      .on_click((_e, cx) => {
+        view.workToggles.set(blockId, !isOpen);
+        cx.notify();
+      })
+      .child(div().text_size(10).text_color(t.muted).child(isOpen ? '▾' : '▸'))
+      .when(isLive, (e) => e.child(dot('working', t).loop('opacity', { from: 0.35, to: 1, period: 1100 })))
+      .child(div().text_size(10.5).font_medium().text_color(t.muted).child(summary || `${work.length} actions`)))
+    .when(isOpen, (e) => e.child(
+      v_flex().px(10).pb(7).pt(2).gap(3).border_t(1).border_color(alpha(t.border, 0.5))
+        .children(work.slice(-14).map((w) =>
+          h_flex().gap(6).items_center().min_w(0)
+            .child(div().w(12).text_size(10).text_color(t.accent).child(CAT_ICON[w.category] || '·'))
+            .child(div().text_size(10.5).font_medium().text_color(t.foreground).child(w.name))
+            .when(Boolean(w.summary), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(w.summary)))
+        ))
+    ));
+};
+
+export const buildFeedChildren = (ctx) => {
+  const { view, t, target, transcript, nativeState, usingNativeTurns, turns, targetMachine } = ctx;
+  const sentForTarget = target?.address ? (view.sent.get(target.address) || []) : [];
+  const pendingSent = sentForTarget.filter((m) => {
+    if (m.status === 'sending' || m.status === 'error') return true;
+    const snippet = (m.text || m.attachments?.[0]?.name || '').slice(0, 40);
+    if (!snippet) return true;
+    if (usingNativeTurns && nativeState.turns.some((tn) => tn.role === 'user' && tn.text.includes(snippet))) return false;
+    return !(transcript?.raw && transcript.raw.includes(snippet));
+  });
+
+  const children = [];
+  if (transcript?.loading && turns.length === 0) {
+    children.push(div().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child('대화 내용을 불러오는 중…'));
+  }
+  if (transcript?.error) {
+    children.push(div().p(12).rounded(8).bg(alpha(t.blocked, 0.14)).border(1).border_color(t.blocked).text_size(11.5).text_color(t.blocked).child(`응답 읽기 오류: ${transcript.error}`));
+  }
+  if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
+    children.push(div().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name} (${target.address})의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
+  }
+
+  turns.forEach((turn, idx) => {
+    const { work, text } = groupTurnParts(turn);
+    const imgStrip = renderImageStrip(view, turn.images, `turn-${target?.address || 'x'}-${idx}`, t);
+    const artLinks = extractArtifactLinks(text, targetMachine);
+    const artStrip = artLinks.length > 0
+      ? h_flex().flex_wrap().gap(6).mt(4).children(artLinks.map((a, ai) =>
+          h_flex().id(`turn-art-${idx}-${ai}`).px(7).py(3).gap(4).items_center().rounded(6).cursor_pointer()
+            .bg(t.raised).border(1).border_color(t.border)
+            .hover((s) => s.border_color(t.accent).bg(t.hover))
+            .on_click(() => view.openArtifactViewer(a))
+            .child(div().text_size(10.5).child('📄'))
+            .child(div().text_size(10.5).text_color(t.foreground).child(a.name))
+        ))
+      : null;
+    const turnTime = shortTimeHHMM(turn.at);
+    if (turn.role === 'user') {
+      children.push(
+        h_flex().gap(10).items_start().justify_end()
+          .child(v_flex().max_w(620).gap(3).items_end()
+            .child(h_flex().gap(6).items_center()
+              .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
+              .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
+            .when(Boolean(text), (e) => e.child(
+              div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground).child(text)
+            ))
+            .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
+      );
+      return;
+    }
+    const isLastLive = idx === turns.length - 1 && target?.status === 'working';
+    const workEl = renderWorkBlock(view, `${target?.address || 'x'}-${idx}`, work, isLastLive, Boolean(text), t);
+    children.push(
+      h_flex().gap(10).items_start()
+        .child(icon(target?.program, t, 30))
+        .child(v_flex().flex_1().min_w(0).gap(4)
+          .child(h_flex().gap(6).items_center().flex_wrap()
+            .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
+            .when(Boolean(target?.address), (e) => e.child(badge(target.address, t, false)))
+            .when(Boolean(target?.tabLabel), (e) => e.child(badge(target.tabLabel, t, false)))
+            .when(Boolean(turn.model), (e) => e.child(badge(turn.model, t, false)))
+            .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime)))
+            .when(turn.role === 'output', (e) => e.child(badge('LIVE SCREEN', t, false))))
+          .when(Boolean(workEl), (e) => e.child(workEl))
+          .when(Boolean(text), (e) => e.child(
+            div().w_full().min_w(0).px(12).py(9).rounded(9).bg(t.surface).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
+              .child(TextView.markdown(`turn-${target?.address || 'x'}-${idx}`, text).raw_html(false).selectable(true))
+          ))
+          .when(Boolean(artStrip), (e) => e.child(artStrip))
+          .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
+    );
+  });
+
+  for (const m of pendingSent) {
+    const attImgs = (m.attachments || []).filter((a) => a.isImage && a.cacheKey).map((a) => ({
+      key: a.cacheKey, src: a.path, label: a.name, kind: 'local', explicit: true,
+    }));
+    const attFiles = (m.attachments || []).filter((a) => !a.isImage);
+    const sentImgStrip = renderImageStrip(view, attImgs, `sent-${m.id}`, t);
+    children.push(
+      h_flex().gap(10).items_start().justify_end()
+        .child(v_flex().max_w(580).gap(3).items_end()
+          .child(h_flex().gap(6).items_center()
+            .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
+            .child(div().text_size(9.5).text_color(t.dim).child(m.time))
+            .child(div().text_size(9.5).text_color(m.status === 'error' ? t.blocked : m.status === 'sending' ? t.working : t.done).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
+          .when(Boolean(m.text), (e) => e.child(
+            div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? t.blocked : alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground).child(m.text)
+          ))
+          .when(attFiles.length > 0, (e) => e.child(
+            h_flex().gap(6).flex_wrap().justify_end().children(attFiles.map((f) =>
+              div().px(8).py(3).rounded(6).border(1).border_color(t.border).bg(t.raised).text_size(11).text_color(t.muted).child(`📎 ${f.name}`)
+            ))
+          ))
+          .when(Boolean(sentImgStrip), (e) => e.child(sentImgStrip))
+          .when(Boolean(m.error), (e) => e.child(div().text_size(10.5).text_color(t.blocked).child(m.error))))
+    );
+  }
+
+  if (target?.status === 'working') {
+    children.push(
+      h_flex().gap(8).items_center().px(4).py(2)
+        .child(dot('working', t).loop('opacity', { from: 0.35, to: 1, period: 1100 }))
+        .child(div().text_size(11).text_color(t.muted).child(`${target.name} (${target.address}) 응답 생성 중…`))
+    );
+  }
+  children.push(div().id('feed-bottom').h(1).flex_shrink(0));
+  view.bottomIndex = children.length - 1;
+  return children;
+};

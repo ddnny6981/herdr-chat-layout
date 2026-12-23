@@ -1,0 +1,154 @@
+import json
+import os
+import re
+
+IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+RASTER_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+
+def read_tail_lines(p, max_bytes=1048576):
+    try:
+        sz = os.path.getsize(p)
+        with open(p, "rb") as f:
+            if sz > max_bytes:
+                f.seek(sz - max_bytes)
+                f.readline()
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
+def parse_steps(raw):
+    items = raw if isinstance(raw, list) else None
+    if isinstance(raw, str):
+        try:
+            items = json.loads(raw.strip())
+        except ValueError:
+            return None
+    if not isinstance(items, list):
+        return None
+    out = [{"title": str(x.get("title")).strip()[:160], "status": str(x.get("status") or "pending").strip().lower()}
+           for x in items if isinstance(x, dict) and str(x.get("title") or "").strip()]
+    return out or None
+
+
+def unwrap_user(text):
+    if not isinstance(text, str):
+        return ""
+    if text.startswith("<USER_REQUEST>"):
+        end = text.rfind("</USER_REQUEST>")
+        if end >= 0:
+            return text[len("<USER_REQUEST>"):end].strip("\n").strip()
+    m = re.search(r"<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>", text)
+    if m:
+        return m.group(1).strip()
+    s = re.sub(r"<(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY)>[\s\S]*?</(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY)>", "", text)
+    return s.strip()
+
+
+def tool_summary(args):
+    if not isinstance(args, dict):
+        return ""
+    for k in ("Path", "AbsolutePath", "TargetFile", "CommandLine", "toolSummary", "Query", "Role", "Url"):
+        val = args.get(k)
+        if isinstance(val, str) and val.strip():
+            s = val.strip().strip('"')
+            return os.path.basename(s) if k in ("Path", "AbsolutePath", "TargetFile") else s[:72]
+    return ""
+
+
+def extract_media(obj):
+    out = []
+    for item in (obj.get("media") if isinstance(obj.get("media"), list) else []):
+        if isinstance(item, dict):
+            mime = str(item.get("mime_type") or "").lower()
+            uri = str(item.get("uri") or item.get("path") or "").strip()
+            if (mime in RASTER_MIMES or uri.lower().endswith(IMG_EXTS)) and uri:
+                out.append({"uri": uri, "mime": mime})
+    return out
+
+
+def reduce_transcript(brain_dir, model_fallback):
+    logs = os.path.join(brain_dir, ".system_generated", "logs") if brain_dir else ""
+    tp, tp_full = os.path.join(logs, "transcript.jsonl"), os.path.join(logs, "transcript_full.jsonl")
+    if not (tp and os.path.isfile(tp)):
+        return [], None, [], []
+    records, need_full = [], set()
+    for raw in read_tail_lines(tp, 1048576):
+        s = raw.strip()
+        if not s.startswith(b"{"):
+            continue
+        try:
+            obj = json.loads(s.decode("utf-8", "replace"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        si = obj.get("step_index")
+        if isinstance(si, int) and records and isinstance(records[-1].get("step_index"), int) and si <= records[-1]["step_index"]:
+            while records and isinstance(records[-1].get("step_index"), int) and records[-1]["step_index"] >= si:
+                if records[-1].get("step_index") == si and records[-1] == obj:
+                    obj = None
+                    break
+                records.pop()
+            if obj is None:
+                continue
+        records.append(obj)
+        if "content" in (obj.get("truncated_fields") or []) and isinstance(si, int):
+            need_full.add(si)
+    full_map = {}
+    if need_full and os.path.isfile(tp_full):
+        for raw in read_tail_lines(tp_full, 2097152):
+            try:
+                fobj = json.loads(raw.decode("utf-8", "replace"))
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if isinstance(fobj, dict) and fobj.get("step_index") in need_full and isinstance(fobj.get("content"), str):
+                full_map[fobj["step_index"]] = fobj["content"]
+    turns, todos, subagents, art_paths, cur_asst = [], None, [], [], None
+
+    def flush():
+        nonlocal cur_asst
+        if cur_asst and (cur_asst["text"] or cur_asst["work"] or cur_asst["media"]):
+            turns.append(cur_asst)
+        cur_asst = None
+
+    for obj in records:
+        t, si = obj.get("type"), obj.get("step_index")
+        media = extract_media(obj)
+        if t == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
+            flush()
+            txt = unwrap_user(obj.get("content") or "")
+            if txt or media:
+                turns.append({"role": "user", "text": txt, "at": str(obj.get("created_at") or ""), "work": [], "media": media})
+        elif t == "GENERIC" and media and cur_asst is not None:
+            cur_asst["media"].extend(media)
+        elif t == "PLANNER_RESPONSE":
+            if cur_asst is None:
+                cur_asst = {"role": "agent", "text": "", "model": str(obj.get("model") or model_fallback), "at": str(obj.get("created_at") or ""), "work": [], "media": []}
+            for tc in (obj.get("tool_calls") or []):
+                if not isinstance(tc, dict):
+                    continue
+                nm = str(tc.get("name") or "")
+                args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+                if nm:
+                    cur_asst["work"].append({"name": nm, "summary": tool_summary(args), "status": "done"})
+                if nm == "update_steps":
+                    todos = parse_steps(args.get("steps")) or todos
+                elif nm == "invoke_subagent":
+                    role, tn = str(args.get("Role") or "").strip('"'), str(args.get("TypeName") or "").strip('"')
+                    if role or tn:
+                        subagents.append({"kind": "native-history", "name": role or tn, "role": tn, "model": str(args.get("Model") or "").strip('"'), "status": "delegated", "detail": ""})
+                elif nm in ("write_file", "edit_file") and args.get("ArtifactMetadata"):
+                    ap = str(args.get("Path") or "").strip('"')
+                    if ap:
+                        art_paths.append(ap)
+            content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
+            if isinstance(content, str) and content.strip():
+                cur_asst["text"] = f"{cur_asst['text']}\n\n{content.strip()}".strip() if cur_asst["text"] else content.strip()
+                cur_asst["model"] = str(obj.get("model") or cur_asst["model"])
+                cur_asst["at"] = str(obj.get("created_at") or cur_asst["at"])
+            if media:
+                cur_asst["media"].extend(media)
+    flush()
+    return turns[-12:], todos, subagents[-8:], art_paths

@@ -1,0 +1,127 @@
+import { div } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import { run } from 'herdr';
+import { closeTabItem } from '../lib/composer-actions.js';
+import { alpha } from '../lib/format.js';
+import { badge, dot } from './primitives.js';
+
+export const renderFeedHeader = (ctx) => {
+  const { view, t, channel, target, transcript, tabItems } = ctx;
+  const killKey = `hdr-kill-${target?.address || ''}`;
+  const tabKey = `hdr-tab-${target?.tabId || ''}`;
+  const killOn = view.isConfirming(killKey);
+  const tabOn = view.isConfirming(tabKey);
+  return v_flex().h(60).flex_shrink(0).px(20).justify_center().gap(2).border_b(1).border_color(t.border)
+    .child(h_flex().gap(6).items_center()
+      .child(div().text_size(19).font_semibold().truncate().child('# ' + (channel?.name || '')))
+      .child(div().flex_1())
+      .when(Boolean(target?.address), (e) => e.child(
+        h_flex().id('kill-active-agent').px(8).py(4).rounded(6).cursor_pointer()
+          .border(1).border_color(killOn ? t.blocked : t.border)
+          .bg(killOn ? alpha(t.blocked, 0.2) : t.surface)
+          .text_size(11).font_medium().text_color(killOn ? t.blocked : t.muted)
+          .hover((st) => st.bg(alpha(t.blocked, 0.16)).border_color(t.blocked).text_color(t.blocked))
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            view.requestClose(killKey, () => run('terminal.kill', { terminal: target.address }), cx);
+          })
+          .child(killOn ? '종료?' : 'End')
+      ))
+      .when(Boolean(target && !target.isSubAgent && target.tabId), (e) => e.child(
+        h_flex().id('close-active-tab').px(8).py(4).rounded(6).cursor_pointer()
+          .border(1).border_color(tabOn ? t.blocked : t.border)
+          .bg(tabOn ? alpha(t.blocked, 0.2) : t.surface)
+          .text_size(11).font_medium().text_color(tabOn ? t.blocked : t.muted)
+          .hover((st) => st.bg(alpha(t.blocked, 0.16)).border_color(t.blocked).text_color(t.blocked))
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            view.requestClose(tabKey, () => run('tab.close', { id: target.tabId, confirmed: true }), cx);
+          })
+          .child(tabOn ? '탭 닫기?' : 'Close tab')
+      ))
+      .child(h_flex().id('scroll-bottom-btn').px(8).py(4).rounded(6).cursor_pointer()
+        .border(1).border_color(view.hasUnseenBelow ? t.accent : t.border)
+        .bg(view.hasUnseenBelow ? t.selected : t.surface)
+        .text_size(11).text_color(view.hasUnseenBelow ? t.foreground : t.muted)
+        .hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
+        .child(view.hasUnseenBelow ? '↓ 최신' : '↓'))
+      .when(Boolean(target?.address), (e) => e.child(
+        h_flex().id('refresh-chat').px(8).py(4).gap(5).items_center().rounded(6).cursor_pointer()
+          .border(1).border_color(t.border).bg(t.surface).hover((st) => st.bg(t.hover))
+          .on_click((_e, cx) => {
+            view.refreshTranscript(cx, target.address, true);
+            view.refreshNative(cx, target, true, true);
+          })
+          .child(div().text_size(11).text_color(t.muted).child(view.readingAddr === target.address ? '…' : '↻'))
+          .when(Boolean(transcript?.updatedAt), (el) => el.child(div().text_size(10).text_color(t.dim).child(transcript.updatedAt)))
+      ))
+      .child(h_flex().id('toggle-thread').px(9).py(4).gap(6).items_center().rounded(6).cursor_pointer()
+        .border(1).border_color(t.border).bg(t.surface)
+        .hover((st) => st.bg(t.hover).border_color(t.accent))
+        .on_click((_e, cx) => view.toggleChatTerminal(cx))
+        .child(div().text_size(11).font_medium().text_color(t.foreground).child('Terminal'))))
+    .child(div().text_size(11).text_color(t.muted).truncate()
+      .child(target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`));
+};
+
+export const renderFeedTabStrip = (ctx) => {
+  const { view, t, channel, target, tabItems, subItems, paneCountByTab } = ctx;
+  return h_flex().flex_shrink(0).px(18).py(7).gap(6).items_center().flex_wrap()
+    .border_b(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.surface, 0.55))
+    .children(tabItems.map((it) => {
+      const sel = target?.address === it.address;
+      const ck = `chip-tab-${it.address}`;
+      const cl = view.isConfirming(ck);
+      return h_flex().id('tab-chip-' + it.address).px(8).py(4).gap(6).items_center().rounded(7).cursor_pointer()
+        .border(1).border_color(sel ? t.accent : t.border)
+        .bg(sel ? t.selected : t.surface)
+        .hover((st) => st.bg(sel ? t.selected : t.hover))
+        .on_click((_e, cx) => view.selectItem(it, false, cx))
+        .child(dot(it.status, t))
+        .child(div().text_size(11.5).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
+        .child(badge(it.address, t, sel))
+        .child(div().text_size(10.5).text_color(t.dim).child(it.isAgent ? 'chat' : 'term'))
+        .child(div().id('open-thread-' + it.address).ml(2).px(4).py(1).rounded(4).text_size(10).text_color(t.muted)
+          .hover((st) => st.bg(t.raised).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(it, true, cx); })
+          .child('↗'))
+        .child(div().id('close-tab-chip-' + it.address).px(4).py(1).rounded(4).text_size(10)
+          .bg(cl ? alpha(t.blocked, 0.25) : '#00000000')
+          .text_color(cl ? t.blocked : t.dim)
+          .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            view.requestClose(ck, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1), cx);
+          })
+          .child(cl ? '닫기?' : '✕'));
+    }))
+    .children(subItems.map((sub) => {
+      const sel = target?.address === sub.address;
+      const sk = `chip-sub-${sub.address}`;
+      const kl = view.isConfirming(sk);
+      return h_flex().id('sub-chip-' + sub.address).px(7).py(3).gap(5).items_center().rounded(6).cursor_pointer()
+        .border(1).border_color(sel ? t.accent : t.border)
+        .bg(sel ? t.selected : t.raised)
+        .on_click((_e, cx) => view.selectItem(sub, false, cx))
+        .child(div().text_size(10).text_color(t.dim).child('↳'))
+        .child(dot(sub.status, t))
+        .child(div().text_size(11).text_color(sel ? t.foreground : t.muted).child(sub.name))
+        .child(badge(sub.address, t, sel))
+        .child(div().id('peek-sub-' + sub.address).px(4).py(1).rounded(4).text_size(10).text_color(t.muted)
+          .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(sub, true, cx); })
+          .child('↗'))
+        .child(div().id('kill-sub-chip-' + sub.address).px(4).py(1).rounded(4).text_size(10)
+          .text_color(kl ? t.blocked : t.dim)
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            view.requestClose(sk, () => run('terminal.kill', { terminal: sub.address }), cx);
+          })
+          .child(kl ? '종료?' : '✕'));
+    }))
+    .child(h_flex().id('feed-new-tab').px(8).py(4).rounded(7).cursor_pointer()
+      .border(1).border_color(t.border).bg(t.surface).text_size(11.5).text_color(t.muted)
+      .hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .on_click(() => run('tab.new', channel ? { space: channel.id } : {}))
+      .child('+'));
+};

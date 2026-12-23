@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/agy_probe.py');
+
+test('agy_probe reduces rewind, media[], update_steps, invoke_subagent, truncated content, and artifacts', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-probe-test-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const cwd = path.join(tmp, 'work');
+    const surface = path.join(tmp, 'surface');
+    const convId = 'conv-1234';
+    const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+    const brain = path.join(agyDir, 'brain', convId);
+    const logs = path.join(brain, '.system_generated', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.mkdirSync(path.join(brain, 'scratch'), { recursive: true });
+    fs.mkdirSync(path.join(agyDir, 'cache'), { recursive: true });
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(surface, { recursive: true });
+
+    fs.writeFileSync(path.join(agyDir, 'statusline-last.json'), JSON.stringify({
+      ts: Date.now() / 1000,
+      conversation_id: convId,
+      cwd,
+      agent_state: 'working',
+      cycle_mode: 'accept-edits',
+      model: { display_name: 'Orchestrator (Carbon)' },
+      context_window: { used_percentage: 42.3 },
+      quota: { 'gemini-weekly': { remaining_fraction: 0.72, reset_time: '2099-01-01T00:00:00Z', reset_in_seconds: 3600 } },
+    }));
+    fs.writeFileSync(path.join(brain, 'plan.md'), '# Plan\n');
+    fs.writeFileSync(path.join(brain, 'scratch', 'shot.png'), 'pngdata');
+
+    const transcript = [
+      { step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2026-12-23T06:00:00Z', content: '<USER_REQUEST>\nFirst prompt\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>', media: [{ mime_type: 'image/png', uri: 'file:///tmp/u.png' }] },
+      { step_index: 2, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon', tool_calls: [{ name: 'read_file', args: { Path: '"/work/a.js"' } }] },
+      { step_index: 2, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon', tool_calls: [{ name: 'edit_file', args: { Path: '"/work/a.js"' } }, { name: 'update_steps', args: { steps: JSON.stringify([{ title: 'Step A', status: 'done' }, { title: 'Step B', status: 'in_progress' }]) } }, { name: 'invoke_subagent', args: { TypeName: '"explore"', Role: '"Code Explorer"', Model: '"flash"' } }] },
+      { step_index: 3, type: 'GENERIC', media: [{ mime_type: 'image/webp', uri: 'file:///tmp/out.webp' }] },
+      { step_index: 4, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon', content: 'short...', truncated_fields: ['content'], created_at: '2026-12-23T06:01:00Z' },
+    ];
+    fs.writeFileSync(path.join(logs, 'transcript.jsonl'), transcript.map((x) => JSON.stringify(x)).join('\n') + '\n');
+    fs.writeFileSync(path.join(logs, 'transcript_full.jsonl'), JSON.stringify({ step_index: 4, content: 'Full resolved answer markdown' }) + '\n');
+
+    const out = JSON.parse(execFileSync('python3', [PROBE, cwd, 't9'], {
+      env: { ...process.env, HOME: home, OMO_SURFACE_BASE: surface },
+      encoding: 'utf8',
+    }));
+
+    assert.equal(out.provider, 'agy');
+    assert.equal(out.model, 'Orchestrator (Carbon)');
+    assert.equal(out.ctxPct, 42.3);
+    assert.equal(out.turns.length, 2);
+    assert.equal(out.turns[0].text, 'First prompt');
+    assert.equal(out.turns[0].media.length, 1);
+    assert.equal(out.turns[1].text, 'Full resolved answer markdown');
+    assert.equal(out.turns[1].work.filter((w) => w.name === 'read_file').length, 0);
+    assert.equal(out.turns[1].work.filter((w) => w.name === 'edit_file').length, 1);
+    assert.equal(out.turns[1].media.length, 1);
+    assert.equal(out.todoDone, 1);
+    assert.equal(out.todoTotal, 2);
+    assert.equal(out.recentSubagents[0].name, 'Code Explorer');
+    assert.ok(out.artifacts.some((a) => a.name === 'plan.md' && a.kind === 'markdown'));
+    assert.ok(out.artifacts.some((a) => a.name === 'shot.png' && a.kind === 'image'));
+    assert.equal(out.quotas[0].label, 'G7d');
+    assert.equal(out.quotas[0].pct, 72);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

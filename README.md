@@ -4,24 +4,30 @@ Neutral, portable chat + native terminal layout and mod for **`herdr-app`** powe
 
 ## Features
 
-- **Automatic Agent Chat vs. Plain Terminal mode**: coding agents (`program.agent === true`) open in the live Markdown chat interface, while plain terminals (shells, editors, CLI utilities, and non-agent OSC 7501 programs) automatically render as full-width interactive native terminals. Manual `Chat view` / `Terminal view` toggles let you override any tab.
-- **System theme follow + Dark/Light switcher**: ships with `"theme": { "light": "paper", "dark": "tokyo-night" }` so `herdr-app` follows OS appearance automatically. Click the top-bar **Theme** button to switch between `System` / `Dark` / `Light` appearance modes and choose your preferred dark and light themes live.
-- **Top-bar Mode / Layout switcher**: click **Mode** in the top bar to switch layouts, toggle the live terminal pane, open `new-chat`, Herdr Settings, or the Command Palette.
-- **Live Markdown responses & auto-scroll**: reads output via `hc read --lines 140`, strips TUI footers, renders Markdown (`TextView.markdown`), and automatically scrolls to the latest message (plus a manual `↓` button).
-- **Inline images & zoom viewer**: detects Markdown images (`![](...)`), `file://` URIs, HTTPS image URLs, and local/remote image paths; caches them under `data/chat-layout/img-cache/` (local copy, remote `hc` base64 fetch, or `curl`) and opens a zoomable lightbox viewer on click.
-- **File & image attachments**: click `+ Attach` (`pickFiles`) or drag-and-drop files onto the chat feed/composer to attach files with thumbnail previews. Remote targets upload attachments automatically via `hc put --json` and quote landed paths into `hc send`.
-- **Safe 2-click close & kill controls**: `End` (`terminal.kill`), `Close tab` (`tab.close`), pane `✕` (`pane.close`), and chip/sidebar `✕` buttons require a second confirmation click within 4 seconds so live sessions are never terminated by accident.
-- **Clear target identity & sub-agents**: shows terminal address badges (`t1`, `remote/t2`, ...), space/tab context, folder, branch, and session title. Lists real coding agents under `DIRECT MESSAGES` and shows all terminal tabs plus nested live `↳` sub-agents under `CHANNELS & TABS` and tab strips.
-- **In-composer navigation**: switch agents, tabs, spaces, and toggle live terminals even while focused inside the chat input box.
-- **Safe install & rollback**: `./install.sh` creates a timestamped backup, merges only the `"layout:chat"` section into `keys.json`, runs `herdr-app check`, and automatically rolls back if the check fails.
+- **Exclusive Full-Width Chat ↔ Terminal Toggle**: coding agents (`program.agent === true`) open in full-width Chat view, while plain shells and non-agent OSC 7501 programs default to full-width interactive native Terminal view and stay excluded from `DIRECT MESSAGES`. Use the `Terminal` / `Chat` buttons or `Ctrl+Shift+\` to flip exclusively between Chat and Terminal (`feed` XOR `thread`).
+- **Ovis-Inspired Merged Turns & Collapsible Work Blocks**: groups consecutive tool steps under assistant turns with categorized summaries (`reads`, `edits`, `commands`, `tools`). Active work blocks open live; completed work blocks fold cleanly before the final answer and expand on click.
+- **Native 3-Provider Probes (`AGY` → `Codex` → `OmO`)**:
+  - **AGY-native** (`providers/agy_probe.py`, `agy_transcript.py`, `agy-screen.js`): physical-order rewind/duplicate reduction, `<USER_REQUEST>` envelope unwrapping, `media[]` inline images, `transcript_full.jsonl` resolution, `update_steps` checklist, `statusline-last.json` + quota caches (`G5h`, `G7d`, `3P7d`, `codex 7d`, `claude 7d`), MemFS, `.omo/ulw-loop` goal, `.omo/boulder.json` plan, live `Swarm`/`Agent` screen parsing, and `brain/<convId>/` + `scratch/` Artifacts & Images drawer.
+  - **Codex-native** (`providers/codex_probe.py`): `~/.codex/sessions/` rollout JSONL turns, tool calls, `input_image`, `token_count` context %, and rate limits.
+  - **OmO-native** (`providers/omo_probe.py`): `.omo/ulw-loop/` goals, `.omo/boulder.json` plan, `.omo/dags/runs/`, MemFS, and OmO project task state.
+- **Status Bar & Inspector Drawers**: displays model, mode, context %, quotas, MemFS badge, and clickable `Todo`, `Subagents`, and `Artifacts & Images` drawers with zoomable `image-viewer` and Markdown `artifact-viewer`.
+- **Sticky Auto-Scroll**: follows new output automatically while near the bottom and respects manual scroll-up by surfacing a highlighted `↓ 최신` button instead of yanking back down.
+- **System Theme Follow + Dark/Light Switcher**: ships with `"theme": { "light": "paper", "dark": "tokyo-night" }` so `herdr-app` follows OS appearance automatically. Use top-bar **Theme** (`System` / `Dark` / `Light` CAS on `settings.json`) and **Mode** switchers live.
+- **Inline Images & File Attachments**: detects Markdown images, `file://` URIs, native `media[]`, HTTPS URLs, and local/remote paths; caches under `data/chat-layout/img-cache/`; attaches files via `+ Attach` (`pickFiles`) or drag-and-drop (`on_drop`), uploading to remote hosts via `hc put --json`.
+- **Safe 2-Click Close & Kill Controls**: `End` (`terminal.kill`), `Close tab` (`tab.close`), pane `✕` (`pane.close`), and sidebar/chip `✕` require a second click within 4 seconds.
+- **Cross-Platform Safe Install & Rollback**: `python3 install.py` (Linux/macOS/Windows; wrapped by `./install.sh`) creates a timestamped backup, preserves `mods/chat/` and host `keys.json` bindings (merging only `"layout:chat"`), saves a standalone rollback script under `.backups/`, runs `herdr-app check`, and automatically rolls back on failure.
 
 ## Install
+
+Linux / macOS / Windows (recommended, cross-platform):
 
 ```sh
 git clone <repo-url>
 cd herdr-chat-layout
-./install.sh
+python3 install.py
 ```
+
+On Windows, use `python install.py`. On Linux/macOS, `./install.sh` wraps `python3 install.py`.
 
 Switch to the layout in `herdr-app`:
 
@@ -32,13 +38,21 @@ herdr-app do layout.switch '{"name":"chat"}'
 ## Rollback
 
 ```sh
-./rollback.sh
+python3 rollback.py
 ```
 
-To restore a specific backup directory:
+Or run the standalone backup copy stored inside your `herdr-app` home:
 
 ```sh
-./rollback.sh "$HOME/.config/herdr-app/.backups/herdr-chat-layout-<timestamp>"
+python3 "$HOME/.config/herdr-app/.backups/herdr-chat-layout-rollback.py"
+```
+
+On Linux/macOS, `./rollback.sh` wraps `python3 rollback.py`.
+
+## Tests
+
+```sh
+node --test tests/*.test.mjs
 ```
 
 ## Keyboard Shortcuts (`layout:chat`)
@@ -48,30 +62,34 @@ To restore a specific backup directory:
 | `Enter` | Send message (and attachments) to selected target (`hc send`; `--force` when `blocked`) |
 | `Shift+Enter` | Insert newline |
 | `Esc` | Blur chat composer |
-| `Alt+Shift+↑` / `Alt+Shift+↓` | Previous / next agent (auto-switches view and keeps composer focus in chat mode) |
+| `Alt+Shift+↑` / `Alt+Shift+↓` | Previous / next agent |
 | `Alt+[` / `Alt+]` or `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab or sub-agent in active channel |
 | `Ctrl+Shift+PgUp` / `Ctrl+Shift+PgDn` | Previous / next space (channel) |
 | `Ctrl+Shift+I` | Focus chat composer |
-| `Ctrl+Shift+\` | Toggle live terminals (`thread`) pane or return from full terminal view to chat |
+| `Ctrl+Shift+\` | Flip exclusively between full-width Chat and full-width Terminal |
 
 ## Mobile Access (Tailscale / Doriterm Mesh)
 
-- **Doriterm mobile/web (no open ports)**: run `doriface-host pair` on any mesh host and open `https://app.doriterm.com/pair` (or scan the QR code) to access every `hc` agent in your mesh over an E2EE relay.
-- **Herdr Mobile app (iOS/iPad/Android) + Tailscale SSH**: install the Herdr mobile app and connect over Tailscale SSH to one host to get an Inbox + Compose chat-style input for all connected `hc` machines.
-- Note: `herdr-app` GPUI mods (including `mods/chat-layout`) run on the desktop app only. For a phone-friendly web chat matching this layout over Tailscale, run a lightweight loopback/Tailscale-only web bridge backed by `hc ls` / `hc read` / `hc send`.
+- **Doriterm mobile/web (no open ports)**: run `doriface-host pair` on any mesh host and open `https://app.doriterm.com/pair` (or scan the QR code) to access connected `hc` agents over an E2EE relay.
+- **Herdr Mobile app (iOS/iPad/Android) + Tailscale SSH**: connect over Tailscale SSH to one host for Inbox + Compose chat access across connected `hc` machines.
+- Note: `herdr-app` GPUI mods run on the desktop app only.
 
 ## Repository Layout
 
-- `layouts/chat.json` — layout definition (`theme: { light: "paper", dark: "tokyo-night" }`)
-- `mods/chat-layout/mod.json` — mod manifest (`focusable: true`)
-- `mods/chat-layout/main.js` — chat UI, plain-terminal auto-switching, theme/appearance switcher, inline images, attachments, safe close/kill controls
+- `layouts/chat.json` — exclusive full-width chat/terminal layout (`theme: { light: "paper", dark: "tokyo-night" }`)
+- `mods/chat-layout/main.js` — mod entry point and lifecycle orchestration
+- `mods/chat-layout/lib/` — channel classification, transcript work blocks, sticky scroll, media cache, composer actions, settings CAS, controller
+- `mods/chat-layout/providers/` — `agy_probe.py`, `agy_transcript.py`, `agy-screen.js`, `codex_probe.py`, `omo_probe.py`, `index.js`
+- `mods/chat-layout/ui/` — top bar, sidebar, feed bar, thread/terminal header, status/inspector drawers, messages, composer, image/artifact viewers
+- `tests/` — behavioral unit tests (`node --test tests/*.test.mjs`)
 - `themes/tokyo-night.json` — default dark theme (installed only if missing)
-- `keys.chat.json` — `layout:chat` shortcuts merged cleanly into `keys.json`
-- `install.sh` / `rollback.sh` — backup-first installer and rollback script
+- `keys.chat.json` — `layout:chat` shortcuts merged into `keys.json`
+- `install.py` / `rollback.py` (plus `install.sh` / `rollback.sh`) — cross-platform backup-first installer and standalone rollback
 - `LICENSE` — Apache License 2.0
 
 ## Attribution & License
 
 - Licensed under the **Apache License 2.0** (see [`LICENSE`](LICENSE)).
-- Adapted from [`herdrdev/herdr-layout-examples`](https://github.com/herdrdev/herdr-layout-examples) (`chat` example, Apache-2.0). Major modifications include dark/system theme switching, live Markdown response streaming with auto-scroll, automatic native rendering for non-agent terminals, inline image caching & lightbox viewer, file attachments (`pickFiles`, `on_drop`, `hc put`), 2-click safe close/kill controls, in-composer shortcuts, and safe install/rollback scripts.
+- Adapted from [`herdrdev/herdr-layout-examples`](https://github.com/herdrdev/herdr-layout-examples) (`chat` example, Apache-2.0).
+- Work-block grouping, sticky scroll-follow, and transcript parsing patterns inspired by [`ovis-sh/ovis`](https://github.com/ovis-sh/ovis) (MIT License).
 - `themes/tokyo-night.json` uses the Tokyo Night color palette (MIT License, Enkia).

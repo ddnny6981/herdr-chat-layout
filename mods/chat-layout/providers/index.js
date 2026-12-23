@@ -1,0 +1,136 @@
+import { appHome, checking, exec, readTextFile } from 'herdr';
+import { parseAgyScreenFooter } from './agy-screen.js';
+
+const scriptCache = new Map();
+
+export const detectProvider = (target) => {
+  if (!target) return 'generic';
+  const key = String(target.program?.key || '').toLowerCase();
+  const name = String(target.program?.name || target.name || '').toLowerCase();
+  const title = String(target.title || '').toLowerCase();
+  if (key === 'agy' || key === 'antigravity' || name.includes('antigravity') || title.includes('antigravity cli')) return 'agy';
+  if (key === 'codex' || name === 'codex') return 'codex';
+  if (key === 'omo' || name === 'omo') return 'omo';
+  return 'generic';
+};
+
+export const parseScreenFooter = (provider, rawScreenText) => {
+  if (provider === 'agy') return parseAgyScreenFooter(rawScreenText);
+  return {
+    ctxPct: null,
+    modeLine: '',
+    agentState: '',
+    quotas: [],
+    omoChips: [],
+    activeTodo: '',
+    liveSubagents: [],
+  };
+};
+
+const loadProbeScript = async (provider) => {
+  if (scriptCache.has(provider)) return scriptCache.get(provider);
+  const dir = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
+  let src = await readTextFile(`${dir}/${provider}_probe.py`);
+  if (src && provider === 'agy') {
+    const helper = await readTextFile(`${dir}/agy_transcript.py`);
+    if (helper) {
+      const stripped = src
+        .replace(/^sys\.path\.insert\(.*$/m, '')
+        .replace(/^from agy_transcript import .*$/m, '');
+      src = `${helper}\n${stripped}`;
+    }
+  }
+  if (src) scriptCache.set(provider, src);
+  return src;
+};
+
+const runProbeScript = async (provider, target) => {
+  if (checking() || !target?.address) return null;
+  if (provider !== 'agy' && provider !== 'codex' && provider !== 'omo') return null;
+  const src = await loadProbeScript(provider);
+  if (!src) return null;
+  const cwd = target.cwd || '';
+  const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+  const bareAddr = target.address.includes('/') ? target.address.split('/').slice(1).join('/') : target.address;
+  const opts = machine ? { on: machine, timeout: 10000 } : { timeout: 10000 };
+  for (const py of ['python3', 'python']) {
+    const res = await exec(py, ['-c', src, cwd, bareAddr], opts).catch(() => null);
+    if (res?.code === 0 && res.stdout?.trim()) {
+      const raw = res.stdout.trim();
+      if (raw === 'null') return null;
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+      } catch (err) {
+        if (err instanceof SyntaxError) return null;
+        throw err;
+      }
+    }
+  }
+  return null;
+};
+
+export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildren) => {
+  const screen = parseScreenFooter(provider, rawScreenText);
+  const base = probe || {
+    provider,
+    convId: '',
+    model: '',
+    agentState: '',
+    cycleMode: '',
+    ctxPct: null,
+    quotas: [],
+    keywords: [],
+    ulwArmed: false,
+    mem: null,
+    goal: null,
+    plan: null,
+    dags: [],
+    todos: [],
+    todoDone: 0,
+    todoTotal: 0,
+    hcLanes: [],
+    recentSubagents: [],
+    turns: [],
+    artifacts: [],
+  };
+  const hcMap = new Map();
+  for (const ln of base.hcLanes || []) {
+    if (ln?.address) hcMap.set(ln.address, ln);
+  }
+  for (const ch of liveHcChildren || []) {
+    if (ch?.address && !hcMap.has(ch.address)) {
+      hcMap.set(ch.address, {
+        kind: 'hc',
+        address: ch.address,
+        name: ch.name || ch.address,
+        model: ch.program?.name || '',
+        category: 'sub-terminal',
+        status: ch.status || 'idle',
+        detail: ch.title || '',
+      });
+    }
+  }
+  return {
+    ...base,
+    provider,
+    model: base.model || screen.modeLine || '',
+    agentState: screen.agentState || base.agentState || '',
+    ctxPct: screen.ctxPct != null ? screen.ctxPct : base.ctxPct,
+    quotas: base.quotas?.length ? base.quotas : screen.quotas,
+    screen,
+    liveSubagents: screen.liveSubagents || [],
+    hcLanes: Array.from(hcMap.values()),
+    activeTodoPreview:
+      (base.todos || []).find((x) => x.status === 'in_progress')?.title
+      || screen.activeTodo
+      || (base.todos || []).find((x) => x.status === 'pending')?.title
+      || '',
+  };
+};
+
+export const probeProvider = async (target, rawScreenText, liveHcChildren) => {
+  const provider = detectProvider(target);
+  const probe = await runProbeScript(provider, target);
+  return mergeProviderState(provider, probe, rawScreenText, liveHcChildren);
+};

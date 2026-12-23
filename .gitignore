@@ -1,3 +1,7 @@
 .DS_Store
 *.log
 *.error
+.omo/
+__pycache__/
+*.pyc
+*.pyo

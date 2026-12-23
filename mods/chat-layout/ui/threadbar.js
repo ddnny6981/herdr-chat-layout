@@ -1,0 +1,133 @@
+import { div } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import { props, run } from 'herdr';
+import { closeTabItem } from '../lib/composer-actions.js';
+import { alpha } from '../lib/format.js';
+import { badge, dot, icon } from './primitives.js';
+
+export const renderThreadBar = (ctx) => {
+  const { view, t, channel, activeTarget, tabItems, subItems, paneCountByTab } = ctx;
+  const killTermKey = `th-kill-${activeTarget?.address || ''}`;
+  const killTermConfirm = view.isConfirming(killTermKey);
+  const closeTabKey = `th-tab-${activeTarget?.tabId || ''}`;
+  const closeTabConfirm = view.isConfirming(closeTabKey);
+
+  return v_flex().size_full().bg(t.surface).border_b(1).border_color(t.border).text_color(t.foreground).overflow_hidden()
+    .child(h_flex().h(46).flex_shrink(0).px(16).gap(7).items_center().border_b(1).border_color(alpha(t.border, 0.7))
+      .child(div().text_size(16).font_semibold().truncate().child('# ' + (channel?.name || '')))
+      .child(badge('TERMINAL', t, true))
+      .when(Boolean(activeTarget), (e) => e
+        .child(div().text_size(12).font_medium().text_color(t.muted).truncate().child(activeTarget.name))
+        .child(badge(activeTarget.address, t, false))
+        .child(div().text_size(10.5).text_color(t.dim).truncate().child(activeTarget.tabLabel)))
+      .child(div().flex_1())
+      .when(Boolean(activeTarget), (e) => e.child(
+        h_flex().id('th-chat-view').px(9).py(4).items_center().justify_center().rounded(6).cursor_pointer()
+          .border(1).border_color(t.accent).bg(t.selected)
+          .text_size(11).font_medium().text_color(t.foreground)
+          .hover((st) => st.bg(t.hover))
+          .on_click((_e, cx) => view.toggleChatTerminal(cx))
+          .child('Chat')
+      ))
+      .when(Boolean(activeTarget?.address), (e) => e.child(
+        h_flex().id('th-kill-active').px(8).py(4).items_center().justify_center().rounded(6).cursor_pointer()
+          .border(1).border_color(killTermConfirm ? t.blocked : t.border)
+          .bg(killTermConfirm ? alpha(t.blocked, 0.2) : t.raised)
+          .text_size(11).font_medium().text_color(killTermConfirm ? t.blocked : t.muted)
+          .hover((st) => st.bg(alpha(t.blocked, 0.16)).border_color(t.blocked).text_color(t.blocked))
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            view.requestClose(killTermKey, () => run('terminal.kill', { terminal: activeTarget.address }), cx);
+          })
+          .child(killTermConfirm ? '종료?' : 'End')
+      ))
+      .when(Boolean(activeTarget && !activeTarget.isSubAgent && activeTarget.tabId), (e) => e.child(
+        h_flex().id('th-close-tab').px(8).py(4).items_center().justify_center().rounded(6).cursor_pointer()
+          .border(1).border_color(closeTabConfirm ? t.blocked : t.border)
+          .bg(closeTabConfirm ? alpha(t.blocked, 0.2) : t.raised)
+          .text_size(11).font_medium().text_color(closeTabConfirm ? t.blocked : t.muted)
+          .hover((st) => st.bg(alpha(t.blocked, 0.16)).border_color(t.blocked).text_color(t.blocked))
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            view.requestClose(closeTabKey, () => run('tab.close', { id: activeTarget.tabId, confirmed: true }), cx);
+          })
+          .child(closeTabConfirm ? '탭 닫기?' : 'Close tab')
+      ))
+      .child(h_flex().id('th-new-tab').size(26).items_center().justify_center().rounded(6).cursor_pointer()
+        .border(1).border_color(t.border).bg(t.raised).text_size(13).text_color(t.muted)
+        .hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .on_click(() => run('tab.new', channel ? { space: channel.id } : {}))
+        .child('+')))
+    .child(h_flex().h(45).flex_shrink(0).px(16).gap(6).items_center().overflow_x_scroll().bg(alpha(t.background, 0.55))
+      .children(tabItems.map((it) => {
+        const selected = activeTarget?.address === it.address;
+        const chipKey = `th-chip-tab-${it.address}`;
+        const chipClosing = view.isConfirming(chipKey);
+        return h_flex().id('th-tab-chip-' + it.address).flex_shrink(0).px(8).py(4).gap(6).items_center().rounded(7).cursor_pointer()
+          .border(1).border_color(selected ? t.accent : t.border)
+          .bg(selected ? t.selected : t.surface)
+          .hover((st) => st.bg(selected ? t.selected : t.hover))
+          .on_click((_e, cx) => view.selectItem(it, false, cx))
+          .child(dot(it.status, t))
+          .child(div().text_size(11.5).font_medium().text_color(selected ? t.foreground : t.muted).child(it.name))
+          .child(badge(it.address, t, selected))
+          .child(div().text_size(10).text_color(t.dim).child(it.isAgent ? 'chat' : 'term'))
+          .child(div().id('th-close-chip-' + it.address).px(4).py(1).rounded(4).text_size(10)
+            .bg(chipClosing ? alpha(t.blocked, 0.25) : '#00000000')
+            .text_color(chipClosing ? t.blocked : t.dim)
+            .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              view.requestClose(chipKey, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1), cx);
+            })
+            .child(chipClosing ? '닫기?' : '✕'));
+      }))
+      .children(subItems.map((sub) => {
+        const selected = activeTarget?.address === sub.address;
+        const subKey = `th-chip-sub-${sub.address}`;
+        const subKilling = view.isConfirming(subKey);
+        return h_flex().id('th-sub-chip-' + sub.address).flex_shrink(0).px(7).py(3).gap(5).items_center().rounded(6).cursor_pointer()
+          .border(1).border_color(selected ? t.accent : t.border)
+          .bg(selected ? t.selected : t.raised)
+          .hover((st) => st.bg(selected ? t.selected : t.hover))
+          .on_click((_e, cx) => view.selectItem(sub, false, cx))
+          .child(div().text_size(10).text_color(t.dim).child('↳'))
+          .child(dot(sub.status, t))
+          .child(div().text_size(11).font_medium().text_color(selected ? t.foreground : t.muted).child(sub.name))
+          .child(badge(sub.address, t, selected))
+          .child(div().id('th-kill-sub-' + sub.address).px(4).py(1).rounded(4).text_size(10)
+            .bg(subKilling ? alpha(t.blocked, 0.25) : '#00000000')
+            .text_color(subKilling ? t.blocked : t.dim)
+            .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              view.requestClose(subKey, () => run('terminal.kill', { terminal: sub.address }), cx);
+            })
+            .child(subKilling ? '종료?' : '✕'));
+      })));
+};
+
+export const renderPaneHeader = (ctx) => {
+  const { view, t, allPanes } = ctx;
+  const p = allPanes.find((x) => x.pane === props().pane);
+  const paneCloseKey = `pane-close-${p?.pane || 'x'}`;
+  const paneClosing = view.isConfirming(paneCloseKey);
+  return h_flex().size_full().px(10).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_color(t.foreground).text_size(11)
+    .child(icon(p?.program, t, 22))
+    .child(div().font_semibold().child(p?.name || p?.program?.name || 'Terminal'))
+    .when(Boolean(p?.terminal), (e) => e.child(badge(p.terminal, t, false)))
+    .when(Boolean(p?.branch), (e) => e.child(div().text_size(10).text_color(t.muted).truncate().child(p.branch)))
+    .child(div().flex_1())
+    .child(dot(p?.status, t))
+    .when(Boolean(p?.pane), (e) => e.child(
+      div().id('close-pane-' + p.pane).px(5).py(1).rounded(4).cursor_pointer().text_size(10)
+        .bg(paneClosing ? alpha(t.blocked, 0.25) : '#00000000')
+        .text_color(paneClosing ? t.blocked : t.dim)
+        .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          view.requestClose(paneCloseKey, () => run('pane.close', { pane: p.pane }), cx);
+        })
+        .child(paneClosing ? '닫기?' : '✕')
+    ));
+};
