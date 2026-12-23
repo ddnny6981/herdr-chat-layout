@@ -1,6 +1,7 @@
 import { div, image } from 'gpui-kit';
-import { h_flex, v_flex } from 'gpui-base';
+import { Input, h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, openOverlay, props, run, setShared, settings, shared } from 'herdr';
+import { filterArtifactItems } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash } from '../lib/format.js';
 import {
@@ -172,25 +173,62 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
         if (isSidebar) run('layout.hide', { id: 'artifact-pane' });
         else if (overlayId) closeOverlay(overlayId);
       })))
-    .when(isSidebar && listItems.length > 0, (e) => e.child(
-      v_flex().id('av-list-scroll').max_h(160).flex_shrink(0).overflow_y_scrollbar().px(10).py(6).gap(3)
-        .border_b(1).border_color(alpha(t.border, 0.8)).bg(alpha(t.chrome, 0.7))
-        .children(listItems.slice(0, 40).map((item, idx) => {
-          const active = item.path === path;
-          const img = isImgArt(item);
-          return h_flex().id(`av-li-${idx}`).px(8).py(4).gap(6).items_center().rounded(6).cursor_pointer()
-            .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
-            .hover((st) => st.bg(active ? t.selected : t.hover))
-            .on_click(() => {
-              view.viewerZoom = 1;
-              if (listBundle.address) view.selectedBySession?.set(listBundle.address, item.path);
-              setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: item.kind, session: listBundle.address || '', machine: listMachine || null });
-            })
-            .child(div().text_size(10.5).child(img ? '🖼' : '📄'))
-            .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(active ? t.foreground : t.muted).child(item.name))
-            .child(badge(img ? 'img' : 'doc', t, active));
-        }))
-    ))
+    .when(isSidebar && listItems.length > 0, (e) => {
+      const artQuery = String(view.artifactQuery || '');
+      const artFilter = view.artifactKindFilter || 'all';
+      const filteredItems = filterArtifactItems(listItems, artQuery, artFilter);
+      const artSearching = Boolean(artQuery.trim() || artFilter !== 'all');
+      const listHeight = filteredItems.length === 0 ? 44 : Math.min(188, filteredItems.length * 30 + 12);
+      const fPill = (id, label, val) => {
+        const on = artFilter === val;
+        return h_flex().id(id).h(24).px(6).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+          .bg(on ? t.selected : t.surface).border(1).border_color(on ? t.accent : t.border)
+          .text_size(10).font_medium().text_color(on ? t.accent : t.muted)
+          .hover((st) => st.bg(on ? t.selected : t.hover).border_color(t.accent))
+          .on_click((_ev, cx) => { view.artifactKindFilter = val; cx.notify(); })
+          .child(label);
+      };
+      return e
+        .child(h_flex().flex_shrink(0).px(10).py(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.6))
+          .when(Boolean(view.artifactSearchInput), (s) => s.child(
+            h_flex().flex_1().min_w(0).h(24).px(6).gap(4).items_center().rounded(5)
+              .bg(t.surface).border(1).border_color(artSearching ? t.accent : t.border)
+              .child(div().text_size(10.5).text_color(t.dim).child('⌕'))
+              .child(Input.new(view.artifactSearchInput).flex_1().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000'))
+              .when(Boolean(artQuery.trim()), (x) => x.child(
+                div().id('av-search-clear').px(3).rounded(4).cursor_pointer().text_size(9.5).text_color(t.muted)
+                  .hover((st) => st.bg(t.hover).text_color(t.foreground))
+                  .on_click((_ev, cx) => { view.artifactQuery = ''; view.artifactSearchInput?.set_value?.(''); cx.notify(); })
+                  .child('✕')
+              ))
+          ))
+          .child(fPill('av-flt-all', '전체', 'all'))
+          .child(fPill('av-flt-doc', '📄', 'doc'))
+          .child(fPill('av-flt-img', '🖼', 'image'))
+          .child(div().flex_shrink(0).text_size(9.5).text_color(t.dim).child(`${filteredItems.length}/${listItems.length}`)))
+        .child(v_flex().id('av-list-scroll')
+          .when(Boolean(view.artifactListScroll), (x) => x.track_scroll(view.artifactListScroll))
+          .h(listHeight).flex_shrink(0).overflow_y_scrollbar().px(10).py(6).gap(3)
+          .border_b(1).border_color(alpha(t.border, 0.8)).bg(alpha(t.chrome, 0.7))
+          .when(filteredItems.length === 0, (x) => x.child(
+            div().px(6).py(6).text_size(11).text_color(t.dim).child('일치하는 아티팩트가 없습니다.')
+          ))
+          .children(filteredItems.map((item, idx) => {
+            const active = item.path === path;
+            const img = isImgArt(item);
+            return h_flex().id(`av-li-${idx}`).h(27).flex_shrink(0).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+              .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
+              .hover((st) => st.bg(active ? t.selected : t.hover))
+              .on_click(() => {
+                view.viewerZoom = 1;
+                if (listBundle.address) view.selectedBySession?.set(listBundle.address, item.path);
+                setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: item.kind, session: listBundle.address || '', machine: listMachine || null });
+              })
+              .child(div().text_size(10.5).child(img ? '🖼' : '📄'))
+              .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(active ? t.foreground : t.muted).child(item.name))
+              .child(badge(img ? 'img' : 'doc', t, active));
+          })));
+    })
     .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_h(0).w_full().overflow_y_scrollbar().p(14).bg(t.background)
       .when(!path, (e) => e.child(div().text_size(12).text_color(t.dim).child(emptyMsg)))
       .when(imgMode && Boolean(rel), (e) => e.child(

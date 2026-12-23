@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildInspectorBundle, nextSidebarToggle } from '../mods/chat-layout/lib/artifact-state.js';
+import { buildInspectorBundle, filterArtifactItems, nextSidebarToggle } from '../mods/chat-layout/lib/artifact-state.js';
 import { filterSidebarGroups, isCompactSidebar, matchesDoriSearch } from '../mods/chat-layout/lib/sidebar-groups.js';
 
 test('nextSidebarToggle opens, switches tabs, and toggles closed cleanly', () => {
@@ -61,4 +61,18 @@ test('isCompactSidebar switches cleanly below 135px', () => {
   assert.equal(isCompactSidebar(134), true);
   assert.equal(isCompactSidebar(135), false);
   assert.equal(isCompactSidebar(210), false);
+});
+
+test('filterArtifactItems filters by text query, Korean aliases, and kindFilter', () => {
+  const items = [
+    { name: 'plan.md', path: '/tmp/brain/plan.md', kind: 'markdown', source: 'artifact' },
+    { name: 'shot-01.png', path: '/tmp/brain/scratch/shot-01.png', kind: 'image', source: 'scratch' },
+    { name: 'notes.txt', path: '/tmp/brain/notes.txt', kind: 'markdown', source: 'artifact' },
+  ];
+  assert.equal(filterArtifactItems(items, '', 'all').length, 3);
+  assert.deepEqual(filterArtifactItems(items, 'shot', 'all').map((x) => x.name), ['shot-01.png']);
+  assert.deepEqual(filterArtifactItems(items, '사진', 'all').map((x) => x.name), ['shot-01.png']);
+  assert.deepEqual(filterArtifactItems(items, '문서', 'all').map((x) => x.name), ['plan.md', 'notes.txt']);
+  assert.deepEqual(filterArtifactItems(items, '', 'image').map((x) => x.name), ['shot-01.png']);
+  assert.deepEqual(filterArtifactItems(items, '', 'doc').map((x) => x.name), ['plan.md', 'notes.txt']);
 });

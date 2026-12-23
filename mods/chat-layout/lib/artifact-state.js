@@ -94,3 +94,24 @@ export const nextSidebarToggle = ({ hidden, currentTab, clickedTab }) => {
   if ((currentTab || 'artifacts') === tab) return { show: false, tab };
   return { show: true, tab };
 };
+
+const ART_IMG_RE = /\.(png|jpe?g|gif|webp|bmp|svg)(?:\?.*)?$/i;
+
+export const filterArtifactItems = (items = [], query = '', kindFilter = 'all') => {
+  const list = Array.isArray(items) ? items : [];
+  const q = String(query || '').trim().toLowerCase();
+  return list.filter((it) => {
+    const isImg = it?.kind === 'image' || ART_IMG_RE.test(String(it?.path || it?.name || ''));
+    if (kindFilter === 'image' && !isImg) return false;
+    if (kindFilter === 'doc' && isImg) return false;
+    if (!q) return true;
+    const hay = [
+      it?.name,
+      it?.path,
+      it?.kind,
+      it?.source,
+      isImg ? '이미지 사진 image img' : '문서 아티팩트 doc document artifact',
+    ].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+};

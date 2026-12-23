@@ -83,6 +83,18 @@ const renderSubagentsPanel = (view, insp, t) => {
       )));
 };
 
+export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checking }) => {
+  view.artifactListScroll = ScrollHandle.new();
+  view.artifactQuery = '';
+  view.artifactKindFilter = 'all';
+  view.artifactSearchInput = InputState.new({ placeholder: '아티팩트·이미지 검색…' });
+  view.artifactSearchInput.on('change', (_e, cx) => {
+    view.artifactQuery = view.artifactSearchInput.value();
+    cx.notify();
+  });
+  if (!checking()) view.startArtifactSync(cx);
+};
+
 export const renderRightSidebar = (ctx) => {
   const { view, t } = ctx;
   const activeTab = shared(SIDEBAR_PANEL_KEY) || 'artifacts';

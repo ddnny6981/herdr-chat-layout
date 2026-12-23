@@ -28,7 +28,7 @@ import { toggleVoiceInput } from './lib/voice.js';
 import { detectProvider, probeSlashCommands } from './providers/index.js';
 import { renderComposer } from './ui/composer.js';
 import { initKeySettings } from './ui/keys-settings.js';
-import { renderRightSidebar } from './ui/right-sidebar.js';
+import { initArtifactSidebar, renderRightSidebar } from './ui/right-sidebar.js';
 import { renderAnswerCard } from './ui/answer-card.js';
 import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
@@ -59,7 +59,7 @@ export default class Chat extends View {
     if (role === 'switcher') initKeySettings(this, cx, { InputState, checking });
     if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
     if (role === 'image-viewer') initImageViewer(this, cx, props(), { appHome, exec, readTextFile, checking });
-    if (role === 'artifact-sidebar' && !checking()) this.startArtifactSync(cx);
+    if (role === 'artifact-sidebar') initArtifactSidebar(this, cx, { InputState, ScrollHandle, checking });
     if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
     if (role === 'sidebar') { this.sidebarSearchInput = InputState.new({ placeholder: '검색… (머신·워크스페이스·에이전트)' }); this.sidebarSearchInput.on('change', (_e, cx) => { this.sidebarQuery = this.sidebarSearchInput.value(); cx.notify(); }); if (!checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); } }
@@ -101,7 +101,7 @@ export default class Chat extends View {
     cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() { [this.ta, this.scroll, this.artifactScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.sidebarSearchInput, this.keyEditInput].forEach((x) => x?.release?.()); }
+  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.sidebarSearchInput, this.artifactSearchInput, this.keyEditInput].forEach((x) => x?.release?.()); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 

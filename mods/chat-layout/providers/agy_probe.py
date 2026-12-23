@@ -172,7 +172,7 @@ def collect_artifacts(brain_dir, art_paths):
     for ap in reversed(art_paths[-12:]):
         add_art(ap, "artifact")
     artifacts.sort(key=lambda x: x["mtime"], reverse=True)
-    return artifacts[:24]
+    return artifacts[:80]
 
 
 def collect_workspace(cwd_arg, conv_id, home, now):
