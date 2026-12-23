@@ -1,0 +1,14 @@
+{
+  "layout:chat": {
+    "ctrl-shift-\\": "chat-layout.toggle-thread",
+    "alt-shift-up": "chat-layout.agent-prev",
+    "alt-shift-down": "chat-layout.agent-next",
+    "ctrl-shift-pageup": "chat-layout.space-prev",
+    "ctrl-shift-pagedown": "chat-layout.space-next",
+    "alt-[": "chat-layout.tab-prev",
+    "alt-]": "chat-layout.tab-next",
+    "ctrl-shift-tab": "chat-layout.tab-prev",
+    "ctrl-tab": "chat-layout.tab-next",
+    "ctrl-shift-i": "chat-layout.focus-input"
+  }
+}
