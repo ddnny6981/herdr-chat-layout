@@ -1,10 +1,10 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run, setShared, spaces } from 'herdr';
+import { run, setShared, settings, spaces } from 'herdr';
 import { TARGET_KEY, describeAgent } from '../lib/channels.js';
 import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha } from '../lib/format.js';
-import { COMPACT_SIDEBAR_PX, isCompactSidebar } from '../lib/sidebar-groups.js';
+import { COMPACT_SIDEBAR_PX, effectiveSidebarWidth, isCompactSidebar } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay } from './launcher.js';
 import { botAvatar, dot } from './primitives.js';
 
@@ -27,7 +27,7 @@ const iconTile = (id, label, active, status, t, onClick) =>
     .border(1).border_color(active ? t.accent : t.border)
     .text_size(11).font_semibold().text_color(active ? t.foreground : t.muted)
     .hover((st) => st.bg(active ? t.selected : t.hover).border_color(t.accent))
-    .on_click(onClick)
+    .when(typeof onClick === 'function', (e) => e.on_click(onClick))
     .child(label)
     .when(Boolean(status), (e) => e.child(
       div().absolute().right(2).bottom(2).child(dot(status, t))
@@ -53,7 +53,7 @@ export const renderSidebarRail = (ctx) => {
     .overflow_hidden().items_center()
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .on_size_change((sz, cx) => {
-      const w = Math.round(sz?.width || 0);
+      const w = effectiveSidebarWidth(sz?.width, settings()?.zoom);
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) {
         view.sidebarWidth = w;
         cx.notify();

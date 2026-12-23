@@ -29,7 +29,7 @@ import { detectProvider, probeSlashCommands } from './providers/index.js';
 import { renderComposer } from './ui/composer.js';
 import { initKeySettings } from './ui/keys-settings.js';
 import { initArtifactSidebar, renderRightSidebar } from './ui/right-sidebar.js';
-import { renderAnswerCard } from './ui/answer-card.js';
+import { initAnswerInput, renderAnswerCard } from './ui/answer-card.js';
 import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
@@ -69,7 +69,7 @@ export default class Chat extends View {
   initDori(cx) { runInitDori(cx, { machinesList: machines(), appHome, readTextFile, exec, hc, checking, setShared }); }
 
   initFeed(cx) {
-    this.answerFocus = cx.focus_handle();
+    this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: getCurrentTarget });
     this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
@@ -101,7 +101,7 @@ export default class Chat extends View {
     cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.keyEditInput].forEach((x) => x?.release?.()); }
+  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.answerInput, this.keyEditInput].forEach((x) => x?.release?.()); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 

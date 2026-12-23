@@ -8,7 +8,7 @@ import {
   filterTodoItems,
   nextSidebarToggle,
 } from '../mods/chat-layout/lib/artifact-state.js';
-import { filterSidebarGroups, isCompactSidebar, matchesDoriSearch } from '../mods/chat-layout/lib/sidebar-groups.js';
+import { effectiveSidebarWidth, filterSidebarGroups, isCompactSidebar, matchesDoriSearch } from '../mods/chat-layout/lib/sidebar-groups.js';
 
 test('nextSidebarToggle opens, switches tabs, and toggles closed cleanly', () => {
   assert.deepEqual(nextSidebarToggle({ hidden: true, currentTab: 'artifacts', clickedTab: 'todos' }), { show: true, tab: 'todos' });
@@ -62,12 +62,15 @@ test('filterSidebarGroups and matchesDoriSearch filter machines, spaces, agents,
   assert.equal(matchesDoriSearch({ name: 'Dori', machine: 'node-b' }, 'missing'), false);
 });
 
-test('isCompactSidebar switches cleanly below 135px', () => {
+test('isCompactSidebar switches cleanly below 155px and accounts for UI zoom', () => {
   assert.equal(isCompactSidebar(0), false);
   assert.equal(isCompactSidebar(56), true);
-  assert.equal(isCompactSidebar(134), true);
-  assert.equal(isCompactSidebar(135), false);
+  assert.equal(isCompactSidebar(154), true);
+  assert.equal(isCompactSidebar(155), false);
   assert.equal(isCompactSidebar(210), false);
+  assert.equal(effectiveSidebarWidth(156, 1.3), 120);
+  assert.equal(isCompactSidebar(156, 1.3), true);
+  assert.equal(isCompactSidebar(210, 1.0), false);
 });
 
 test('filterArtifactItems filters by text query, Korean aliases, and kindFilter', () => {

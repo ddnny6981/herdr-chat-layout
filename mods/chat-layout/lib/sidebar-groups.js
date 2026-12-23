@@ -3,8 +3,16 @@ import {
 } from './channels.js';
 import { buildMachineOptions, machineKey, normalizeMachine } from './launcher.js';
 
-export const COMPACT_SIDEBAR_PX = 135;
-export const isCompactSidebar = (width) => Boolean(Number(width) > 0 && Number(width) < COMPACT_SIDEBAR_PX);
+export const COMPACT_SIDEBAR_PX = 155;
+export const effectiveSidebarWidth = (rawWidth, zoom = 1) => {
+  const w = Number(rawWidth) || 0;
+  const k = Number(zoom);
+  return w > 0 ? Math.round(w / (k > 0 && Number.isFinite(k) ? k : 1)) : 0;
+};
+export const isCompactSidebar = (width, zoom = 1) => {
+  const w = effectiveSidebarWidth(width, zoom);
+  return Boolean(w > 0 && w < COMPACT_SIDEBAR_PX);
+};
 
 export const agentMachine = (address) => {
   const s = String(address || '');

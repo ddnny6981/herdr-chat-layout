@@ -1,13 +1,39 @@
 import { div } from 'gpui-kit';
-import { h_flex, v_flex } from 'gpui-base';
+import { Input, h_flex, v_flex } from 'gpui-base';
 import { hc, notify } from 'herdr';
-import { LIVE_KEYS, dispatchPlan, mapKeyEventToHcKey, sendLiveKey } from '../lib/answer-dispatch.js';
+import { LIVE_KEYS, dispatchPlan, isWriteInOption, mapKeyEventToHcKey, sendLiveKey } from '../lib/answer-dispatch.js';
 import {
   buildSubmissionPlan, draftProgress, getPromptStepContext, handleAnswerKey,
-  setDraftStep, toggleDraftOption,
+  setDraftCustomText, setDraftStep, toggleDraftOption,
 } from '../lib/answer-state.js';
 import { alpha } from '../lib/format.js';
 import { badge, dot } from './primitives.js';
+
+export const initAnswerInput = (view, cx, { InputState, getTarget }) => {
+  view.answerInputFocused = false;
+  view.answerInputStepKey = '';
+  view.answerInput = InputState.new({ placeholder: '직접 응답 입력 후 Enter…' });
+  view.answerInput.on('focus', () => { view.answerInputFocused = true; });
+  view.answerInput.on('blur', () => { view.answerInputFocused = false; });
+  view.answerInput.on('change', (_e, cx) => {
+    const target = getTarget?.();
+    const draft = target?.address ? view.answerDrafts?.get?.(target.address) : null;
+    if (draft) {
+      const ctx = getPromptStepContext(draft);
+      setDraftCustomText(draft, ctx.step, view.answerInput.value());
+      cx.notify();
+    }
+  });
+  view.answerInput.on('submit', (_e, cx) => {
+    const target = getTarget?.();
+    const draft = target?.address ? view.answerDrafts?.get?.(target.address) : null;
+    if (!draft || !target) return;
+    const prog = draftProgress(draft);
+    if (!prog.ready) { setDraftStep(draft, prog.firstUnanswered); cx.notify(); return; }
+    const plan = buildSubmissionPlan(draft);
+    if (plan) dispatchPlan(target, plan, draft, view, cx, { hc, notify });
+  });
+};
 
 const cardBtn = (id, label, t, primary, disabled, onClick) =>
   h_flex().id(id).px(8).py(4).rounded(6).flex_shrink(0).items_center().justify_center()
@@ -43,16 +69,21 @@ export const renderAnswerCard = (ctx) => {
     ? (pendingPrompt.questions?.length ? pendingPrompt.questions : [{ question: pendingPrompt.title, multi: pendingPrompt.multi, options: pendingPrompt.options || [] }])
     : [];
   const stepCtx = draft ? getPromptStepContext(draft) : { qCount: questions.length || 1, step: 0, options: pendingPrompt.options || [], multi: Boolean(pendingPrompt.multi), cursor: 0, selections: [] };
-  const { step, cursor, selections: selList } = stepCtx;
+  const { step, cursor, selections: selList, options: stepOpts, customText } = stepCtx;
   const curQ = isQuestions ? questions[step] : null;
   const prog = draftProgress(draft);
   const screenTail = Array.isArray(pendingPrompt.screenTail) ? pendingPrompt.screenTail : [];
+  const stepKey = `${target.address}:${draft?.sig || ''}:${step}`;
+  if (view.answerInput && view.answerInputStepKey !== stepKey) {
+    view.answerInputStepKey = stepKey;
+    if (!view.answerInputFocused) view.answerInput.set_value(customText || '');
+  }
 
   const root = v_flex().id('answer-card').mx(18).mt(4).mb(2).p(11).gap(7).rounded(10)
     .when(Boolean(view.answerFocus), (e) => e.track_focus(view.answerFocus))
     .on_mouse_down('left', () => view.answerFocus?.focus?.())
     .on_key_down((e, cx) => {
-      if (!draft || submitting) return;
+      if (!draft || submitting || view.answerInputFocused) return;
       if (liveMode) {
         const mapped = mapKeyEventToHcKey(e);
         if (mapped) { sendLiveKey(target, [mapped], view, cx, deps); cx.stop_propagation(); }
@@ -132,20 +163,40 @@ export const renderAnswerCard = (ctx) => {
     v_flex().gap(4).children(opts.map((opt, idx) => {
       const picked = selList.includes(opt.index);
       const focusedOpt = idx === cursor;
-      return h_flex().id(`ans-opt-${qIdx}-${idx}`).px(10).py(6).gap(7).items_center().rounded(7).cursor_pointer()
+      const writeIn = isWriteInOption(opt);
+      return v_flex().id(`ans-opt-${qIdx}-${idx}`).px(10).py(6).gap(5).rounded(7).cursor_pointer()
         .bg(picked ? t.selected : (focusedOpt ? alpha(t.accent, 0.12) : t.surface))
         .border(1).border_color(focusedOpt ? t.accent : (picked ? alpha(t.accent, 0.65) : (opt.recommended ? alpha(t.accent, 0.4) : t.border)))
         .hover((st) => st.bg(t.selected).border_color(t.accent))
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          view.answerFocus?.focus?.();
           if (draft) { draft.cursors[qIdx] = idx; toggleDraftOption(draft, qIdx, opt.index, multi); }
+          if (writeIn && view.answerInput) {
+            view.answerInputStepKey = stepKey;
+            view.answerInput.set_value(draft?.customTexts?.[qIdx] || '');
+            view.answerInput.focus?.();
+          } else {
+            view.answerFocus?.focus?.();
+          }
           cx.notify();
         })
-        .child(div().w(10).text_size(11).text_color(t.accent).child(focusedOpt ? '▸' : ''))
-        .child(badge(multi ? (picked ? '☑' : '☐') : (picked ? '✓' : String(opt.index)), t, picked || opt.recommended))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(t.foreground).child(opt.label))
-        .when(opt.recommended, (el) => el.child(badge('추천', t, true)));
+        .child(h_flex().gap(7).items_center().min_w(0)
+          .child(div().w(10).text_size(11).text_color(t.accent).child(focusedOpt ? '▸' : ''))
+          .child(badge(multi ? (picked ? '☑' : '☐') : (picked ? '✓' : String(opt.index)), t, picked || opt.recommended))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(t.foreground).child(opt.label))
+          .when(opt.recommended, (el) => el.child(badge('추천', t, true))))
+        .when(writeIn && picked && Boolean(view.answerInput), (el) => el.child(
+          h_flex().pl(18).pt(2).items_center().gap(6)
+            .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { cx.stop_propagation(); view.answerInput?.focus?.(); })
+            .on_key_down((e, cx) => {
+              if (String(e.key || '').toLowerCase() === 'escape') { view.answerFocus?.focus?.(); cx.stop_propagation(); return; }
+              cx.stop_propagation();
+            })
+            .child(div().flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(6)
+              .bg(t.background).border(1).border_color(t.accent)
+              .child(Input.new(view.answerInput).w_full().min_w(0).text_size(11.5).text_color(t.foreground).bg('#00000000')))
+        ));
     }));
 
   if (isQuestions && curQ) {
@@ -164,7 +215,7 @@ export const renderAnswerCard = (ctx) => {
       .child(h_flex().gap(6).items_center()
         .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.foreground).child(curQ.question))
         .when(curQ.multi, (e) => e.child(badge('Space 복수 선택', t, false))))
-      .child(renderOptList(curQ.options || [], Boolean(curQ.multi), step))
+      .child(renderOptList(stepOpts, Boolean(curQ.multi), step))
       .child(h_flex().gap(6).items_center().flex_wrap()
         .when(questions.length > 1, (e) => e
           .child(cardBtn('ans-prev', '← 이전', t, false, step <= 0 || submitting, (_e, cx) => { if (draft) setDraftStep(draft, step - 1); view.answerFocus?.focus?.(); cx.notify(); }))
@@ -175,11 +226,6 @@ export const renderAnswerCard = (ctx) => {
           const plan = buildSubmissionPlan(draft);
           if (plan) dispatchPlan(target, plan, draft, view, cx, deps);
         }))
-        .child(cardBtn('ans-custom-input', '✎ 직접 입력', t, false, submitting, (_e, cx) => {
-          if (draft) draft.locked = true;
-          view.focusComposer(cx, true);
-          cx.notify();
-        }))
         .child(div().text_size(9.5).text_color(t.dim).child('↑↓ 이동 · 1-9/Space 선택 · ←→/Tab 전환 · Enter 제출 · Esc')));
   }
 
@@ -188,7 +234,7 @@ export const renderAnswerCard = (ctx) => {
       v_flex().px(9).py(6).gap(2).rounded(6).bg(alpha(t.background, 0.75)).border(1).border_color(alpha(t.border, 0.6))
         .children(pendingPrompt.contextLines.slice(-4).map((line) => div().text_size(10.5).text_color(t.muted).truncate().child(line)))
     ))
-    .when(isChoice && Boolean(pendingPrompt.options?.length), (e) => renderOptList(pendingPrompt.options, false, 0))
+    .when(isChoice && Boolean(stepOpts.length), (e) => e.child(renderOptList(stepOpts, false, 0)))
     .child(h_flex().gap(5).items_center().flex_wrap()
       .when(isChoice, (e) => e.child(cardBtn('ans-send-choice', submitting ? '전송 중…' : '선택 전송 (Enter)', t, prog.ready, !prog.ready || submitting, (_e, cx) => {
         const plan = draft ? buildSubmissionPlan(draft) : null;
