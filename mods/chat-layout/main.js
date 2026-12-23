@@ -1,21 +1,11 @@
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
-import {
-  agents, appHome, checking, exec, focused, knownAgents, nextCommand, notify, openOverlay,
-  panes, props, readTextFile, run, setShared, shared, terminals, theme,
-  window as appWindow,
-} from 'herdr';
+import { agents, appHome, checking, exec, focused, knownAgents, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as appWindow } from 'herdr';
 import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTerminalView } from './lib/channels.js';
 import { appendAttachments, makeSentEntry, uploadAndSend } from './lib/composer-actions.js';
-import {
-  activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden,
-  runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh,
-  setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView,
-} from './lib/controller.js';
-import {
-  confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu,
-} from './lib/slash-actions.js';
+import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView } from './lib/controller.js';
+import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
 import { baseName } from './lib/format.js';
 import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
@@ -185,7 +175,7 @@ export default class Chat extends View {
       const target = getCurrentTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
       const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
-      if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; this.refreshTranscript(cx, target.address, switched); }
+      if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched); }
       if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 4000 : 8000))) this.refreshNative(cx, target, switched, switched);
       if (switched) this.refreshSlash(cx, target, false);
     });
@@ -215,10 +205,10 @@ export default class Chat extends View {
   openImageViewer(entry, ref) {
     const p = entry?.src || ref?.src || '';
     if (!p && !entry?.rel) return;
-    setShared(ARTIFACT_KEY, { path: p || entry.rel, name: entry?.label || ref?.label || 'Image', kind: 'image', machine: ref?.machine || null, rel: entry?.rel || '' });
+    setShared(ARTIFACT_KEY, { path: p || entry.rel, name: entry?.label || ref?.label || 'Image', kind: 'image', session: getCurrentTarget()?.address || '', machine: ref?.machine || null, rel: entry?.rel || '', pinned: true });
     run('layout.show', { id: 'artifact-pane' });
   }
-  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }); run('layout.show', { id: 'artifact-pane' }); } }
+  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: getCurrentTarget()?.address || '', machine: art.machine || null, pinned: true }); run('layout.show', { id: 'artifact-pane' }); } }
   openArtifactModal(art) {
     if (!art?.path) return;
     run('layout.hide', { id: 'artifact-pane' });

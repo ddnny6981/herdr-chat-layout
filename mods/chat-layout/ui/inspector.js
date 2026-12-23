@@ -1,7 +1,7 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run, setShared, shared } from 'herdr';
-import { ARTIFACT_KEY, ARTIFACT_LIST_KEY } from '../lib/channels.js';
+import { run } from 'herdr';
+import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { alpha, ctxColor, quotaColor, todoGlyph } from '../lib/format.js';
 import { badge, dot } from './primitives.js';
 
@@ -171,17 +171,9 @@ export const renderStatusInspector = (ctx) => {
       .child(pillBtn('insp-btn-todos', `Todo ${todoCount > 0 ? `${st.todoDone}/${st.todoTotal}` : '0'}`, 'todos', todoCount > 0 && st.todoDone < st.todoTotal))
       .child(pillBtn('insp-btn-subs', `Subagents ${subTotal}`, 'subagents', subTotal > 0))
       .child(pillBtn('insp-btn-arts', `Artifacts & Images ${artCount}`, 'artifacts', artCount > 0, (_e, cx) => {
-        setShared(ARTIFACT_LIST_KEY, { machine: targetMachine, items: st.artifacts || [] });
-        if (ctx.artifactHidden) {
-          const cur = shared(ARTIFACT_KEY);
-          if (!cur?.path && st.artifacts?.length > 0) {
-            const first = st.artifacts[0];
-            setShared(ARTIFACT_KEY, { path: first.path, name: first.name, kind: first.kind, machine: targetMachine || null });
-          }
-          run('layout.show', { id: 'artifact-pane' });
-        } else {
-          run('layout.hide', { id: 'artifact-pane' });
-        }
+        publishSessionArtifacts(target, st, { loading: false, guardCurrent: true });
+        if (ctx.artifactHidden) run('layout.show', { id: 'artifact-pane' });
+        else run('layout.hide', { id: 'artifact-pane' });
         cx.notify();
       }))
       .when(Boolean(st.activeTodoPreview), (e) => e.child(

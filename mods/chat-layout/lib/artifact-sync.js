@@ -1,0 +1,233 @@
+import {
+  agents, checking, focused, hc, layout, panes, readTextFile, setShared, shared, spaces, terminals,
+} from 'herdr';
+import {
+  buildArtifactListBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
+} from './artifact-state.js';
+import {
+  ARTIFACT_KEY, ARTIFACT_LIST_KEY, TARGET_KEY, buildChannelItems, collectLiveChildren,
+  describeSubTerminal, findNode,
+} from './channels.js';
+import { baseName } from './format.js';
+import { IMG_EXT_RE, normalizeFilePath } from './media.js';
+import { detectProvider, probeProvider } from '../providers/index.js';
+
+const getTerminalMode = () => {
+  const tree = layout();
+  return Boolean(findNode(tree, 'feed')?.hidden) && !Boolean(findNode(tree, 'thread')?.hidden);
+};
+
+export const getFocusedSessionTarget = () => {
+  const channel = spaces().find((s) => s.active);
+  const live = terminals().filter((tm) => tm.state === 'live');
+  const { allItems } = buildChannelItems(channel, panes(), agents(), live);
+  return resolveFocusedTarget({
+    channel,
+    allItems,
+    savedAddr: shared(TARGET_KEY),
+    focusedTerm: focused()?.terminal,
+    terminalMode: getTerminalMode(),
+  });
+};
+
+export const publishSessionArtifacts = (
+  target,
+  nativeState,
+  { loading = false, rememberedPath = null, guardCurrent = true } = {},
+) => {
+  if (!target?.address) {
+    setShared(ARTIFACT_LIST_KEY, buildArtifactListBundle({ target: null }));
+    if (shared(ARTIFACT_KEY) != null) setShared(ARTIFACT_KEY, null);
+    return;
+  }
+  if (guardCurrent) {
+    const cur = getFocusedSessionTarget();
+    if (cur?.address && cur.address !== target.address) return;
+  }
+  const provider = detectProvider(target);
+  const items = nativeState?.artifacts || [];
+  const bundle = buildArtifactListBundle({ target, items, loading, provider });
+  setShared(ARTIFACT_LIST_KEY, bundle);
+  const prevArt = shared(ARTIFACT_KEY);
+  const nextArt = reconcileSessionArtifact({
+    sessionAddr: target.address,
+    machine: bundle.machine,
+    items: bundle.items,
+    currentArt: prevArt,
+    rememberedPath,
+  });
+  if (!sameArtifactRef(prevArt, nextArt)) setShared(ARTIFACT_KEY, nextArt);
+};
+
+export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) => {
+  const p = artOverride || propsObj || {};
+  const fp = normalizeFilePath(p.path || '');
+  const machine = p.machine || null;
+  const key = `${fp}|${machine || ''}`;
+  if (!fp) {
+    view.artifactError = '파일 경로가 없습니다.';
+    return;
+  }
+  if (!force && key === view.artifactLoadedKey && !view.artifactLoading) return;
+  view.artifactLoadedKey = key;
+  view.artifactLoading = true;
+  view.artifactError = null;
+  cx.spawn(async (cx) => {
+    try {
+      let text = await readTextFile(fp, machine ? { on: machine } : undefined).catch(() => null);
+      if (text == null && machine) {
+        const res = await hc(['file', 'read', '--on', machine, fp]).catch(() => null);
+        if (res?.code === 0) text = res.stdout ?? '';
+      }
+      if (view.artifactLoadedKey !== key) return;
+      view.artifactContent = text ?? '';
+      view.artifactError = text == null ? '파일을 찾을 수 없습니다.' : null;
+    } catch (err) {
+      if (view.artifactLoadedKey !== key) return;
+      view.artifactError = String(err?.message || err || '아티팩트 읽기 실패');
+    } finally {
+      if (view.artifactLoadedKey === key) {
+        view.artifactLoading = false;
+        cx.notify();
+      }
+    }
+  });
+};
+
+const clearLoadedPreview = (view) => {
+  view.artifactContent = '';
+  view.artifactError = null;
+  view.artifactLoadedKey = '';
+  view.artifactLoading = false;
+};
+
+export const runStartArtifactSync = (view, cx) => {
+  view.sidebarSessionAddr = null;
+  view.selectedBySession = new Map();
+  view.sidebarProbingAddr = null;
+  view.sidebarLastProbeAt = new Map();
+  view.lastFocusedTerm = null;
+
+  const probeSidebarSession = (target, force = false) => {
+    if (checking() || !target?.address || detectProvider(target) === 'generic') return;
+    if (view.sidebarProbingAddr === target.address) return;
+    if (!force && (Date.now() - (view.sidebarLastProbeAt.get(target.address) || 0)) < 6000) return;
+    view.sidebarProbingAddr = target.address;
+    view.sidebarLastProbeAt.set(target.address, Date.now());
+    cx.spawn(async (cx) => {
+      try {
+        const live = terminals().filter((tm) => tm.state === 'live');
+        const kids = collectLiveChildren(target.address, live).map((tm) => describeSubTerminal(tm, target));
+        const next = await probeProvider(target, '', kids);
+        if (getFocusedSessionTarget()?.address !== target.address) return;
+        const remembered = view.selectedBySession.get(target.address) || null;
+        publishSessionArtifacts(target, next, { loading: false, rememberedPath: remembered, guardCurrent: true });
+        const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+        for (const art of (next?.artifacts || []).filter((a) => a.kind === 'image').slice(0, 8)) {
+          const kind = machine ? 'remote' : 'local';
+          view.imgCache.ensure(cx, {
+            key: `${kind}|${kind === 'remote' ? machine : ''}|${art.path}`,
+            src: art.path,
+            label: art.name,
+            kind,
+            machine,
+            explicit: true,
+          });
+        }
+      } finally {
+        if (view.sidebarProbingAddr === target.address) view.sidebarProbingAddr = null;
+        cx.notify();
+      }
+    });
+  };
+
+  cx.timer.every(250, (cx) => {
+    const terminalMode = getTerminalMode();
+    const focusedTerm = focused()?.terminal || null;
+    if (terminalMode && focusedTerm && focusedTerm !== view.lastFocusedTerm) {
+      view.lastFocusedTerm = focusedTerm;
+      const channel = spaces().find((s) => s.active);
+      const live = terminals().filter((tm) => tm.state === 'live');
+      const { allItems } = buildChannelItems(channel, panes(), agents(), live);
+      if (allItems.some((it) => it.address === focusedTerm)) setShared(TARGET_KEY, focusedTerm);
+    } else if (!terminalMode) {
+      view.lastFocusedTerm = focusedTerm;
+    }
+
+    const cur = getFocusedSessionTarget();
+    if (!cur?.address) {
+      if (view.sidebarSessionAddr !== null) {
+        view.sidebarSessionAddr = null;
+        clearLoadedPreview(view);
+        publishSessionArtifacts(null, null, { guardCurrent: false });
+        cx.notify();
+      }
+      return;
+    }
+
+    const remembered = view.selectedBySession.get(cur.address) || null;
+    if (cur.address !== view.sidebarSessionAddr) {
+      view.sidebarSessionAddr = cur.address;
+      clearLoadedPreview(view);
+      view.viewerZoom = 1;
+      const bundle = shared(ARTIFACT_LIST_KEY);
+      if (bundle?.address === cur.address) {
+        publishSessionArtifacts(cur, { artifacts: bundle.items || [] }, {
+          loading: Boolean(bundle.loading),
+          rememberedPath: remembered,
+          guardCurrent: false,
+        });
+      } else {
+        publishSessionArtifacts(cur, null, {
+          loading: detectProvider(cur) !== 'generic',
+          rememberedPath: remembered,
+          guardCurrent: false,
+        });
+        probeSidebarSession(cur, true);
+      }
+      cx.notify();
+    } else {
+      const bundle = shared(ARTIFACT_LIST_KEY);
+      if (bundle?.address !== cur.address) {
+        publishSessionArtifacts(cur, null, {
+          loading: detectProvider(cur) !== 'generic',
+          rememberedPath: remembered,
+          guardCurrent: false,
+        });
+        probeSidebarSession(cur, true);
+        cx.notify();
+      } else {
+        if (terminalMode && detectProvider(cur) !== 'generic') probeSidebarSession(cur, false);
+        const curArt = shared(ARTIFACT_KEY);
+        if ((curArt?.session && curArt.session !== cur.address) || (!curArt && (bundle.items || []).length > 0)) {
+          publishSessionArtifacts(cur, { artifacts: bundle.items || [] }, {
+            loading: Boolean(bundle.loading),
+            rememberedPath: remembered,
+            guardCurrent: false,
+          });
+          cx.notify();
+        }
+      }
+    }
+
+    const art = shared(ARTIFACT_KEY);
+    if (art?.path && (!art.session || art.session === cur.address)) {
+      view.selectedBySession.set(cur.address, art.path);
+      const isImg = art.kind === 'image' || IMG_EXT_RE.test(String(art.path));
+      if (isImg) {
+        const k = art.machine ? 'remote' : 'local';
+        const key = `${k}|${k === 'remote' ? art.machine : ''}|${art.path}`;
+        if (!view.imgCache.get(key)) {
+          view.imgCache.ensure(cx, {
+            key, src: art.path, label: art.name || baseName(art.path), kind: k, machine: art.machine || null, explicit: true,
+          });
+        }
+      } else if (`${art.path}|${art.machine || ''}` !== view.artifactLoadedKey) {
+        view.loadArtifact(cx, art, false);
+      }
+    } else if (view.artifactContent || view.artifactError || view.artifactLoadedKey) {
+      clearLoadedPreview(view);
+      cx.notify();
+    }
+  });
+};

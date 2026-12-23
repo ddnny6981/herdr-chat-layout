@@ -122,7 +122,13 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const { view, t } = ctx;
   const p = props() || {};
   const overlayId = p.overlay;
-  const art = ctx.art || { path: p.path || '', name: p.name || '', machine: p.machine || null, kind: p.kind || '' };
+  const listBundle = isSidebar ? (shared(ARTIFACT_LIST_KEY) || {}) : {};
+  const listItems = Array.isArray(listBundle.items) ? listBundle.items : [];
+  const listMachine = listBundle.machine || null;
+  const staleForSession = isSidebar && Boolean(ctx.art?.session) && Boolean(listBundle.address) && ctx.art.session !== listBundle.address;
+  const art = staleForSession
+    ? { path: '', name: '', machine: null, kind: '' }
+    : (ctx.art || { path: p.path || '', name: p.name || '', machine: p.machine || null, kind: p.kind || '' });
   const path = String(art.path || '');
   const name = String(art.name || baseName(path || 'artifact'));
   const imgMode = Boolean(path) && isImgArt(art);
@@ -131,19 +137,23 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const cached = imgMode ? view.imgCache.get(imgKey) : null;
   const rel = cached?.status === 'ready' ? cached.rel : (art.rel || '');
   const zoom = view.viewerZoom || 1;
-  const listBundle = isSidebar ? (shared(ARTIFACT_LIST_KEY) || {}) : {};
-  const listItems = Array.isArray(listBundle.items) ? listBundle.items : [];
-  const listMachine = listBundle.machine || null;
   const bodyText = /\.json$/i.test(name) && view.artifactContent ? `\`\`\`json\n${view.artifactContent}\n\`\`\`` : view.artifactContent;
   const mdId = `artifact-md-${isSidebar ? 'sb' : 'md'}-${fnvHash(path || name)}`;
   const scrollId = isSidebar ? 'av-sb-scroll' : 'av-md-scroll';
+  const emptyMsg = isSidebar && listBundle.loading
+    ? '현재 세션의 아티팩트를 불러오는 중…'
+    : (isSidebar && listBundle.address && listItems.length === 0
+      ? '이 세션에 저장된 아티팩트나 이미지가 없습니다.'
+      : '목록이나 채팅의 아티팩트/이미지를 클릭하면 여기서 바로 볼 수 있습니다.');
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(h_flex().h(46).flex_shrink(0).px(12).gap(6).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(13).child(imgMode ? '🖼' : '📄'))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().text_size(12.5).font_semibold().truncate().child(name))
-        .child(div().text_size(10).text_color(t.dim).truncate().child(path || '사이드바 아티팩트')))
+        .child(h_flex().gap(6).items_center().min_w(0)
+          .child(div().min_w(0).truncate().text_size(12.5).font_semibold().child(name))
+          .when(isSidebar && Boolean(listBundle.address), (e) => e.child(badge(listBundle.label || listBundle.address, t, true))))
+        .child(div().text_size(10).text_color(t.dim).truncate().child(path || (listBundle.folder || '사이드바 아티팩트'))))
       .when(imgMode, (e) => e
         .child(actionBtn('av-zm', '−', t, (_e, cx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); cx.notify(); }))
         .child(actionBtn('av-zp', '+', t, (_e, cx) => { view.viewerZoom = Math.min(4, Math.round((zoom + 0.25) * 100) / 100); cx.notify(); })))
@@ -172,7 +182,8 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
             .hover((st) => st.bg(active ? t.selected : t.hover))
             .on_click(() => {
               view.viewerZoom = 1;
-              setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: item.kind, machine: listMachine || null });
+              if (listBundle.address) view.selectedBySession?.set(listBundle.address, item.path);
+              setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: item.kind, session: listBundle.address || '', machine: listMachine || null });
             })
             .child(div().text_size(10.5).child(img ? '🖼' : '📄'))
             .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(active ? t.foreground : t.muted).child(item.name))
@@ -180,7 +191,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
         }))
     ))
     .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_h(0).w_full().overflow_y_scrollbar().p(14).bg(t.background)
-      .when(!path, (e) => e.child(div().text_size(12).text_color(t.dim).child('목록이나 채팅의 아티팩트/이미지를 클릭하면 여기서 바로 볼 수 있습니다.')))
+      .when(!path, (e) => e.child(div().text_size(12).text_color(t.dim).child(emptyMsg)))
       .when(imgMode && Boolean(rel), (e) => e.child(
         v_flex().id('av-img-open').w_full().gap(6).p(6).rounded(8).cursor_pointer()
           .bg(t.surface).border(1).border_color(t.border)
