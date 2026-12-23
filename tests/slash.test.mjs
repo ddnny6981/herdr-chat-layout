@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { detectSlashQuery, filterSlashCommands, formatSlashInsert } from '../mods/chat-layout/lib/slash.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'slash_probe.py');
+
+const mkSkill = (dir, name, desc) => {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: "${desc}"\n---\n# Body\n`);
+};
+
+test('slash_probe discovers builtins, skills, prompts, and project overrides', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-slash-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const cwd = path.join(tmp, 'repo');
+    mkSkill(path.join(home, '.gemini', 'config', 'plugins', 'demo', 'skills', 'deploy-app'), 'deploy-app', 'Global deploy helper');
+    mkSkill(path.join(cwd, '.gemini', 'skills', 'deploy-app'), 'deploy-app', 'Project deploy override');
+    fs.mkdirSync(path.join(home, '.codex', 'prompts'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.codex', 'prompts', 'audit.md'), '# Audit prompt\nCheck diffs\n');
+    mkSkill(path.join(home, '.omo', 'skills', 'sync-all'), 'sync-all', 'Sync fleet');
+    fs.mkdirSync(path.join(home, '.claude', 'commands', 'ops'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'commands', 'ops', 'check.md'), 'Run ops check\n');
+
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    const agy = JSON.parse(execFileSync('python3', [PROBE, 'agy', cwd], { env, encoding: 'utf8' }));
+    assert.ok(agy.commands.some((c) => c.name === 'plan' && c.source === 'builtin'));
+    const dep = agy.commands.find((c) => c.name === 'deploy-app');
+    assert.equal(dep?.description, 'Project deploy override');
+    assert.equal(dep?.source, 'project');
+
+    const codex = JSON.parse(execFileSync('python3', [PROBE, 'codex', cwd], { env, encoding: 'utf8' }));
+    assert.ok(codex.commands.some((c) => c.name === 'audit' && c.description === 'Audit prompt'));
+
+    const omo = JSON.parse(execFileSync('python3', [PROBE, 'omo', cwd], { env, encoding: 'utf8' }));
+    assert.ok(omo.commands.some((c) => c.name === 'sync-all' && c.source === 'skill'));
+
+    const claude = JSON.parse(execFileSync('python3', [PROBE, 'claude', cwd], { env, encoding: 'utf8' }));
+    assert.ok(claude.commands.some((c) => c.name === 'ops:check' && c.description === 'Run ops check'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('slash query detection, ranking, and insert formatting work', () => {
+  assert.deepEqual(detectSlashQuery('', false), { open: false, query: '' });
+  assert.deepEqual(detectSlashQuery('', true), { open: true, query: '' });
+  assert.deepEqual(detectSlashQuery('/pl', false), { open: true, query: 'pl' });
+  assert.deepEqual(detectSlashQuery('/plan now', false), { open: false, query: '' });
+  assert.deepEqual(detectSlashQuery('hello /plan', false), { open: false, query: '' });
+
+  const list = [
+    { name: 'review-work', description: 'Run plan review', source: 'skill' },
+    { name: 'plan', description: 'Plan mode', source: 'builtin' },
+    { name: 'ulw-plan', description: 'Detailed plan', source: 'skill' },
+  ];
+  const ranked = filterSlashCommands(list, 'plan');
+  assert.deepEqual(ranked.map((x) => x.name), ['plan', 'ulw-plan', 'review-work']);
+  assert.equal(formatSlashInsert('/plan'), '/plan ');
+});

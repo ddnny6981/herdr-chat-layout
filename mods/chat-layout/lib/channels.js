@@ -3,6 +3,7 @@ import { shortPath } from './format.js';
 export const TARGET_KEY = 'chat-layout.target';
 export const APPEARANCE_KEY = 'chat-layout.appearance';
 export const VIEW_OVERRIDE_KEY = 'chat-layout.view-override';
+export const ARTIFACT_KEY = 'chat-layout.artifact';
 
 export const findNode = (node, id) => {
   if (!node || typeof node !== 'object') return null;

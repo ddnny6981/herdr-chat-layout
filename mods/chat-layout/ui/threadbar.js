@@ -1,9 +1,10 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { props, run } from 'herdr';
+import { openOverlay, props, run } from 'herdr';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
-import { badge, dot, icon } from './primitives.js';
+import { detectProvider } from '../providers/index.js';
+import { badge, dot, headerDivider, icon, viewModeToggle } from './primitives.js';
 
 export const renderThreadBar = (ctx) => {
   const { view, t, channel, activeTarget, tabItems, subItems, paneCountByTab } = ctx;
@@ -11,9 +12,11 @@ export const renderThreadBar = (ctx) => {
   const killTermConfirm = view.isConfirming(killTermKey);
   const closeTabKey = `th-tab-${activeTarget?.tabId || ''}`;
   const closeTabConfirm = view.isConfirming(closeTabKey);
+  const termProvider = detectProvider(activeTarget);
+  const termMachine = activeTarget?.machine || (activeTarget?.address?.includes('/') ? activeTarget.address.split('/')[0] : null);
 
   return v_flex().size_full().bg(t.surface).border_b(1).border_color(t.border).text_color(t.foreground).overflow_hidden()
-    .child(h_flex().h(46).flex_shrink(0).px(16).gap(7).items_center().border_b(1).border_color(alpha(t.border, 0.7))
+    .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.7))
       .child(div().text_size(16).font_semibold().truncate().child('# ' + (channel?.name || '')))
       .child(badge('TERMINAL', t, true))
       .when(Boolean(activeTarget), (e) => e
@@ -21,13 +24,25 @@ export const renderThreadBar = (ctx) => {
         .child(badge(activeTarget.address, t, false))
         .child(div().text_size(10.5).text_color(t.dim).truncate().child(activeTarget.tabLabel)))
       .child(div().flex_1())
-      .when(Boolean(activeTarget), (e) => e.child(
-        h_flex().id('th-chat-view').px(9).py(4).items_center().justify_center().rounded(6).cursor_pointer()
-          .border(1).border_color(t.accent).bg(t.selected)
-          .text_size(11).font_medium().text_color(t.foreground)
-          .hover((st) => st.bg(t.hover))
-          .on_click((_e, cx) => view.toggleChatTerminal(cx))
-          .child('Chat')
+      .when(Boolean(activeTarget?.address && termProvider !== 'generic'), (e) => e.child(
+        h_flex().id('th-slash-btn').h(26).px(8).items_center().justify_center().rounded(6).cursor_pointer()
+          .border(1).border_color(t.border).bg(t.raised)
+          .text_size(12).font_semibold().text_color(t.accent)
+          .hover((st) => st.bg(t.hover).border_color(t.accent))
+          .on_click(() => openOverlay({
+            mod: 'chat-layout',
+            props: {
+              role: 'slash-picker',
+              address: activeTarget.address,
+              provider: termProvider,
+              cwd: activeTarget.cwd || '',
+              machine: termMachine,
+            },
+            kind: 'dialog',
+            width: 540,
+            height: 460,
+          }))
+          .child('/')
       ))
       .when(Boolean(activeTarget?.address), (e) => e.child(
         h_flex().id('th-kill-active').px(8).py(4).items_center().justify_center().rounded(6).cursor_pointer()
@@ -57,7 +72,9 @@ export const renderThreadBar = (ctx) => {
         .border(1).border_color(t.border).bg(t.raised).text_size(13).text_color(t.muted)
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('tab.new', channel ? { space: channel.id } : {}))
-        .child('+')))
+        .child('+'))
+      .child(headerDivider(t))
+      .child(viewModeToggle('th', true, (mode, cx) => view.setViewMode(mode, cx), t)))
     .child(h_flex().h(45).flex_shrink(0).px(16).gap(6).items_center().overflow_x_scroll().bg(alpha(t.background, 0.55))
       .children(tabItems.map((it) => {
         const selected = activeTarget?.address === it.address;

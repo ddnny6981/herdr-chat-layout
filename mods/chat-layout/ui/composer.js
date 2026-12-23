@@ -3,17 +3,28 @@ import { Textarea, h_flex, v_flex } from 'gpui-base';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
 import { alpha, statusColor } from '../lib/format.js';
 import { badge, dot, icon } from './primitives.js';
+import { renderSlashMenu } from './slash-menu.js';
 
-export const COMPOSER_KEYS = [
-  ['enter', 'chat_layout_send'], ['escape', 'chat_layout_blur'], ['alt-shift-up', 'chat_layout_agent_prev'],
-  ['alt-shift-down', 'chat_layout_agent_next'], ['alt-[', 'chat_layout_tab_prev'], ['alt-]', 'chat_layout_tab_next'],
+const NAV_KEYS = [
+  ['alt-shift-up', 'chat_layout_agent_prev'], ['alt-shift-down', 'chat_layout_agent_next'],
+  ['alt-[', 'chat_layout_tab_prev'], ['alt-]', 'chat_layout_tab_next'],
   ['ctrl-shift-tab', 'chat_layout_tab_prev'], ['ctrl-tab', 'chat_layout_tab_next'],
   ['ctrl-shift-pageup', 'chat_layout_space_prev'], ['ctrl-shift-pagedown', 'chat_layout_space_next'],
   ['ctrl-shift-\\', 'chat_layout_toggle_thread'],
-].map(([keystroke, action]) => ({ keystroke, action, context: 'ChatLayoutComposer > Input' }));
+];
+
+export const COMPOSER_KEYS = [
+  ...[['enter', 'chat_layout_send'], ['escape', 'chat_layout_blur'], ...NAV_KEYS]
+    .map(([keystroke, action]) => ({ keystroke, action, context: 'ChatLayoutComposer > Input' })),
+  ...[
+    ['up', 'chat_layout_slash_up'], ['down', 'chat_layout_slash_down'],
+    ['tab', 'chat_layout_slash_tab'], ['enter', 'chat_layout_slash_enter'],
+    ['escape', 'chat_layout_slash_esc'], ...NAV_KEYS,
+  ].map(([keystroke, action]) => ({ keystroke, action, context: 'ChatLayoutSlashMenu > Input' })),
+];
 
 export const renderComposer = (ctx) => {
-  const { view, t, target, canSend } = ctx;
+  const { view, t, target, canSend, provider, slashOpen } = ctx;
   const attachmentChips = view.attachments.length > 0
     ? h_flex().px(12).pt(8).pb(4).gap(6).flex_wrap().border_b(1).border_color(alpha(t.border, 0.4))
         .children(view.attachments.map((att) => {
@@ -38,60 +49,78 @@ export const renderComposer = (ctx) => {
         }))
     : null;
 
-  return v_flex().id('composer-drop').mx(18).mb(14).mt(6).rounded(10)
-    .border(1).border_color(view.inputFocused ? t.accent : t.input)
-    .bg(t.surface)
-    .on_drop((e, cx) => {
-      if (e?.paths?.length) {
-        cx.stop_propagation();
-        appendAttachments(view, e.paths, cx);
-      }
-    })
+  return v_flex().w_full().min_w(0)
+    .when(slashOpen, (e) => e.child(renderSlashMenu(ctx)))
     .child(
-      h_flex().px(12).pt(8).pb(6).gap(7).items_center().min_w(0).border_b(1).border_color(alpha(t.border, 0.5))
-        .child(div().text_size(11).font_semibold().text_color(t.muted).child('To'))
-        .when(Boolean(target), (e) => e
-          .child(icon(target.program, t, 18))
-          .child(div().text_size(12).font_semibold().text_color(t.foreground).truncate().child(target.name))
-          .child(badge(target.address, t, true))
-          .when(target.isSubAgent, (el) => el.child(badge('SUB', t, false)))
-          .child(div().text_size(11).text_color(t.muted).truncate().child(`#${target.spaceName} · ${target.tabLabel}${target.branch ? ` · ${target.branch}` : ''}`))
-          .child(div().flex_1())
-          .child(dot(target.status, t))
-          .child(div().text_size(10).text_color(statusColor(target.status, t)).child(target.status || 'shell')))
-        .when(!target, (e) => e.child(div().text_size(11).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
-    )
-    .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
-    .child(
-      div().id('composer-box').w_full().min_w(0)
-        .key_context('ChatLayoutComposer')
-        .on_action('chat_layout_send', (_e, cx) => view.send(cx))
-        .on_action('chat_layout_blur', () => view.ta?.blur())
-        .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1))
-        .on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
-        .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1))
-        .on_action('chat_layout_tab_next', (_e, cx) => view.stepTab(cx, 1))
-        .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1))
-        .on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
-        .on_action('chat_layout_toggle_thread', (_e, cx) => view.toggleChatTerminal(cx))
-        .child(Textarea.new(view.ta).w_full().px(12).pt(8).pb(6).text_size(13).text_color(t.foreground).bg('#00000000'))
-    )
-    .child(
-      h_flex().px(12).pb(8).pt(4).items_center().gap(8).border_t(1).border_color(alpha(t.border, 0.5))
-        .child(h_flex().id('attach-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
-          .bg(t.raised).border(1).border_color(t.border)
-          .text_size(11).font_medium().text_color(t.muted)
-          .hover((st) => st.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => pickAndAttachFiles(view, cx))
-          .child('+ Attach'))
-        .child(div().text_size(10.5).text_color(t.dim).truncate().child('Enter 전송 · Shift+Enter 줄바꿈 · Ctrl+Shift+\\ 터미널 전환'))
-        .child(div().flex_1())
-        .child(h_flex().id('send-btn').px(12).py(4).rounded(6).items_center().justify_center().cursor_pointer()
-          .bg(canSend ? t.solid : t.raised)
-          .text_color(canSend ? t.solid_foreground : t.dim)
-          .text_size(12).font_semibold()
-          .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
-          .on_click((_e, cx) => view.send(cx))
-          .child(view.sending ? 'Sending…' : 'Send'))
+      v_flex().id('composer-drop').mx(18).mb(14).mt(slashOpen ? 0 : 6).rounded(10)
+        .border(1).border_color(view.inputFocused ? t.accent : t.input)
+        .bg(t.surface)
+        .on_drop((e, cx) => {
+          if (e?.paths?.length) {
+            cx.stop_propagation();
+            appendAttachments(view, e.paths, cx);
+          }
+        })
+        .child(
+          h_flex().px(12).pt(8).pb(6).gap(7).items_center().min_w(0).border_b(1).border_color(alpha(t.border, 0.5))
+            .child(div().text_size(11).font_semibold().text_color(t.muted).child('To'))
+            .when(Boolean(target), (e) => e
+              .child(icon(target.program, t, 18))
+              .child(div().text_size(12).font_semibold().text_color(t.foreground).truncate().child(target.name))
+              .child(badge(target.address, t, true))
+              .when(target.isSubAgent, (el) => el.child(badge('SUB', t, false)))
+              .child(div().text_size(11).text_color(t.muted).truncate().child(`#${target.spaceName} · ${target.tabLabel}${target.branch ? ` · ${target.branch}` : ''}`))
+              .child(div().flex_1())
+              .child(dot(target.status, t))
+              .child(div().text_size(10).text_color(statusColor(target.status, t)).child(target.status || 'shell')))
+            .when(!target, (e) => e.child(div().text_size(11).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
+        )
+        .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
+        .child(
+          div().id('composer-box').w_full().min_w(0)
+            .key_context(slashOpen ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
+            .on_action('chat_layout_send', (_e, cx) => view.send(cx))
+            .on_action('chat_layout_blur', () => view.ta?.blur())
+            .on_action('chat_layout_slash_up', (_e, cx) => view.moveSlashSel(-1, cx))
+            .on_action('chat_layout_slash_down', (_e, cx) => view.moveSlashSel(1, cx))
+            .on_action('chat_layout_slash_tab', (_e, cx) => view.confirmSlashSel(cx, false))
+            .on_action('chat_layout_slash_enter', (_e, cx) => view.confirmSlashSel(cx, true))
+            .on_action('chat_layout_slash_esc', (_e, cx) => view.closeSlashMenu(cx))
+            .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1))
+            .on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
+            .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1))
+            .on_action('chat_layout_tab_next', (_e, cx) => view.stepTab(cx, 1))
+            .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1))
+            .on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
+            .on_action('chat_layout_toggle_thread', (_e, cx) => view.toggleChatTerminal(cx))
+            .child(Textarea.new(view.ta).w_full().px(12).pt(8).pb(6).text_size(13).text_color(t.foreground).bg('#00000000'))
+        )
+        .child(
+          h_flex().px(12).pb(8).pt(4).items_center().gap(6).border_t(1).border_color(alpha(t.border, 0.5))
+            .child(h_flex().id('attach-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
+              .bg(t.raised).border(1).border_color(t.border)
+              .text_size(11).font_medium().text_color(t.muted)
+              .hover((st) => st.bg(t.hover).text_color(t.foreground))
+              .on_click((_e, cx) => pickAndAttachFiles(view, cx))
+              .child('+ Attach'))
+            .when(provider !== 'generic', (e) => e.child(
+              h_flex().id('slash-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
+                .bg(slashOpen ? t.selected : t.raised)
+                .border(1).border_color(slashOpen ? t.accent : t.border)
+                .text_size(11).font_semibold().text_color(slashOpen ? t.accent : t.muted)
+                .hover((st) => st.bg(t.hover).text_color(t.foreground))
+                .on_click((_e, cx) => view.toggleSlashMenu(cx))
+                .child('/')
+            ))
+            .child(div().text_size(10.5).text_color(t.dim).truncate().child('/ 커맨드 · Enter 전송 · Shift+Enter 줄바꿈 · Ctrl+Shift+\\ 전환'))
+            .child(div().flex_1())
+            .child(h_flex().id('send-btn').px(12).py(4).rounded(6).items_center().justify_center().cursor_pointer()
+              .bg(canSend ? t.solid : t.raised)
+              .text_color(canSend ? t.solid_foreground : t.dim)
+              .text_size(12).font_semibold()
+              .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
+              .on_click((_e, cx) => view.send(cx))
+              .child(view.sending ? 'Sending…' : 'Send'))
+        )
     );
 };

@@ -47,6 +47,7 @@ export const applyTargetView = (view, item, cx) => {
     view.focusComposer(cx);
     view.refreshTranscript(cx, item.address, true);
     view.refreshNative(cx, item, true, true);
+    view.refreshSlash(cx, item, false);
     view.scrollToBottom(cx, true);
   } else {
     run('chat-layout.focus-input');
@@ -54,30 +55,39 @@ export const applyTargetView = (view, item, cx) => {
   }
 };
 
-export const toggleExclusiveView = (view, cx) => {
+export const setExplicitView = (view, mode, cx) => {
   const target = getCurrentTarget();
-  if (!isHidden('feed')) {
+  if (mode === 'terminal') {
+    if (isHidden('feed') && !isHidden('thread')) return;
     if (target && !target.isSubAgent) setOverride(target.address, target.isAgent ? 'terminal' : null);
-    run('layout.hide', { id: 'feed' });
+    if (!isHidden('feed')) run('layout.hide', { id: 'feed' });
     if (isHidden('thread')) run('layout.show', { id: 'thread' });
     if (target?.address) run('pane.focus', { terminal: target.address });
     cx?.notify?.();
     return;
   }
-  if (target && !target.isSubAgent) setOverride(target.address, target.isAgent ? null : 'chat');
-  if (!isHidden('thread')) run('layout.hide', { id: 'thread' });
-  if (isHidden('feed')) run('layout.show', { id: 'feed' });
-  if (view.ta) {
-    view.focusComposer(cx);
-    if (target) {
-      view.refreshTranscript(cx, target.address, true);
-      view.refreshNative(cx, target, true, true);
+  if (mode === 'chat') {
+    if (!isHidden('feed') && isHidden('thread')) return;
+    if (target && !target.isSubAgent) setOverride(target.address, target.isAgent ? null : 'chat');
+    if (!isHidden('thread')) run('layout.hide', { id: 'thread' });
+    if (isHidden('feed')) run('layout.show', { id: 'feed' });
+    if (view.ta) {
+      view.focusComposer(cx);
+      if (target) {
+        view.refreshTranscript(cx, target.address, true);
+        view.refreshNative(cx, target, true, true);
+        view.refreshSlash(cx, target, false);
+      }
+    } else {
+      run('chat-layout.focus-input');
+      run('chat-layout.refresh');
     }
-  } else {
-    run('chat-layout.focus-input');
-    run('chat-layout.refresh');
+    cx?.notify?.();
   }
-  cx?.notify?.();
+};
+
+export const toggleExclusiveView = (view, cx) => {
+  setExplicitView(view, !isHidden('feed') ? 'terminal' : 'chat', cx);
 };
 
 export const stepAgentTarget = (view, cx, delta) => {

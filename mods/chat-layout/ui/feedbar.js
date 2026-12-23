@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { run } from 'herdr';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
-import { badge, dot } from './primitives.js';
+import { badge, dot, headerDivider, viewModeToggle } from './primitives.js';
 
 export const renderFeedHeader = (ctx) => {
   const { view, t, channel, target, transcript, tabItems } = ctx;
@@ -11,9 +11,10 @@ export const renderFeedHeader = (ctx) => {
   const tabKey = `hdr-tab-${target?.tabId || ''}`;
   const killOn = view.isConfirming(killKey);
   const tabOn = view.isConfirming(tabKey);
-  return v_flex().h(60).flex_shrink(0).px(20).justify_center().gap(2).border_b(1).border_color(t.border)
-    .child(h_flex().gap(6).items_center()
-      .child(div().text_size(19).font_semibold().truncate().child('# ' + (channel?.name || '')))
+  const subtitle = target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`;
+  return v_flex().h(66).flex_shrink(0).border_b(1).border_color(t.border)
+    .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center()
+      .child(div().text_size(17).font_semibold().truncate().child('# ' + (channel?.name || '')))
       .child(div().flex_1())
       .when(Boolean(target?.address), (e) => e.child(
         h_flex().id('kill-active-agent').px(8).py(4).rounded(6).cursor_pointer()
@@ -56,13 +57,10 @@ export const renderFeedHeader = (ctx) => {
           .child(div().text_size(11).text_color(t.muted).child(view.readingAddr === target.address ? '…' : '↻'))
           .when(Boolean(transcript?.updatedAt), (el) => el.child(div().text_size(10).text_color(t.dim).child(transcript.updatedAt)))
       ))
-      .child(h_flex().id('toggle-thread').px(9).py(4).gap(6).items_center().rounded(6).cursor_pointer()
-        .border(1).border_color(t.border).bg(t.surface)
-        .hover((st) => st.bg(t.hover).border_color(t.accent))
-        .on_click((_e, cx) => view.toggleChatTerminal(cx))
-        .child(div().text_size(11).font_medium().text_color(t.foreground).child('Terminal'))))
-    .child(div().text_size(11).text_color(t.muted).truncate()
-      .child(target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`));
+      .child(headerDivider(t))
+      .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t)))
+    .child(h_flex().h(20).flex_shrink(0).px(16).items_center()
+      .child(div().text_size(11).text_color(t.muted).truncate().child(subtitle)));
 };
 
 export const renderFeedTabStrip = (ctx) => {

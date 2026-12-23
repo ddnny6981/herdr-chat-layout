@@ -11,6 +11,7 @@ export const detectProvider = (target) => {
   if (key === 'agy' || key === 'antigravity' || name.includes('antigravity') || title.includes('antigravity cli')) return 'agy';
   if (key === 'codex' || name === 'codex') return 'codex';
   if (key === 'omo' || name === 'omo') return 'omo';
+  if (key === 'claude' || key === 'claude-code' || name.includes('claude')) return 'claude';
   return 'generic';
 };
 
@@ -133,4 +134,33 @@ export const probeProvider = async (target, rawScreenText, liveHcChildren) => {
   const provider = detectProvider(target);
   const probe = await runProbeScript(provider, target);
   return mergeProviderState(provider, probe, rawScreenText, liveHcChildren);
+};
+
+export const probeSlashCommands = async (target, providerOverride) => {
+  if (checking() || !target?.address) return [];
+  const provider = providerOverride || detectProvider(target);
+  if (provider === 'generic') return [];
+  const dir = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
+  let src = scriptCache.get('slash');
+  if (!src) {
+    src = await readTextFile(`${dir}/slash_probe.py`);
+    if (src) scriptCache.set('slash', src);
+  }
+  if (!src) return [];
+  const cwd = target.cwd || '';
+  const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+  const opts = machine ? { on: machine, timeout: 10000 } : { timeout: 10000 };
+  for (const py of ['python3', 'python']) {
+    const res = await exec(py, ['-c', src, provider, cwd], opts).catch(() => null);
+    if (res?.code === 0 && res.stdout?.trim()) {
+      try {
+        const parsed = JSON.parse(res.stdout.trim());
+        return Array.isArray(parsed?.commands) ? parsed.commands : [];
+      } catch (err) {
+        if (err instanceof SyntaxError) return [];
+        throw err;
+      }
+    }
+  }
+  return [];
 };

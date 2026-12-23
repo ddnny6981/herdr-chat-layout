@@ -1,28 +1,33 @@
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
-import { ScrollHandle, TextareaState, v_flex } from 'gpui-base';
+import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
 import {
   agents, appHome, checking, exec, focused, nextCommand, notify, openOverlay,
   panes, props, readTextFile, run, setShared, shared, terminals, theme,
   window as appWindow,
 } from 'herdr';
-import { TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTerminalView } from './lib/channels.js';
+import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTerminalView } from './lib/channels.js';
 import { appendAttachments, makeSentEntry, uploadAndSend } from './lib/composer-actions.js';
 import {
   activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden,
-  runNativeRefresh, runTranscriptRefresh, setOverride, stepAgentTarget,
-  stepSpaceTarget, stepTabTarget, toggleExclusiveView,
+  runNativeRefresh, runTranscriptRefresh, setExplicitView, setOverride,
+  stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView,
 } from './lib/controller.js';
+import {
+  confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu,
+} from './lib/slash-actions.js';
 import { baseName } from './lib/format.js';
 import { ImageCacheManager } from './lib/media.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
+import { SlashCatalog, detectSlashQuery, filterSlashCommands, slashCacheKey } from './lib/slash.js';
 import { isScrollNearBottom, shouldFollowBottom } from './lib/transcript.js';
-import { detectProvider } from './providers/index.js';
+import { detectProvider, probeSlashCommands } from './providers/index.js';
 import { COMPOSER_KEYS, renderComposer } from './ui/composer.js';
 import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { buildFeedChildren } from './ui/messages.js';
 import { renderSidebar } from './ui/sidebar.js';
+import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
 import { renderArtifactViewer, renderImageViewer } from './ui/viewers.js';
@@ -32,98 +37,102 @@ export default class Chat extends View {
     Object.assign(this, {
       sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(),
       workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false,
-      inputFocused: false, draft: '', scroll: ScrollHandle.new(), bottomIndex: -1, stickToBottom: true,
-      hasUnseenBelow: false, readingAddr: null, probingAddr: null, lastAddr: null, lastPollKey: null,
-      lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null, inspectorTab: null,
-      switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false, viewerZoom: 1,
-      artifactContent: '', artifactLoading: false, artifactError: null,
+      inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(),
+      bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
+      lastAddr: null, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
+      inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
+      viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
+      slashManualOpen: false, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '',
     });
     this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking });
+    this.slashCatalog = new SlashCatalog();
     const role = props()?.role;
     if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
     if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
+    if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'sidebar' && !checking()) { this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (!role || role === 'feed') this.initFeed(cx);
   }
 
   initFeed(cx) {
-    this.ta = TextareaState.new({ placeholder: '메시지 입력... (Enter 전송, Shift+Enter 줄바꿈, 파일 드래그 첨부)' });
-    this.ta.set_auto_grow(1, 5);
-    this.ta.set_soft_wrap(true);
-    this.ta.on('change', (_e, cx) => { this.draft = this.ta.value(); cx.notify(); });
+    this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
+    this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
+    this.ta.on('change', (_e, cx) => {
+      this.draft = this.ta.value(); this.slashSel = 0; this.slashTop = 0;
+      if (this.draft.startsWith('/')) this.refreshSlash(cx, getCurrentTarget(), false);
+      cx.notify();
+    });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; cx.notify(); });
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
     cx.bind_keys(COMPOSER_KEYS);
     if (checking()) return;
-    this.startFeedLoop(cx);
-    this.startPolling(cx);
+    this.startFeedLoop(cx); this.startPolling(cx);
     const target = getCurrentTarget();
-    if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); }
+    if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
   }
 
-  async close() {
-    this.ta?.release?.();
-    this.scroll?.release?.();
+  initSlashOverlay(cx) {
+    this.slashFilterInput = InputState.new({ placeholder: '커맨드 검색…' });
+    this.slashFilterInput.on('change', (_e, cx) => { this.slashFilter = this.slashFilterInput.value(); cx.notify(); });
+    if (!checking()) this.loadSlashOverlay(cx, false);
   }
 
-  loadSettings(cx) {
+  loadSlashOverlay(cx, force = false) {
+    const p = props() || {}, target = { address: p.address, cwd: p.cwd || '', machine: p.machine || null }, provider = String(p.provider || 'generic');
+    this.slashOverlayLoading = true;
     cx.spawn(async (cx) => {
-      const snap = await readSettingsState().catch(() => null);
-      if (snap) { this.person = snap.person; this.personLoaded = true; syncAppearanceShared(snap.person); }
-      cx.notify();
+      try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); }
+      finally { this.slashOverlayLoading = false; cx.notify(); }
     });
   }
 
-  saveAppearance(mode, cx) {
-    cx.spawn(async (cx) => {
-      const next = await saveAppearanceCAS(mode);
-      if (next) { this.person = next; this.personLoaded = true; }
-      cx.notify();
-    });
-  }
+  async close() { this.ta?.release?.(); this.scroll?.release?.(); this.artifactScroll?.release?.(); this.slashFilterInput?.release?.(); }
+  loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
+  saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 
-  loadArtifact(cx) {
-    const p = props() || {};
-    const fp = String(p.path || '');
+  loadArtifact(cx, artOverride = null, force = false) {
+    const p = artOverride || props() || {}, fp = String(p.path || ''), machine = p.machine || null;
+    const key = `${fp}|${machine || ''}`;
     if (!fp) { this.artifactError = '파일 경로가 없습니다.'; return; }
-    this.artifactLoading = true;
+    if (!force && key === this.artifactLoadedKey && !this.artifactLoading) return;
+    this.artifactLoadedKey = key; this.artifactLoading = true; this.artifactError = null;
     cx.spawn(async (cx) => {
       try {
-        const text = await readTextFile(fp, p.machine ? { on: p.machine } : undefined);
+        const text = await readTextFile(fp, machine ? { on: machine } : undefined);
         this.artifactContent = text ?? '';
         this.artifactError = text == null ? '파일을 찾을 수 없습니다.' : null;
-      } catch (err) {
-        this.artifactError = String(err?.message || err || '아티팩트 읽기 실패');
-      } finally { this.artifactLoading = false; cx.notify(); }
+      } catch (err) { this.artifactError = String(err?.message || err || '아티팩트 읽기 실패'); }
+      finally { this.artifactLoading = false; cx.notify(); }
     });
   }
 
-  isConfirming(key) {
-    return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt);
-  }
-
+  isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) {
     if (this.isConfirming(key)) { this.confirmClose = null; actionFn(); cx.notify(); return; }
-    this.confirmClose = { key, expiresAt: Date.now() + 4000 };
-    cx.notify();
+    this.confirmClose = { key, expiresAt: Date.now() + 4000 }; cx.notify();
     if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } });
   }
 
   focusComposer(cx) { this.ta?.focus(); cx?.timer?.after(60, () => this.ta?.focus()); }
   scrollToBottom(cx, force = false) {
-    const off = this.scroll?.offset?.();
-    const vp = this.scroll?.viewport_size?.();
-    const cs = this.scroll?.content_size?.();
+    const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.();
     if (off && vp && cs && cs.height > 0) this.stickToBottom = isScrollNearBottom(off.y, vp.height, cs.height);
     if (!shouldFollowBottom(this.stickToBottom, force)) { this.hasUnseenBelow = true; return; }
-    this.stickToBottom = true;
-    this.hasUnseenBelow = false;
+    this.stickToBottom = true; this.hasUnseenBelow = false;
     const snap = () => { if (this.bottomIndex >= 0) this.scroll.scroll_to_item(this.bottomIndex); };
     snap(); cx?.timer?.after(80, snap); cx?.timer?.after(240, snap);
   }
 
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
   refreshTranscript(cx, address, forceScroll = false) { runTranscriptRefresh(this, cx, address, forceScroll); }
+  refreshSlash(cx, target, force = false) { runSlashRefresh(this, cx, target, force); }
+  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx); }
+  sendSlashCommand(name, cx) { runSlashSend(this, name, getCurrentTarget(), cx); }
+  toggleSlashMenu(cx) { toggleSlashMenu(this, getCurrentTarget(), cx); }
+  closeSlashMenu(cx) { this.slashManualOpen = false; cx.notify(); }
+  moveSlashSel(delta, cx) { moveSlashSel(this, getCurrentTarget(), delta, cx); }
+  confirmSlashSel(cx, runNow) { confirmSlashSel(this, getCurrentTarget(), cx, runNow); }
+  setViewMode(mode, cx) { setExplicitView(this, mode, cx); }
   toggleChatTerminal(cx) { toggleExclusiveView(this, cx); }
   stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); }
   stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); }
@@ -143,14 +152,10 @@ export default class Chat extends View {
   startNavLoop(cx) {
     cx.spawn(async (cx) => {
       for (;;) {
-        const cmd = await nextCommand();
-        if (!cmd) break;
-        if (cmd === 'agent-prev') this.stepAgent(cx, -1);
-        else if (cmd === 'agent-next') this.stepAgent(cx, 1);
-        else if (cmd === 'space-prev') this.stepSpace(cx, -1);
-        else if (cmd === 'space-next') this.stepSpace(cx, 1);
-        else if (cmd === 'tab-prev') this.stepTab(cx, -1);
-        else if (cmd === 'tab-next') this.stepTab(cx, 1);
+        const cmd = await nextCommand(); if (!cmd) break;
+        if (cmd === 'agent-prev') this.stepAgent(cx, -1); else if (cmd === 'agent-next') this.stepAgent(cx, 1);
+        else if (cmd === 'space-prev') this.stepSpace(cx, -1); else if (cmd === 'space-next') this.stepSpace(cx, 1);
+        else if (cmd === 'tab-prev') this.stepTab(cx, -1); else if (cmd === 'tab-next') this.stepTab(cx, 1);
         else if (cmd === 'toggle-thread') this.toggleChatTerminal(cx);
         cx.notify();
       }
@@ -160,8 +165,7 @@ export default class Chat extends View {
   startSyncLoop(cx) {
     cx.timer.every(1000, (cx) => {
       if (checking() || appWindow()?.visible === false) return;
-      const target = getCurrentTarget();
-      if (!target?.address) return;
+      const target = getCurrentTarget(); if (!target?.address) return;
       const bothVisible = !isHidden('feed') && !isHidden('thread');
       if (bothVisible || target.address !== this.lastAutoSyncAddr) {
         this.lastAutoSyncAddr = target.address;
@@ -173,10 +177,9 @@ export default class Chat extends View {
   startFeedLoop(cx) {
     cx.spawn(async (cx) => {
       for (;;) {
-        const cmd = await nextCommand();
-        if (!cmd) break;
+        const cmd = await nextCommand(); if (!cmd) break;
         if (cmd === 'focus' || cmd === 'focus-input') this.focusComposer(cx);
-        else if (cmd === 'refresh') { const cur = getCurrentTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); } }
+        else if (cmd === 'refresh') { const cur = getCurrentTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
         cx.notify();
       }
     });
@@ -185,29 +188,21 @@ export default class Chat extends View {
   startPolling(cx) {
     cx.timer.every(1500, (cx) => {
       if (checking() || appWindow()?.visible === false) return;
-      const target = getCurrentTarget();
-      if (!target?.address) return;
-      const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`;
-      const switched = target.address !== this.lastAddr;
+      const target = getCurrentTarget(); if (!target?.address) return;
+      const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
       const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
-      if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) {
-        this.lastAddr = target.address; this.lastPollKey = key;
-        this.refreshTranscript(cx, target.address, switched);
-      }
-      if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 4000 : 8000))) {
-        this.refreshNative(cx, target, switched, switched);
-      }
+      if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; this.refreshTranscript(cx, target.address, switched); }
+      if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 4000 : 8000))) this.refreshNative(cx, target, switched, switched);
+      if (switched) this.refreshSlash(cx, target, false);
     });
   }
 
   send(cx) {
     if (!this.ta || this.sending) return;
-    const text = this.ta.value().trim();
-    const files = [...this.attachments];
-    if (!text && !files.length) return;
+    const text = this.ta.value().trim(), files = [...this.attachments]; if (!text && !files.length) return;
     const target = getCurrentTarget();
     if (!target) { notify({ title: '전송할 대상 없음', body: '현재 채널에 열려 있는 에이전트가 없습니다.', level: 'warning' }); return; }
-    this.ta.set_value(''); this.draft = ''; this.attachments = []; this.sending = true; this.forceRefreshUntil = Date.now() + 8000;
+    this.ta.set_value(''); this.draft = ''; this.slashManualOpen = false; this.attachments = []; this.sending = true; this.forceRefreshUntil = Date.now() + 8000;
     setShared(TARGET_KEY, target.address);
     const entry = makeSentEntry(this.nextMsgId++, target, text, files);
     this.sent.set(target.address, [...(this.sent.get(target.address) || []).slice(-9), entry]);
@@ -221,45 +216,46 @@ export default class Chat extends View {
     });
   }
 
-  openImageViewer(entry, ref) {
-    if (entry?.rel) openOverlay({ mod: 'chat-layout', props: { role: 'image-viewer', rel: entry.rel, label: entry.label || ref?.label || 'Image', src: entry.src || ref?.src || '' }, kind: 'dialog', width: 900, height: 640 });
-  }
+  openImageViewer(entry, ref) { if (entry?.rel) openOverlay({ mod: 'chat-layout', props: { role: 'image-viewer', rel: entry.rel, label: entry.label || ref?.label || 'Image', src: entry.src || ref?.src || '' }, kind: 'dialog', width: 900, height: 640 }); }
+  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), machine: art.machine || null }); run('layout.show', { id: 'artifact-pane' }); } }
+  openArtifactModal(art) { if (art?.path) { run('layout.hide', { id: 'artifact-pane' }); openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 }); } }
 
-  openArtifactViewer(art) {
-    if (art?.path) openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });
-  }
-
-  render() {
-    const t = theme();
-    const role = props()?.role;
+  render(_cx) {
+    const t = theme(), role = props()?.role;
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });
-    if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t });
+    if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t }, false);
+    if (role === 'artifact-sidebar') {
+      const art = shared(ARTIFACT_KEY) || null;
+      if (art?.path && `${art.path}|${art.machine || ''}` !== this.artifactLoadedKey && !checking()) this.loadArtifact(_cx, art, false);
+      return renderArtifactViewer({ view: this, t, art }, true);
+    }
+    if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'top') return renderTopBar({ t });
     const allAgents = agents(), allPanes = panes(), paneCountByTab = new Map();
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
-    const liveTerminals = terminals().filter((tm) => tm.state === 'live');
-    const paneMap = new Map(allPanes.map((p) => [p.pane, p]));
-    const channel = activeSpace();
+    const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
     const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
     const activeTarget = resolveTargetItem(channel, allItems, shared(TARGET_KEY), focused()?.terminal);
     const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget };
     if (role === 'sidebar') return renderSidebar(baseCtx);
     if (role === 'thread') return renderThreadBar(baseCtx);
     if (role === 'pane') return renderPaneHeader(baseCtx);
-    const nativeState = activeTarget?.address ? this.nativeData.get(activeTarget.address) : null;
-    const transcript = activeTarget?.address ? this.transcripts.get(activeTarget.address) : null;
-    const usingNativeTurns = Boolean(nativeState?.turns?.length);
+    const provider = detectProvider(activeTarget), nativeState = activeTarget?.address ? this.nativeData.get(activeTarget.address) : null;
+    const transcript = activeTarget?.address ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
+    const slashDet = detectSlashQuery(this.draft, this.slashManualOpen), slashKey = slashCacheKey(activeTarget, provider);
+    const slashOpen = Boolean(provider !== 'generic' && slashDet.open);
     const feedCtx = {
-      ...baseCtx, target: activeTarget, provider: detectProvider(activeTarget), nativeState, transcript,
-      usingNativeTurns, turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
+      ...baseCtx, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
+      turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
       targetMachine: activeTarget?.machine || (activeTarget?.address?.includes('/') ? activeTarget.address.split('/')[0] : null),
       canSend: Boolean((this.draft.trim() || this.attachments.length) && activeTarget && !this.sending),
+      slashOpen, slashLoading: this.slashCatalog.isLoading(slashKey),
+      slashItems: slashOpen ? filterSlashCommands(this.slashCatalog.getAny(slashKey), slashDet.query) : [],
     };
     return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden()
       .on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx))
-      .when(allItems.length > 0, (el) => el.child(renderFeedTabStrip(feedCtx)))
+      .child(renderFeedHeader(feedCtx)).when(allItems.length > 0, (el) => el.child(renderFeedTabStrip(feedCtx)))
       .child(renderStatusInspector(feedCtx) || div())
       .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(10).gap(12).children(buildFeedChildren(feedCtx)))
       .child(renderComposer(feedCtx));

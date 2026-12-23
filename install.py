@@ -17,6 +17,8 @@ BACKUP_TARGETS = (
     ("themes/tokyo-night.json", "file"),
     ("keys.json", "file"),
 )
+APP_INSTALL_SH = "https://releases.herdr.dev/app/install.sh"
+APP_INSTALL_PS1 = "https://releases.herdr.dev/app/install.ps1"
 
 
 def default_app_home() -> Path:
@@ -42,6 +44,17 @@ def find_herdr_app() -> str | None:
         if cand.is_file() and os.access(cand, os.X_OK):
             return str(cand)
     return None
+
+
+def install_herdr_app() -> str | None:
+    if os.name == "nt":
+        cmd = ["powershell", "-NoProfile", "-Command", f"irm {APP_INSTALL_PS1} | iex"]
+    else:
+        cmd = ["sh", "-c", f"curl -fsSL {APP_INSTALL_SH} | sh"]
+    proc = subprocess.run(cmd, check=False)
+    if proc.returncode != 0:
+        raise SystemExit(f"herdr-app installer exited with code {proc.returncode}")
+    return find_herdr_app()
 
 
 def make_backup(app_home: Path, backup_dir: Path) -> dict[str, dict[str, object]]:
@@ -99,8 +112,13 @@ def install_files(repo_dir: Path, app_home: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Install herdr-chat-layout safely with backup.")
     parser.add_argument("--skip-check", action="store_true", help="Skip running herdr-app check")
+    parser.add_argument("--install-app", action="store_true", help="Install herdr-app first if missing")
     parser.add_argument("--json", action="store_true", help="Print structured JSON summary")
     args = parser.parse_args(argv)
+
+    herdr_bin = find_herdr_app()
+    if not herdr_bin and args.install_app:
+        herdr_bin = install_herdr_app()
 
     repo_dir = Path(__file__).resolve().parent
     app_home = default_app_home()
@@ -119,7 +137,6 @@ def main(argv: list[str] | None = None) -> int:
     shutil.copy2(rollback_src, standalone_rollback)
 
     file_count = install_files(repo_dir, app_home)
-    herdr_bin = find_herdr_app()
     check_status = "skipped"
     check_output = ""
 
@@ -135,11 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         check_output = ((proc.stdout or "") + (proc.stderr or "")).strip()
         if proc.returncode != 0:
-            subprocess.run(
-                [sys.executable, str(rollback_src), str(backup_dir)],
-                env=env,
-                check=False,
-            )
+            subprocess.run([sys.executable, str(rollback_src), str(backup_dir)], env=env, check=False)
             if args.json:
                 print(json.dumps({
                     "ok": False,
