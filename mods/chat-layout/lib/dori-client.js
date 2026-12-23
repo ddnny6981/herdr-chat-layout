@@ -1,15 +1,56 @@
+import { cacheDoriAvatar, uploadFileToDoriHost } from './dori-media.js';
 import { DORI_INFO_KEY, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
-import { nowHHMM } from './format.js';
+import { fmtQuotedPath, nowHHMM } from './format.js';
 import { normalizeMachine } from './launcher.js';
+import { extractImages } from './media.js';
 
 const DEFAULT_INBOX = '~/.dori/inbox/gemini-mcp-inbound.jsonl';
 const DEFAULT_OUTBOX = '~/.dori/state/gemini-mcp-outbox.jsonl';
 
 const DETECT_PY = [
-  'import os,sys',
+  'import glob,json,os,re,sys,urllib.request',
   'h=os.path.expanduser("~/.dori")',
   'ok=os.path.isfile(os.path.join(h,"config.json")) and (os.path.isfile(os.path.join(h,"bin","gonow-mcp-inbound.ts")) or os.path.isfile(os.path.join(h,"inbox","gemini-mcp-inbound.jsonl")))',
-  'sys.stdout.write("YES" if ok else "NO")',
+  'if not ok: sys.stdout.write("NO"); sys.exit(0)',
+  'label,avatar_url,avatar_path="","",""',
+  'try:',
+  ' cfg=json.load(open(os.path.join(h,"config.json"),encoding="utf-8",errors="replace"))',
+  ' for k in ("botName","displayName","name","label"): v=cfg.get(k); label=str(v).strip() if not label and isinstance(v,str) and v.strip() else label',
+  'except Exception: pass',
+  'for mp in sorted(glob.glob(os.path.join(h,"*manifest*.json"))):',
+  ' try:',
+  '  m=json.load(open(mp,encoding="utf-8",errors="replace"))',
+  '  bu=((m.get("features") or {}).get("bot_user") or {})',
+  '  di=(m.get("display_information") or {})',
+  '  cand=str(bu.get("display_name") or di.get("name") or "").strip()',
+  '  if not label and cand: label=cand',
+  ' except Exception: pass',
+  'tok=""',
+  'ep=os.path.join(h,"env")',
+  'if os.path.isfile(ep):',
+  ' try:',
+  '  for line in open(ep,encoding="utf-8",errors="replace"):',
+  '   mm=re.match(r"^(?:export\\s+)?([A-Za-z0-9_]+)=(.*)$",line.strip())',
+  '   if mm and mm.group(1) in ("DORI_SLACK_TOKEN","SLACK_BOT_TOKEN") and not tok: tok=mm.group(2).strip().strip("\\x27\\"")',
+  ' except Exception: pass',
+  'if tok:',
+  ' try:',
+  '  at=json.loads(urllib.request.urlopen(urllib.request.Request("https://slack.com/api/auth.test",headers={"Authorization":f"Bearer {tok}"}),timeout=4).read().decode())',
+  '  if at.get("ok"):',
+  '   if not label and at.get("user"): label=str(at["user"]).strip()',
+  '   uid=at.get("user_id") or ""',
+  '   if uid:',
+  '    ui=json.loads(urllib.request.urlopen(urllib.request.Request(f"https://slack.com/api/users.info?user={uid}",headers={"Authorization":f"Bearer {tok}"}),timeout=4).read().decode())',
+  '    prof=((ui.get("user") or {}).get("profile") or {})',
+  '    avatar_url=str(prof.get("image_192") or prof.get("image_512") or "").strip()',
+  '    if not label: label=str(prof.get("display_name") or prof.get("real_name") or "").strip()',
+  ' except Exception: pass',
+  'exts=(".png",".jpg",".jpeg",".webp")',
+  'for pat in ("state/**/*avatar*","avatar.*","assets/*avatar*"):',
+  ' for ap in sorted(glob.glob(os.path.join(h,pat),recursive=True)):',
+  '  if os.path.isfile(ap) and "node_modules" not in ap and os.path.splitext(ap)[1].lower() in exts: avatar_path=ap; break',
+  ' if avatar_path: break',
+  'sys.stdout.write(json.dumps({"ok":True,"label":label or "Dori","avatarUrl":avatar_url,"avatarPath":avatar_path},ensure_ascii=False))',
 ].join('\n');
 
 const FETCH_PY = [
@@ -33,8 +74,28 @@ const APPEND_PY = [
 const runPy = async (exec, machine, script, args = [], timeout = 6000) => {
   const opts = machine ? { on: machine, timeout } : { timeout };
   for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-c', script, ...args], opts).catch(() => null);
+    const res = await exec(py, ['-B', '-c', script, ...args], opts).catch(() => null);
     if (res?.code === 0) return res;
+  }
+  return null;
+};
+
+const parseDetectOutput = (stdout) => {
+  const s = String(stdout || '').trim();
+  if (!s || s === 'NO') return null;
+  if (s === 'YES') return { ok: true, label: 'Dori', avatarUrl: '', avatarPath: '' };
+  try {
+    const obj = JSON.parse(s);
+    if (obj && obj.ok) {
+      return {
+        ok: true,
+        label: String(obj.label || 'Dori').trim() || 'Dori',
+        avatarUrl: String(obj.avatarUrl || '').trim(),
+        avatarPath: String(obj.avatarPath || '').trim(),
+      };
+    }
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) return null;
   }
   return null;
 };
@@ -47,14 +108,19 @@ export const discoverDoriHost = async ({ machinesList, appHome, readTextFile, ex
     try {
       const cfg = JSON.parse(rawCfg);
       if (cfg && typeof cfg === 'object' && cfg.inbox && cfg.outbox) {
-        return {
+        const info = {
           detected: true,
           machine: normalizeMachine(cfg.machine),
           label: String(cfg.label || 'Dori'),
           inbox: String(cfg.inbox),
           outbox: String(cfg.outbox),
+          avatarUrl: String(cfg.avatarUrl || ''),
+          avatarPath: String(cfg.avatarPath || ''),
+          avatarRel: '',
           waiting: false,
         };
+        info.avatarRel = await cacheDoriAvatar(info, { exec, appHome }).catch(() => '');
+        return info;
       }
     } catch (err) {
       if (!(err instanceof SyntaxError)) return { detected: false };
@@ -65,65 +131,70 @@ export const discoverDoriHost = async ({ machinesList, appHome, readTextFile, ex
   const candidates = [null];
   for (const m of Array.isArray(machinesList) ? machinesList : []) {
     const norm = normalizeMachine(m?.name);
-    if (norm && !candidateSet.has(norm)) {
-      candidateSet.add(norm);
-      candidates.push(norm);
-    }
+    if (norm && !candidateSet.has(norm)) { candidateSet.add(norm); candidates.push(norm); }
   }
   const lsRes = await hc(['machine', 'ls']).catch(() => null);
   if (lsRes?.code === 0) {
     for (const name of parseHcMachineList(lsRes.stdout)) {
-      if (!candidateSet.has(name)) {
-        candidateSet.add(name);
-        candidates.push(name);
-      }
+      if (!candidateSet.has(name)) { candidateSet.add(name); candidates.push(name); }
     }
   }
 
   const hits = await Promise.all(candidates.map(async (machine) => {
-    const res = await runPy(exec, machine, DETECT_PY, [], 4500);
-    return res?.stdout?.trim() === 'YES' ? machine : undefined;
+    const res = await runPy(exec, machine, DETECT_PY, [], 10000);
+    const meta = parseDetectOutput(res?.stdout);
+    return meta ? { machine, meta } : null;
   }));
-  const found = hits.find((x) => x !== undefined);
-  if (found === undefined) return { detected: false };
-  return {
+  const found = hits.find(Boolean);
+  if (!found) return { detected: false };
+  const info = {
     detected: true,
-    machine: found,
-    label: 'Dori',
+    machine: found.machine,
+    label: found.meta.label || 'Dori',
     inbox: DEFAULT_INBOX,
     outbox: DEFAULT_OUTBOX,
+    avatarUrl: found.meta.avatarUrl || '',
+    avatarPath: found.meta.avatarPath || '',
+    avatarRel: '',
     waiting: false,
   };
+  info.avatarRel = await cacheDoriAvatar(info, { exec, appHome }).catch(() => '');
+  return info;
 };
 
 export const fetchDoriThread = async (info, { exec }) => {
-  if (!info?.detected) return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: 'Dori 설정을 찾을 수 없습니다.', loading: false };
+  if (!info?.detected) return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: '채널 설정을 찾을 수 없습니다.', loading: false };
   const res = await runPy(exec, info.machine || null, FETCH_PY, [info.inbox || DEFAULT_INBOX, info.outbox || DEFAULT_OUTBOX], 7000);
-  if (!res?.stdout) {
-    return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: 'Dori 메시지 로그를 읽지 못했습니다.', loading: false };
-  }
+  if (!res?.stdout) return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: '메시지 로그를 읽지 못했습니다.', loading: false };
   try {
     const parsed = JSON.parse(res.stdout);
-    const merged = mergeDoriMessages(parsed.inbound, parsed.outbox);
-    return { raw: '', turns: merged.turns, waiting: merged.waiting, updatedAt: nowHHMM(), error: null, loading: false };
+    const merged = mergeDoriMessages(parsed.inbound, parsed.outbox, info.label || 'Dori');
+    const machine = info.machine || null;
+    const turns = merged.turns.map((tn) => ({ ...tn, images: extractImages(tn.text, '~/.dori', machine) }));
+    return { raw: '', turns, waiting: merged.waiting, updatedAt: nowHHMM(), error: null, loading: false };
   } catch (err) {
     return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: String(err?.message || err), loading: false };
   }
 };
 
 export const sendDoriMessage = async (info, text, files, { exec }) => {
-  if (!info?.detected) return { ok: false, error: 'Dori 채널이 감지되지 않았습니다.' };
+  if (!info?.detected) return { ok: false, error: '채널이 감지되지 않았습니다.' };
+  const landed = [];
+  for (const f of Array.isArray(files) ? files : []) {
+    if (!f?.path) continue;
+    const up = await uploadFileToDoriHost(info, f.path, { exec });
+    if (!up.ok) return { ok: false, restore: true, error: up.error || '파일 업로드에 실패했습니다.' };
+    landed.push(fmtQuotedPath(up.path));
+  }
   const parts = [];
   if (text) parts.push(text);
-  for (const f of Array.isArray(files) ? files : []) {
-    if (f?.path) parts.push(f.path);
-  }
+  if (landed.length > 0) parts.push(landed.join('\n'));
   const payload = parts.join('\n').trim();
   if (!payload) return { ok: false, error: '전송할 내용이 없습니다.' };
   const reqId = `herdr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   const res = await runPy(exec, info.machine || null, APPEND_PY, [info.inbox || DEFAULT_INBOX, reqId, payload], 8000);
   if (res?.stdout?.trim() === 'OK') return { ok: true, id: reqId };
-  return { ok: false, error: 'Dori 인박스 기록에 실패했습니다.' };
+  return { ok: false, error: '인박스 기록에 실패했습니다.' };
 };
 
 export const runInitDori = (cx, deps) => {
@@ -147,6 +218,9 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, sh
       const info = shared(DORI_INFO_KEY);
       const res = await fetchDoriThread(info, { exec });
       view.transcripts.set(address, res);
+      for (const tn of res.turns || []) {
+        for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
+      }
       if (info?.detected && Boolean(info.waiting) !== Boolean(res.waiting)) {
         setShared(DORI_INFO_KEY, { ...info, waiting: Boolean(res.waiting) });
       }

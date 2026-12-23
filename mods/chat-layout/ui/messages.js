@@ -4,7 +4,7 @@ import { alpha, shortTimeHHMM } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
 import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
-import { badge, dot, icon } from './primitives.js';
+import { badge, botAvatar, dot, icon } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
 const CAT_ICON = { read: '○', edit: '✎', command: '$', other: '·' };
@@ -110,7 +110,7 @@ export const buildFeedChildren = (ctx) => {
     const workEl = renderWorkBlock(view, `${target?.address || 'x'}-${idx}`, work, isLastLive, Boolean(text), t);
     children.push(
       h_flex().gap(10).items_start()
-        .child(icon(target?.program, t, 30))
+        .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, '✦', t) : icon(target?.program, t, 30))
         .child(v_flex().flex_1().min_w(0).gap(4)
           .child(h_flex().gap(6).items_center().flex_wrap()
             .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
@@ -161,7 +161,7 @@ export const buildFeedChildren = (ctx) => {
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {
     const wc = t.working || t.accent;
-    const label = target?.isDori ? 'Dori 응답을 기다리는 중…' : `${target?.name || '에이전트'} (${target?.address || ''}) 작업 진행 중…`;
+    const label = target?.isDori ? `${target?.name || 'Dori'} 응답을 기다리는 중…` : `${target?.name || '에이전트'} (${target?.address || ''}) 작업 진행 중…`;
     const verbose = Boolean(view.verboseMode);
     children.push(
       v_flex().gap(6).px(12).py(9).rounded(9)

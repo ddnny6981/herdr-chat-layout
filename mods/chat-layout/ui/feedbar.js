@@ -6,7 +6,7 @@ import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { badge, dot, headerDivider, miniStatusTag, statusPill, viewModeToggle } from './primitives.js';
+import { badge, botAvatar, dot, headerDivider, miniStatusTag, statusPill, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { pinBtn } from './sidebar-pins.js';
 
@@ -22,14 +22,15 @@ export const renderFeedHeader = (ctx) => {
     : ((target?.status === 'blocked' || Boolean(ctx.pendingPrompt))
       ? statusPill('blocked', t, '응답 대기')
       : ((view.sending || target?.status === 'working' || (isDori && transcript?.waiting))
-        ? statusPill('working', t, isDori ? 'Dori 응답 대기 중…' : '작업 진행 중…')
+        ? statusPill('working', t, isDori ? `${target.name || 'Dori'} 응답 대기 중…` : '작업 진행 중…')
         : null));
   const subtitle = isDori
     ? `${target.machine || 'local'} · ~/.dori direct channel`
     : (target ? [target.folder, target.branch, target.title].filter(Boolean).join(' · ') : `${tabItems.length} tabs`);
   return v_flex().h(66).flex_shrink(0).border_b(1).border_color(t.border)
     .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center()
-      .child(div().text_size(17).font_semibold().truncate().child(isDori ? '✦ Dori Direct' : '# ' + (channel?.name || '')))
+      .when(isDori, (e) => e.child(botAvatar(target.avatarRel, 24, '✦', t)))
+      .child(div().text_size(17).font_semibold().truncate().child(isDori ? `${target.name || 'Dori'} Direct` : '# ' + (channel?.name || '')))
       .when(isDori, (e) => e.child(badge(target.machine || 'local', t, true)))
       .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())

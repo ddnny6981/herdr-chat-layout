@@ -44,6 +44,15 @@ export const icon = (p, t, size = 30) =>
         : image(p.icon).size(size - 12)
     ));
 
+export const botAvatar = (avatarRel, size, fallbackChar, t) => {
+  const r = size >= 24 ? 6 : 4;
+  return avatarRel
+    ? image(avatarRel).size(size).rounded(r).flex_shrink(0)
+    : h_flex().size(size).rounded(r).flex_shrink(0).items_center().justify_center()
+        .bg(alpha(t.accent, 0.16)).text_size(Math.max(10, Math.round(size * 0.55)))
+        .text_color(t.accent).child(fallbackChar || '✦');
+};
+
 export const sectionLabel = (text, t) =>
   div().px(20).mt(16).mb(6).text_size(11).font_semibold().text_color(t.muted).child(text);
 

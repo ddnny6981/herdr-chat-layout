@@ -129,7 +129,7 @@ export const runSendMessage = (view, target, cx) => {
       if (target.isDori) {
         entry.status = res.ok ? 'sent' : 'error';
         entry.error = res.error || null;
-        if (!res.ok) notify({ title: 'Dori 전송 실패', body: entry.error, level: 'error' });
+        if (!res.ok) notify({ title: `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
       }
       if (res.restore) { view.ta?.set_value(text); view.draft = text; view.attachments = files; }
       if (res.ok) {

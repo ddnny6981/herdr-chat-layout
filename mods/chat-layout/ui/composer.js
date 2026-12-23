@@ -6,7 +6,7 @@ import { handlePasteAction } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
 import { alpha, statusColor } from '../lib/format.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
-import { badge, dot, icon } from './primitives.js';
+import { badge, botAvatar, dot, icon } from './primitives.js';
 import { renderSlashMenu } from './slash-menu.js';
 
 const pasteDeps = () => ({ appHome, checking, exec, fs, notify });
@@ -64,7 +64,7 @@ export const renderComposer = (ctx) => {
           h_flex().px(12).pt(8).pb(6).gap(7).items_center().min_w(0).border_b(1).border_color(alpha(t.border, 0.5))
             .child(div().text_size(11).font_semibold().text_color(t.muted).child('To'))
             .when(Boolean(target), (e) => e
-              .child(icon(target.program, t, 18))
+              .child(target.avatarRel ? botAvatar(target.avatarRel, 18, '✦', t) : icon(target.program, t, 18))
               .child(div().text_size(12).font_semibold().text_color(t.foreground).truncate().child(target.name))
               .child(badge(target.address, t, true))
               .when(target.isSubAgent, (el) => el.child(badge('SUB', t, false)))

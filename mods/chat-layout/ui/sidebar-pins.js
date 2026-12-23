@@ -6,7 +6,7 @@ import { TARGET_KEY } from '../lib/channels.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { badge, dot, miniStatusTag } from './primitives.js';
+import { badge, botAvatar, dot, miniStatusTag } from './primitives.js';
 
 export const closeBtn = (id, key, label, view, t, onConfirm) => {
   const confirming = view.isConfirming(key);
@@ -105,7 +105,7 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
         .border(1).border_color(isSel ? t.accent : alpha(t.border, 0.7))
         .hover((st) => st.bg(isSel ? t.selected : t.hover))
         .on_click((_e, cx) => view.selectItem(live, false, cx))
-        .child(live.isDori ? div().text_size(11).text_color(t.accent).child('✦') : dot(live.status, t))
+        .child(live.isDori ? botAvatar(live.avatarRel, 16, '✦', t) : dot(live.status, t))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : t.muted).child(live.name || live.tabLabel))
         .when(Boolean(tag), (e) => e.child(tag))
         .child(badge(shortAddr, t, isSel))

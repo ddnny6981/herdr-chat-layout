@@ -7,7 +7,7 @@ import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
 import { filterSidebarGroups, groupSessionsByMachine, isCollapsed, matchesDoriSearch, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
-import { badge, dot, miniStatusTag, sectionLabel } from './primitives.js';
+import { badge, botAvatar, dot, miniStatusTag, sectionLabel } from './primitives.js';
 import { closeBtn, pinBtn, renderPinnedSection, renderSubRow } from './sidebar-pins.js';
 
 export const renderSidebar = (ctx) => {
@@ -194,13 +194,13 @@ export const renderSidebar = (ctx) => {
         })))
       .when(!searching, (el) => el.child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, doriTarget, activeTarget, doriSelected }) || div()))
       .when(showDori, (el) => el
-        .child(sectionLabel('DORI DIRECT', t))
-        .child(h_flex().id('dori-direct-row').h(42).mx(8).px(9).gap(6).items_center().rounded(7).cursor_pointer()
+        .child(sectionLabel(`${String(doriTarget.name || 'Dori').toUpperCase()} DIRECT`, t))
+        .child(h_flex().id('dori-direct-row').h(44).mx(8).px(9).gap(7).items_center().rounded(7).cursor_pointer()
           .bg(doriSelected ? t.selected : alpha(t.accent, 0.1))
           .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
           .hover((st) => st.bg(doriSelected ? t.selected : alpha(t.accent, 0.18)))
           .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
-          .child(div().text_size(13).text_color(t.accent).child('✦'))
+          .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
           .child(v_flex().flex_1().min_w(0).gap(1)
             .child(h_flex().gap(5).items_center()
               .child(div().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))

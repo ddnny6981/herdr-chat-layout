@@ -8,7 +8,7 @@ import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, co
   describeSubTerminal, findNode, isRealAgent, resolveTargetItem, wantsTerminalView,
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
-import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
+import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
 import { nowHHMM } from './format.js';
 import { extractImages, mergeTurnMedia } from './media.js';
 import { parseScreenTranscript } from './transcript.js';
@@ -120,15 +120,17 @@ export const toggleExclusiveView = (view, cx) => {
 };
 
 export const stepAgentTarget = (view, cx, delta) => {
-  const all = agents().filter(isRealAgent);
-  if (!all.length) return;
-  const cur = getCurrentTarget();
-  const idx = cur ? all.findIndex((a) => a.address === cur.address) : -1;
-  const next = all[idx === -1 ? 0 : (idx + delta + all.length) % all.length];
-  const item = describeAgent(next, new Map(panes().map((p) => [p.pane, p])));
+  const paneMap = new Map(panes().map((p) => [p.pane, p]));
+  const agentItems = agents().filter(isRealAgent).map((a) => describeAgent(a, paneMap));
+  const doriInfo = shared(DORI_INFO_KEY);
+  const doriTarget = doriInfo?.detected ? makeDoriTarget(doriInfo) : null;
+  const item = pickNextAgentTarget(agentItems, doriTarget, getCurrentTarget()?.address, delta);
+  if (!item) return;
   setShared(TARGET_KEY, item.address);
-  run('space.select', { id: next.space });
-  run('tab.select', { id: next.tab });
+  if (!item.isDori) {
+    if (item.spaceId) run('space.select', { id: item.spaceId });
+    if (item.tabId) run('tab.select', { id: item.tabId });
+  }
   applyTargetView(view, item, cx);
   cx.notify();
 };

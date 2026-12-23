@@ -8,8 +8,10 @@ import {
   groupSessionsByMachine, isCollapsed, partitionSubItems, summarizeSpaceStatus, toggleCollapsed,
 } from '../mods/chat-layout/lib/sidebar-groups.js';
 import {
-  isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList,
+  isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList, pickNextAgentTarget,
 } from '../mods/chat-layout/lib/dori-state.js';
+import { sanitizeUploadName } from '../mods/chat-layout/lib/dori-media.js';
+import { fetchDoriThread, sendDoriMessage } from '../mods/chat-layout/lib/dori-client.js';
 
 test('groupSessionsByMachine separates local and remote sessions and keeps empty ready machines', () => {
   const groups = groupSessionsByMachine({
@@ -149,4 +151,68 @@ test('summarizeSpaceStatus aggregates blocked > working > done > idle and picks 
   const idle = summarizeSpaceStatus(sp, [{ address: 't9', tabId: 'tb-2', isAgent: false, status: 'idle' }], []);
   assert.equal(idle.aggStatus, 'idle');
   assert.equal(idle.agentCount, 0);
+});
+
+test('sanitizeUploadName cleans special chars while preserving extension', () => {
+  assert.equal(sanitizeUploadName('/tmp/스크린샷 (1).png'), '1.png');
+  assert.equal(sanitizeUploadName('C:\\dir\\my report final.pdf'), 'my_report_final.pdf');
+  assert.equal(sanitizeUploadName('/tmp/..hidden'), 'hidden');
+});
+
+test('sendDoriMessage uploads remote files before appending and restores on failure', async () => {
+  const calls = [];
+  const info = { detected: true, machine: 'host-a', label: 'DemoBot', inbox: '~/.dori/inbox/in.jsonl', outbox: '~/.dori/state/out.jsonl' };
+  const okRes = await sendDoriMessage(info, 'Please check', [{ path: '/tmp/shot.png' }], {
+    exec: async (_bin, args) => {
+      calls.push(args);
+      if (args.includes('host-a') && args.includes('/tmp/shot.png')) {
+        return { code: 0, stdout: '/home/bot/.dori/inbox/uploads/1-shot.png' };
+      }
+      return { code: 0, stdout: 'OK' };
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].at(-1), /1-shot\.png/);
+
+  const failRes = await sendDoriMessage(info, 'Try again', [{ path: '/tmp/missing.png' }], {
+    exec: async () => ({ code: 1, stderr: 'file not found' }),
+  });
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.restore, true);
+});
+
+test('fetchDoriThread extracts inline images and applies dynamic bot label', async () => {
+  const info = { detected: true, machine: 'host-a', label: 'HelperBot', avatarRel: 'data/chat-layout/dori-avatar.png' };
+  const target = makeDoriTarget(info);
+  assert.equal(target.name, 'HelperBot');
+  assert.equal(target.avatarRel, 'data/chat-layout/dori-avatar.png');
+  assert.equal(target.spaceName, 'HelperBot Direct');
+
+  const res = await fetchDoriThread(info, {
+    exec: async () => ({
+      code: 0,
+      stdout: JSON.stringify({
+        inbound: [JSON.stringify({ id: 'm1', text: 'Look at /home/bot/a.png', at: '2026-01-01T00:00:00Z' })],
+        outbox: [JSON.stringify({ replyTo: 'm1', text: 'Got it! ![out](/home/bot/b.jpg)', at: '2026-01-01T00:00:05Z' })],
+      }),
+    }),
+  });
+  assert.equal(res.turns.length, 2);
+  assert.equal(res.turns[0].images[0].kind, 'remote');
+  assert.equal(res.turns[0].images[0].machine, 'host-a');
+  assert.equal(res.turns[1].model, 'HelperBot');
+  assert.equal(res.turns[1].images[0].src, '/home/bot/b.jpg');
+});
+
+test('pickNextAgentTarget cycles forward and backward including Dori direct channel', () => {
+  const dori = { address: 'dori://host-a', isDori: true };
+  const a1 = { address: 't1', isAgent: true };
+  const a2 = { address: 'host-b/t2', isAgent: true };
+  assert.equal(pickNextAgentTarget([a1, a2], dori, 'dori://host-a', 1)?.address, 't1');
+  assert.equal(pickNextAgentTarget([a1, a2], dori, 'host-b/t2', 1)?.address, 'dori://host-a');
+  assert.equal(pickNextAgentTarget([a1, a2], dori, 't1', -1)?.address, 'dori://host-a');
+  assert.equal(pickNextAgentTarget([a1, a2], dori, 'dori://host-a', -1)?.address, 'host-b/t2');
+  assert.equal(pickNextAgentTarget([], dori, '', 1)?.address, 'dori://host-a');
+  assert.equal(pickNextAgentTarget([a1, a2], null, 't2', 1)?.address, 't1');
 });

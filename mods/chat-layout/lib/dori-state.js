@@ -5,12 +5,14 @@ export const isDoriAddress = (addr) => typeof addr === 'string' && addr.startsWi
 
 export const makeDoriTarget = (info) => {
   const machine = info?.machine ? String(info.machine).trim() : null;
+  const label = info?.label || 'Dori';
   return {
     address: machine ? `${DORI_PREFIX}${machine}` : `${DORI_PREFIX}local`,
     machine,
-    name: info?.label || 'Dori',
+    name: label,
+    avatarRel: info?.avatarRel || '',
     tabLabel: machine ? `direct · ${machine}` : 'direct · local',
-    spaceName: 'Dori Direct',
+    spaceName: `${label} Direct`,
     folder: '~/.dori',
     branch: null,
     title: null,
@@ -19,7 +21,7 @@ export const makeDoriTarget = (info) => {
     isSubAgent: false,
     status: info?.waiting ? 'working' : 'idle',
     seq: info?.updatedSeq || 0,
-    program: { name: 'Dori', agent: true },
+    program: { name: label, agent: true },
   };
 };
 
@@ -57,7 +59,7 @@ const parseJsonLines = (raw) => {
   return out;
 };
 
-export const mergeDoriMessages = (inboundLines, outboxLines) => {
+export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori') => {
   const inbound = parseJsonLines(inboundLines).filter((x) => x.id && x.text);
   const outbox = parseJsonLines(outboxLines).filter((x) => x.text);
   const repliesById = new Map();
@@ -91,7 +93,7 @@ export const mergeDoriMessages = (inboundLines, outboxLines) => {
         turns.push({
           role: 'agent',
           text: String(rep.text || ''),
-          model: 'Dori',
+          model: botLabel,
           at: String(rep.at || ''),
           work: [],
           media: [],
@@ -106,7 +108,7 @@ export const mergeDoriMessages = (inboundLines, outboxLines) => {
     turns.push({
       role: 'agent',
       text: String(rep.text || ''),
-      model: 'Dori',
+      model: botLabel,
       at: String(rep.at || ''),
       work: [],
       media: [],
@@ -116,4 +118,12 @@ export const mergeDoriMessages = (inboundLines, outboxLines) => {
   const lastIn = inbound.length > 0 ? inbound[inbound.length - 1] : null;
   const waiting = Boolean(lastIn && !(repliesById.get(String(lastIn.id))?.length));
   return { turns: turns.slice(-24), waiting, pendingCount };
+};
+
+export const pickNextAgentTarget = (agentItems = [], doriTarget = null, currentAddr = '', delta = 1) => {
+  const list = doriTarget ? [doriTarget, ...(agentItems || [])] : [...(agentItems || [])];
+  if (!list.length) return null;
+  const idx = currentAddr ? list.findIndex((it) => it?.address === currentAddr) : -1;
+  const nextIdx = idx === -1 ? (delta < 0 ? list.length - 1 : 0) : (idx + delta + list.length) % list.length;
+  return list[nextIdx];
 };
