@@ -2,6 +2,8 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, layouts, openOverlay, props, run, settings, shared, themes } from 'herdr';
 import { APPEARANCE_KEY } from '../lib/channels.js';
+import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
+import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
 
@@ -27,6 +29,11 @@ export const renderTopBar = (ctx) => {
       .child(div().size(9).rounded(99).bg(t.accent))
       .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(currentTheme))
       .when(apMode === 'system', (e) => e.child(div().text_size(9.5).text_color(t.dim).child('auto'))))
+    .child(h_flex().id('top-keys-btn').h(26).px(10).gap(5).items_center().rounded(6).cursor_pointer()
+      .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
+      .on_mouse_down('left', stopDrag)
+      .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 }))
+      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child('⌨ Keys')))
     .child(h_flex().id('top-mode-btn').h(26).px(10).gap(6).items_center().rounded(6).cursor_pointer()
       .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_mouse_down('left', stopDrag)
@@ -99,8 +106,11 @@ export const renderSwitcher = (ctx) => {
       .child(div().flex_1().text_size(12).text_color(t.foreground).child(label))
       .child(badge(kbd, t, false));
 
-  const body = view.switcherTab === 'theme'
-    ? v_flex().flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(4)
+  const toggleKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\');
+  const body = view.switcherTab === 'keys'
+    ? renderKeysSettings({ view, t })
+    : view.switcherTab === 'theme'
+    ? v_flex().id('sw-theme-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(4)
         .child(div().px(4).pt(2).pb(2).text_size(10).font_semibold().text_color(t.muted).child('APPEARANCE'))
         .child(h_flex().gap(4).px(2)
           .child(apBtn(null, 'System'))
@@ -114,7 +124,7 @@ export const renderSwitcher = (ctx) => {
         .children(darkThemes.map((th) => themeRow(th, th.name === darkSel)))
         .child(div().px(4).pt(8).pb(2).text_size(10).font_semibold().text_color(t.muted).child('LIGHT THEMES'))
         .children(lightThemes.map((th) => themeRow(th, th.name === lightSel)))
-    : v_flex().flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(6)
+    : v_flex().id('sw-mode-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(6)
         .child(div().px(6).pt(2).pb(2).text_size(10.5).font_semibold().text_color(t.muted).child('LAYOUTS'))
         .children(allLayouts.map((name) => {
           const selected = name === currentLayout;
@@ -129,7 +139,7 @@ export const renderSwitcher = (ctx) => {
         }))
         .child(div().px(6).pt(10).pb(2).text_size(10.5).font_semibold().text_color(t.muted).child('QUICK MODS & TOOLS'))
         .child(actionRow('sw-launch', 'Launch agent (멀티 머신)', '+', () => openLauncherOverlay(null)))
-        .child(actionRow('sw-toggle-view', feedHidden ? '채팅 화면으로 전환' : '터미널 화면으로 전환', 'Ctrl+Shift+\\', () => view.toggleChatTerminal()))
+        .child(actionRow('sw-toggle-view', feedHidden ? '채팅 화면으로 전환' : '터미널 화면으로 전환', toggleKey, () => view.toggleChatTerminal()))
         .child(actionRow('sw-new-chat', 'New Chat (herdr-chat)', 'mod', () => run('mod.open', { name: 'new-chat' })))
         .child(actionRow('sw-settings', 'Herdr Settings (Look)', 'Ctrl+,', () => run('app.settings', { section: 'look' })))
         .child(actionRow('sw-palette', 'Command Palette', 'Ctrl+Shift+P', () => run('app.palette')));
@@ -137,7 +147,8 @@ export const renderSwitcher = (ctx) => {
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(h_flex().px(10).py(8).gap(6).items_center().border_b(1).border_color(t.border)
       .child(tabBtn('theme', 'Theme'))
-      .child(tabBtn('mode', 'Mode / Layout'))
+      .child(tabBtn('mode', 'Mode'))
+      .child(tabBtn('keys', 'Keys'))
       .child(h_flex().id('sw-close').size(26).rounded(6).items_center().justify_center().cursor_pointer()
         .text_size(11).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => { if (overlayId) closeOverlay(overlayId); })

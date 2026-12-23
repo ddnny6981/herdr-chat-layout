@@ -1,11 +1,11 @@
 import { div } from 'gpui-kit';
-import { h_flex, v_flex } from 'gpui-base';
+import { Input, h_flex, v_flex } from 'gpui-base';
 import { machines, run, setAgentOrder, setShared, shared, spaces } from 'herdr';
 import { DEFAULT_AGENT_KEY, TARGET_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
-import { groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { filterSidebarGroups, groupSessionsByMachine, isCollapsed, matchesDoriSearch, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { badge, dot, miniStatusTag, sectionLabel } from './primitives.js';
 import { closeBtn, pinBtn, renderPinnedSection, renderSubRow } from './sidebar-pins.js';
@@ -20,13 +20,18 @@ export const renderSidebar = (ctx) => {
   const doriSelected = Boolean(activeTarget?.isDori);
   const pins = shared(PINNED_KEY) || [];
   const col = view.collapsed || (view.collapsed = new Map());
-  const machineGroups = groupSessionsByMachine({
+  const allMachineGroups = groupSessionsByMachine({
     machineList: machines(),
     spaceList: spaces(),
     allPanes,
     allAgents,
     liveTerminals,
   });
+  const searchQuery = String(view.sidebarQuery || '');
+  const { groups: machineGroups, active: searching } = filterSidebarGroups(allMachineGroups, searchQuery);
+  const showDori = Boolean(doriTarget && matchesDoriSearch(doriTarget, searchQuery));
+  const sq = searchQuery.trim().toLowerCase();
+  const blockedAgents = chatAgents.filter((a) => a.status === 'blocked' && (!sq || [a.address, a.pane_name, a.space_name, a.program?.name].some((v) => v && String(v).toLowerCase().includes(sq))));
 
   const chevron = (id, key, size, onToggle) => {
     const hidden = isCollapsed(col, key);
@@ -50,7 +55,7 @@ export const renderSidebar = (ctx) => {
   for (const mg of machineGroups) {
     const launchCtx = { machine: mg.name, spaceId: mg.spaces[0]?.space?.id || '' };
     const mKey = `m:${mg.id}`;
-    const mHidden = isCollapsed(col, mKey);
+    const mHidden = !searching && isCollapsed(col, mKey);
     const mStatus = mg.blockedCount > 0 ? 'blocked' : (mg.ready ? (mg.sessionCount > 0 ? 'done' : 'idle') : 'blocked');
     machineRows.push(
       h_flex().id(`m-hdr-${mg.id}`).h(30).mx(8).mt(6).px(6).gap(4).items_center().rounded(6)
@@ -150,8 +155,21 @@ export const renderSidebar = (ctx) => {
         .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => openLauncherOverlay(channel))
         .child('+')))
-    .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().pb(12)
-      .child(h_flex().id('sidebar-all-activity').px(20).mt(12).py(4).gap(10).items_center().text_color(t.muted).cursor_pointer()
+    .when(Boolean(view.sidebarSearchInput), (e) => e.child(
+      h_flex().flex_shrink(0).px(10).py(7).gap(5).items_center().border_b(1).border_color(alpha(t.border, 0.7))
+        .child(h_flex().flex_1().min_w(0).h(28).px(8).gap(5).items_center().rounded(6)
+          .bg(t.surface).border(1).border_color(searching ? t.accent : t.border)
+          .child(div().text_size(11).text_color(t.dim).child('⌕'))
+          .child(Input.new(view.sidebarSearchInput).flex_1().min_w(0).text_size(11.5).text_color(t.foreground).bg('#00000000'))
+          .when(searching, (x) => x.child(
+            div().id('sidebar-search-clear').px(3).rounded(4).cursor_pointer().text_size(10).text_color(t.muted)
+              .hover((st) => st.bg(t.hover).text_color(t.foreground))
+              .on_click((_ev, cx) => { view.sidebarQuery = ''; view.sidebarSearchInput?.set_value?.(''); cx.notify(); })
+              .child('✕')
+          )))
+    ))
+    .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).overflow_y_scrollbar().pb(12)
+      .child(h_flex().id('sidebar-all-activity').px(20).mt(10).py(4).gap(10).items_center().text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => {
           const first = chatAgents.find((a) => a.status === 'blocked');
@@ -160,9 +178,9 @@ export const renderSidebar = (ctx) => {
         .child(div().child('All activity'))
         .child(div().flex_1())
         .child(div().px(6).py(1).rounded(99).bg(chatAgents.some((a) => a.status === 'blocked') ? alpha(t.blocked, 0.25) : t.surface).text_size(11).text_color(chatAgents.some((a) => a.status === 'blocked') ? t.blocked : t.foreground).child(String(chatAgents.filter((a) => a.status === 'blocked').length))))
-      .when(chatAgents.some((a) => a.status === 'blocked'), (el) => el
+      .when(blockedAgents.length > 0, (el) => el
         .child(sectionLabel('NEEDS ANSWER', t))
-        .children(chatAgents.filter((a) => a.status === 'blocked').map((a) => {
+        .children(blockedAgents.map((a) => {
           const info = describeAgent(a, paneMap);
           return h_flex().id(`need-ans-${a.address}`).h(38).mx(8).mb(2).px(8).gap(6).items_center().rounded(6).cursor_pointer()
             .bg(alpha(t.blocked, 0.12)).border(1).border_color(alpha(t.blocked, 0.5))
@@ -174,8 +192,8 @@ export const renderSidebar = (ctx) => {
               .child(div().text_size(9.5).text_color(t.muted).truncate().child(`#${info.spaceName} · ${info.address}`)))
             .child(badge('ANSWER', t, false));
         })))
-      .child(renderPinnedSection({ view, t, col, machineGroups, doriTarget, activeTarget, doriSelected }) || div())
-      .when(Boolean(doriTarget), (el) => el
+      .when(!searching, (el) => el.child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, doriTarget, activeTarget, doriSelected }) || div()))
+      .when(showDori, (el) => el
         .child(sectionLabel('DORI DIRECT', t))
         .child(h_flex().id('dori-direct-row').h(42).mx(8).px(9).gap(6).items_center().rounded(7).cursor_pointer()
           .bg(doriSelected ? t.selected : alpha(t.accent, 0.1))
@@ -191,10 +209,13 @@ export const renderSidebar = (ctx) => {
           .when(doriTarget.status === 'working', (e) => e.child(dot('working', t)))
           .child(pinBtn('pin-dori', makeItemPin(doriTarget), isPinned(pins, pinKeyForItem(doriTarget)), t))))
       .child(sectionLabel('MACHINES', t))
+      .when(searching && machineGroups.length === 0 && !showDori && blockedAgents.length === 0, (el) => el.child(
+        div().px(14).py(16).text_size(11.5).text_color(t.dim).child('검색 결과가 없습니다.')
+      ))
       .children(machineRows))
     .child(h_flex().h(48).flex_shrink(0).px(16).gap(6).items_center().border_t(1).border_color(t.border)
       .child(dot(chatAgents.some((a) => a.status === 'blocked') ? 'blocked' : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done'), t))
-      .child(div().text_size(11).text_color(t.muted).child(`${machineGroups.length}M · ${chatAgents.length}A`))
+      .child(div().text_size(11).text_color(t.muted).child(`${allMachineGroups.length}M · ${chatAgents.length}A`))
       .when(chatAgents.some((a) => a.status === 'working'), (e) => e.child(
         div().px(5).py(1).rounded(4).bg(alpha(t.working || t.accent, 0.16)).text_size(9.5).font_semibold().text_color(t.working || t.accent)
           .child(`${chatAgents.filter((a) => a.status === 'working').length} 작업중`)

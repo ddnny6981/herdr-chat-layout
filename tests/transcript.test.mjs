@@ -4,6 +4,8 @@ import {
   categorizeTool,
   groupTurnParts,
   isScrollNearBottom,
+  isSentEntryReflected,
+  nextStickyAfterWheel,
   parseScreenTranscript,
   shouldFollowBottom,
   shouldStartWorkOpen,
@@ -45,6 +47,19 @@ test('sticky scroll respects manual scroll-up and force scroll', () => {
   assert.equal(shouldFollowBottom(false, false), false);
   assert.equal(shouldFollowBottom(false, true), true);
   assert.equal(shouldFollowBottom(true, false), true);
+  assert.equal(nextStickyAfterWheel(true, 10, 480, 500, 1000), false);
+  assert.equal(nextStickyAfterWheel(false, -10, 480, 500, 1000), true);
+  assert.equal(nextStickyAfterWheel(false, -10, 100, 500, 1000), false);
+  assert.equal(nextStickyAfterWheel(true, 0, 400, 500, 1000), true);
+});
+
+test('isSentEntryReflected deduplicates Dori and native user turns cleanly', () => {
+  const turns = [{ role: 'user', text: 'Check the   roadmap   status now' }];
+  assert.equal(isSentEntryReflected({ status: 'sent', text: 'Check the roadmap status now' }, turns, ''), true);
+  assert.equal(isSentEntryReflected({ status: 'sending', text: 'Check the roadmap status now' }, turns, ''), false);
+  assert.equal(isSentEntryReflected({ status: 'error', text: 'Check the roadmap status now' }, turns, ''), false);
+  assert.equal(isSentEntryReflected({ status: 'sent', text: 'Brand new prompt' }, turns, ''), false);
+  assert.equal(isSentEntryReflected({ status: 'sent', text: 'Screen only prompt' }, [], '  Screen only prompt\n'), true);
 });
 
 test('parseScreenTranscript strips footer and keeps user/agent turns', () => {

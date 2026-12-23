@@ -101,6 +101,7 @@ export const makeSentEntry = (id, target, text, files) => ({
 
 export const runSendMessage = (view, target, cx) => {
   if (!view.ta || view.sending) return;
+  if (view.attachments.some((a) => a.pending)) return;
   const text = view.ta.value().trim();
   const files = [...view.attachments];
   if (!text && !files.length) return;

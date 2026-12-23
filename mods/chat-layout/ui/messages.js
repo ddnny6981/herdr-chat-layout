@@ -1,9 +1,11 @@
 import { div, image } from 'gpui-kit';
-import { TextView, h_flex, v_flex } from 'gpui-base';
+import { h_flex, v_flex } from 'gpui-base';
 import { alpha, shortTimeHHMM } from '../lib/format.js';
+import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
-import { groupTurnParts, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
+import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, dot, icon } from './primitives.js';
+import { renderMarkdownBlocks } from './table-view.js';
 
 const CAT_ICON = { read: '○', edit: '✎', command: '$', other: '·' };
 
@@ -35,7 +37,7 @@ const renderImageStrip = (view, refs, keyPrefix, t) => {
 
 const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
   if (!work.length) return null;
-  const defaultOpen = shouldStartWorkOpen(isLive, hasAnswer);
+  const defaultOpen = shouldStartWorkOpen(isLive, hasAnswer) || Boolean(view.verboseMode && isLive);
   const isOpen = view.workToggles.has(blockId) ? view.workToggles.get(blockId) : defaultOpen;
   const summary = summarizeWorkBlock(work);
   return v_flex().w_full().min_w(0).rounded(7).border(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.raised, 0.5))
@@ -46,11 +48,11 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
         cx.notify();
       })
       .child(div().text_size(10).text_color(t.muted).child(isOpen ? '▾' : '▸'))
-      .when(isLive, (e) => e.child(dot('working', t).loop('opacity', { from: 0.35, to: 1, period: 1100 })))
+      .when(isLive, (e) => e.child(dot('working', t)))
       .child(div().text_size(10.5).font_medium().text_color(t.muted).child(summary || `${work.length} actions`)))
     .when(isOpen, (e) => e.child(
       v_flex().px(10).pb(7).pt(2).gap(3).border_t(1).border_color(alpha(t.border, 0.5))
-        .children(work.slice(-14).map((w) =>
+        .children(work.slice(view.verboseMode ? -24 : -14).map((w) =>
           h_flex().gap(6).items_center().min_w(0)
             .child(div().w(12).text_size(10).text_color(t.accent).child(CAT_ICON[w.category] || '·'))
             .child(div().text_size(10.5).font_medium().text_color(t.foreground).child(w.name))
@@ -60,15 +62,9 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, t) => {
 };
 
 export const buildFeedChildren = (ctx) => {
-  const { view, t, target, transcript, nativeState, usingNativeTurns, turns, targetMachine } = ctx;
+  const { view, t, target, transcript, nativeState, turns, targetMachine } = ctx;
   const sentForTarget = target?.address ? (view.sent.get(target.address) || []) : [];
-  const pendingSent = sentForTarget.filter((m) => {
-    if (m.status === 'sending' || m.status === 'error') return true;
-    const snippet = (m.text || m.attachments?.[0]?.name || '').slice(0, 40);
-    if (!snippet) return true;
-    if (usingNativeTurns && nativeState.turns.some((tn) => tn.role === 'user' && tn.text.includes(snippet))) return false;
-    return !(transcript?.raw && transcript.raw.includes(snippet));
-  });
+  const pendingSent = sentForTarget.filter((m) => !isSentEntryReflected(m, turns, transcript?.raw || ''));
 
   const children = [];
   if (transcript?.loading && turns.length === 0) {
@@ -126,7 +122,7 @@ export const buildFeedChildren = (ctx) => {
           .when(Boolean(workEl), (e) => e.child(workEl))
           .when(Boolean(text), (e) => e.child(
             div().w_full().min_w(0).px(12).py(9).rounded(9).bg(t.surface).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
-              .child(TextView.markdown(`turn-${target?.address || 'x'}-${idx}`, text).raw_html(false).selectable(true))
+              .child(renderMarkdownBlocks(`turn-${target?.address || 'x'}-${idx}`, text, t))
           ))
           .when(Boolean(artStrip), (e) => e.child(artStrip))
           .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
@@ -159,20 +155,44 @@ export const buildFeedChildren = (ctx) => {
     );
   }
 
+  const lastAgentTurn = [...turns].reverse().find((tn) => tn.role === 'agent');
+  const liveAct = target?.isDori ? { hasActivity: false } : extractLiveActivity(transcript?.raw || '', lastAgentTurn?.text || '');
   const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {
     const wc = t.working || t.accent;
     const label = target?.isDori ? 'Dori 응답을 기다리는 중…' : `${target?.name || '에이전트'} (${target?.address || ''}) 작업 진행 중…`;
+    const verbose = Boolean(view.verboseMode);
     children.push(
-      h_flex().gap(8).items_center().px(12).py(8).rounded(8)
-        .bg(alpha(wc, 0.1)).border(1).border_color(alpha(wc, 0.45))
-        .child(dot('working', t))
-        .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(label))
-          .when(Boolean(nativeState?.activeTodoPreview), (e) => e.child(
-            div().text_size(10.5).text_color(t.muted).truncate().child(`▸ ${nativeState.activeTodoPreview}`)
-          )))
+      v_flex().gap(6).px(12).py(9).rounded(9)
+        .bg(alpha(wc, 0.09)).border(1).border_color(alpha(wc, 0.45))
+        .child(h_flex().gap(8).items_center()
+          .child(dot('working', t))
+          .child(div().flex_1().min_w(0).text_size(11.5).font_semibold().text_color(t.foreground).truncate().child(label))
+          .when(verbose, (e) => e.child(badge('VERBOSE', t, true))))
+        .when(Boolean(nativeState?.activeTodoPreview), (e) => e.child(
+          div().text_size(10.5).text_color(t.muted).truncate().child(`▸ ${nativeState.activeTodoPreview}`)
+        ))
+        .when(verbose && Boolean(liveAct.thought), (e) => e.child(
+          div().px(8).py(4).rounded(6).bg(alpha(t.background, 0.6)).border(1).border_color(alpha(t.border, 0.5))
+            .text_size(10.5).italic().text_color(t.muted).child(`💭 ${liveAct.thought}`)
+        ))
+        .when(verbose && Boolean(liveAct.running), (e) => e.child(
+          div().px(8).py(4).rounded(6).bg(alpha(wc, 0.14)).border(1).border_color(alpha(wc, 0.35))
+            .text_size(10.5).font_medium().text_color(t.foreground).child(`⚙ ${liveAct.running}`)
+        ))
+        .when(verbose && Boolean(liveAct.actions?.length), (e) => e.child(
+          v_flex().px(8).py(5).gap(2).rounded(6).bg(alpha(t.background, 0.5)).border(1).border_color(alpha(t.border, 0.45))
+            .children(liveAct.actions.slice(-8).map((ln) => div().text_size(10).text_color(t.dim).truncate().child(`• ${ln}`)))
+        ))
+        .when(verbose && Boolean(liveAct.streamingText), (e) => e.child(
+          div().w_full().min_w(0).px(10).py(7).rounded(7).bg(t.surface).border(1).border_color(t.border)
+            .text_size(12).text_color(t.foreground)
+            .child(renderMarkdownBlocks(`live-stream-${target?.address || 'x'}`, liveAct.streamingText, t))
+        ))
+        .when(!verbose && Boolean(liveAct.running || liveAct.thought), (e) => e.child(
+          div().text_size(10.5).text_color(t.muted).truncate().child(liveAct.running || liveAct.thought)
+        ))
     );
   } else if (isWaitingAnswer) {
     const label = ctx.pendingPrompt?.kind === 'artifact-approval'
@@ -185,7 +205,7 @@ export const buildFeedChildren = (ctx) => {
         .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(label))
     );
   }
-  children.push(div().id('feed-bottom').h(1).flex_shrink(0));
+  children.push(div().id('feed-bottom').h(6).flex_shrink(0));
   view.bottomIndex = children.length - 1;
   return children;
 };

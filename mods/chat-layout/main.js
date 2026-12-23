@@ -1,9 +1,10 @@
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
-import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as appWindow } from 'herdr';
+import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as appWindow, writeTextFile } from 'herdr';
 import { isInteractionLocked, resolveActivePrompt } from './lib/answer-state.js';
 import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTerminalView } from './lib/channels.js';
+import { pasteClipboardImage } from './lib/clipboard.js';
 import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
@@ -17,9 +18,12 @@ import { ImageCacheManager } from './lib/media.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, detectSlashQuery, filterSlashCommands, slashCacheKey } from './lib/slash.js';
-import { isScrollNearBottom, shouldFollowBottom } from './lib/transcript.js';
+import { buildComposerBindings, defaultShortcutMap, hydrateChatShortcuts, syncComposerShortcuts } from './lib/shortcuts.js';
+import { nextStickyAfterWheel, shouldFollowBottom } from './lib/transcript.js';
 import { detectProvider, probeSlashCommands } from './providers/index.js';
-import { COMPOSER_KEYS, renderComposer } from './ui/composer.js';
+import { renderComposer } from './ui/composer.js';
+import { initKeySettings } from './ui/keys-settings.js';
+import { renderRightSidebar } from './ui/right-sidebar.js';
 import { renderAnswerCard } from './ui/answer-card.js';
 import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
@@ -34,10 +38,10 @@ import { openImageModal, renderArtifactViewer, renderImageViewer } from './ui/vi
 export default class Chat extends View {
   init(_props, cx) {
     Object.assign(this, {
-      sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(), answerDrafts: new Map(), collapsed: new Map(),
+      sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(), answerDrafts: new Map(), collapsed: new Map(), verboseMode: true,
       workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false, lastDoriPollAt: 0,
-      inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(),
-      bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
+      inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(), sidebarScroll: ScrollHandle.new(), sideScroll: ScrollHandle.new(),
+      sidebarQuery: '', appliedKeysVer: 0, bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
       lastAddr: null, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
       inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
       viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
@@ -47,12 +51,13 @@ export default class Chat extends View {
     this.slashCatalog = new SlashCatalog();
     const role = props()?.role;
     if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
+    if (role === 'switcher') initKeySettings(this, cx, { InputState, checking });
     if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
     if (role === 'image-viewer') initImageViewer(this, cx, props(), { appHome, exec, readTextFile, checking });
     if (role === 'artifact-sidebar' && !checking()) this.startArtifactSync(cx);
     if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
-    if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
+    if (role === 'sidebar') { this.sidebarSearchInput = InputState.new({ placeholder: '검색… (머신·워크스페이스·에이전트)' }); this.sidebarSearchInput.on('change', (_e, cx) => { this.sidebarQuery = this.sidebarSearchInput.value(); cx.notify(); }); if (!checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); } }
     if (!role || role === 'feed') this.initFeed(cx);
   }
 
@@ -68,8 +73,10 @@ export default class Chat extends View {
     });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; cx.notify(); });
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
-    cx.bind_keys(COMPOSER_KEYS);
+    this.ta.on('paste_other', (_e, cx) => pasteClipboardImage(this, cx, { appHome, checking, exec, fs, notify }));
+    cx.bind_keys(buildComposerBindings(defaultShortcutMap()));
     if (checking()) return;
+    hydrateChatShortcuts(this, cx, { appHome, checking, readTextFile, setShared, writeTextFile });
     hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
     const target = getCurrentTarget();
     if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
@@ -80,17 +87,13 @@ export default class Chat extends View {
     this.slashFilterInput.on('change', (_e, cx) => { this.slashFilter = this.slashFilterInput.value(); cx.notify(); });
     if (!checking()) this.loadSlashOverlay(cx, false);
   }
-
   loadSlashOverlay(cx, force = false) {
     const p = props() || {}, target = { address: p.address, cwd: p.cwd || '', machine: p.machine || null }, provider = String(p.provider || 'generic');
     this.slashOverlayLoading = true;
-    cx.spawn(async (cx) => {
-      try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); }
-      finally { this.slashOverlayLoading = false; cx.notify(); }
-    });
+    cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() { this.ta?.release?.(); this.scroll?.release?.(); this.artifactScroll?.release?.(); this.slashFilterInput?.release?.(); this.launcherFolderInput?.release?.(); }
+  async close() { [this.ta, this.scroll, this.artifactScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.sidebarSearchInput, this.keyEditInput].forEach((x) => x?.release?.()); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 
@@ -109,12 +112,10 @@ export default class Chat extends View {
   }
   scrollToBottom(cx, force = false) {
     if (!force && isInteractionLocked(this.answerDrafts, this.lastAddr)) { this.hasUnseenBelow = true; return; }
-    const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.();
-    if (off && vp && cs && cs.height > 0) this.stickToBottom = isScrollNearBottom(off.y, vp.height, cs.height);
     if (!shouldFollowBottom(this.stickToBottom, force)) { this.hasUnseenBelow = true; return; }
     this.stickToBottom = true; this.hasUnseenBelow = false;
     const snap = () => { if (this.bottomIndex >= 0) this.scroll.scroll_to_item(this.bottomIndex); };
-    snap(); cx?.timer?.after(80, snap); cx?.timer?.after(240, snap);
+    snap(); cx?.timer?.after(30, snap); cx?.timer?.after(140, snap); cx?.timer?.after(350, snap);
   }
 
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
@@ -133,26 +134,17 @@ export default class Chat extends View {
   stepTab(cx, delta) { stepTabTarget(this, cx, delta); }
 
   selectItem(item, openTerminal, cx) {
-    setShared(TARGET_KEY, item.address);
-    if (item.isDori) { applyTargetView(this, item, cx); return; }
-    if (openTerminal) {
-      if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; }
-      setOverride(item.address, item.isAgent ? 'terminal' : null);
-    }
-    if (item.spaceId) run('space.select', { id: item.spaceId });
-    if (item.tabId) run('tab.select', { id: item.tabId });
+    setShared(TARGET_KEY, item.address); if (item.isDori) { applyTargetView(this, item, cx); return; }
+    if (openTerminal) { if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; } setOverride(item.address, item.isAgent ? 'terminal' : null); }
+    if (item.spaceId) run('space.select', { id: item.spaceId }); if (item.tabId) run('tab.select', { id: item.tabId });
     applyTargetView(this, item, cx);
   }
-
   startNavLoop(cx) {
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
-        if (cmd === 'agent-prev') this.stepAgent(cx, -1); else if (cmd === 'agent-next') this.stepAgent(cx, 1);
-        else if (cmd === 'space-prev') this.stepSpace(cx, -1); else if (cmd === 'space-next') this.stepSpace(cx, 1);
-        else if (cmd === 'tab-prev') this.stepTab(cx, -1); else if (cmd === 'tab-next') this.stepTab(cx, 1);
-        else if (cmd === 'toggle-thread') this.toggleChatTerminal(cx);
-        cx.notify();
+        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx) };
+        nav[cmd]?.(); cx.notify();
       }
     });
   }
@@ -183,6 +175,7 @@ export default class Chat extends View {
   startPolling(cx) {
     cx.timer.every(1500, (cx) => {
       if (checking() || appWindow()?.visible === false) return;
+      syncComposerShortcuts(this, cx, shared);
       const target = getCurrentTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
       const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
@@ -191,7 +184,8 @@ export default class Chat extends View {
         return;
       }
       if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched); }
-      if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 4000 : 8000))) this.refreshNative(cx, target, switched, switched);
+      if (switched) this.stickToBottom = true;
+      if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 2500 : 8000))) this.refreshNative(cx, target, switched, switched);
       if (switched) this.refreshSlash(cx, target, false);
     });
   }
@@ -201,19 +195,14 @@ export default class Chat extends View {
   startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
   openImageViewer(entry, ref) {
-    const p = entry?.src || ref?.src || '';
-    if (!p && !entry?.rel) return;
-    if (entry?.rel) {
-      openImageModal({ rel: entry.rel, label: entry?.label || ref?.label || 'Image', src: p || entry.rel, machine: ref?.machine || null });
-      return;
-    }
+    const p = entry?.src || ref?.src || ''; if (!p && !entry?.rel) return;
+    if (entry?.rel) { openImageModal({ rel: entry.rel, label: entry?.label || ref?.label || 'Image', src: p || entry.rel, machine: ref?.machine || null }); return; }
     setShared(ARTIFACT_KEY, { path: p, name: entry?.label || ref?.label || 'Image', kind: 'image', session: getCurrentTarget()?.address || '', machine: ref?.machine || null, rel: '', pinned: true });
     run('layout.show', { id: 'artifact-pane' });
   }
   openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: getCurrentTarget()?.address || '', machine: art.machine || null, pinned: true }); run('layout.show', { id: 'artifact-pane' }); } }
   openArtifactModal(art) {
-    if (!art?.path) return;
-    run('layout.hide', { id: 'artifact-pane' });
+    if (!art?.path) return; run('layout.hide', { id: 'artifact-pane' });
     openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });
   }
 
@@ -222,7 +211,7 @@ export default class Chat extends View {
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });
     if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t }, false);
-    if (role === 'artifact-sidebar') return renderArtifactViewer({ view: this, t, art: shared(ARTIFACT_KEY) || null }, true);
+    if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, art: shared(ARTIFACT_KEY) || null });
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'launcher') return renderLauncherOverlay({ view: this, t });
     if (role === 'top') return renderTopBar({ t });
@@ -245,7 +234,7 @@ export default class Chat extends View {
       ...baseCtx, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
       turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
       targetMachine: activeTarget?.machine || (activeTarget?.address?.includes('/') ? activeTarget.address.split('/')[0] : null),
-      canSend: Boolean((this.draft.trim() || this.attachments.length) && activeTarget && !this.sending),
+      canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending),
       slashOpen, slashLoading: this.slashCatalog.isLoading(slashKey), artifactHidden: isHidden('artifact-pane'),
       slashItems: slashOpen ? filterSlashCommands(this.slashCatalog.getAny(slashKey), slashDet.query) : [],
       pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status),
@@ -254,7 +243,13 @@ export default class Chat extends View {
       .on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
       .child(renderFeedHeader(feedCtx)).when(allItems.length > 0 && !activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx)))
       .child(renderStatusInspector(feedCtx) || div())
-      .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(10).gap(12).children(buildFeedChildren(feedCtx)))
+      .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
+        .on_scroll_wheel((e, cx) => {
+          const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.();
+          const next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0);
+          if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; cx.notify(); }
+        })
+        .children(buildFeedChildren(feedCtx)))
       .when(Boolean(feedCtx.pendingPrompt), (el) => el.child(renderAnswerCard(feedCtx)))
       .child(renderComposer(feedCtx));
   }

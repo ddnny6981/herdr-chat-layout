@@ -154,3 +154,22 @@ export const isScrollNearBottom = (offsetY, viewportH, contentH, threshold = 28)
 };
 
 export const shouldFollowBottom = (stickToBottom, forceScroll) => Boolean(forceScroll || stickToBottom);
+
+export const nextStickyAfterWheel = (wasSticky, deltaY, offsetY, viewportH, contentH, threshold = 36) => {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return Boolean(wasSticky);
+  if (deltaY > 0 && contentH > viewportH + 4) return false;
+  if (deltaY < 0 && isScrollNearBottom(offsetY, viewportH, contentH, threshold)) return true;
+  return Boolean(wasSticky);
+};
+
+const normalizeMatchText = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+export const isSentEntryReflected = (entry, turns, rawScreen = '') => {
+  if (!entry || entry.status === 'sending' || entry.status === 'error') return false;
+  const snippet = normalizeMatchText(entry.text || entry.attachments?.[0]?.name || '').slice(0, 40);
+  if (!snippet) return false;
+  if (Array.isArray(turns) && turns.some((tn) => tn?.role === 'user' && normalizeMatchText(tn.text).includes(snippet))) {
+    return true;
+  }
+  return Boolean(rawScreen && normalizeMatchText(rawScreen).includes(snippet));
+};

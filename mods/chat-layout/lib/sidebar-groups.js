@@ -141,3 +141,39 @@ export const partitionSubItems = (tabItems = [], subItems = []) => {
   }
   return { byParent, ungrouped };
 };
+
+const normQ = (q) => String(q || '').trim().toLowerCase();
+const hitAny = (q, vals) => vals.some((v) => v && String(v).toLowerCase().includes(q));
+
+export const matchesDoriSearch = (doriTarget, query) => {
+  const q = normQ(query);
+  if (!q) return Boolean(doriTarget);
+  if (!doriTarget) return false;
+  return hitAny(q, ['dori', '도리', doriTarget.name, doriTarget.machine, doriTarget.address]);
+};
+
+export const filterSidebarGroups = (machineGroups = [], query = '') => {
+  const q = normQ(query);
+  if (!q) return { groups: machineGroups, active: false };
+  const out = [];
+  for (const mg of machineGroups) {
+    const machineHit = hitAny(q, [mg.label, mg.name]);
+    if (machineHit) {
+      out.push(mg);
+      continue;
+    }
+    const spaces = (mg.spaces || []).filter(({ space, tabItems, subItems }) =>
+      hitAny(q, [space?.name, space?.folder])
+      || (tabItems || []).some((it) => hitAny(q, [it.name, it.address, it.folder, it.branch, it.tabLabel, it.program?.name]))
+      || (subItems || []).some((it) => hitAny(q, [it.name, it.address, it.title]))
+    );
+    const orphanAgents = (mg.orphanAgents || []).filter(({ info, children }) =>
+      hitAny(q, [info?.name, info?.address, info?.folder, info?.branch, info?.program?.name])
+      || (children || []).some((ch) => hitAny(q, [ch.name, ch.address, ch.title]))
+    );
+    if (spaces.length > 0 || orphanAgents.length > 0) {
+      out.push({ ...mg, spaces, orphanAgents });
+    }
+  }
+  return { groups: out, active: true };
+};

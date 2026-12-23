@@ -57,3 +57,40 @@ export const sameArtifactRef = (a, b) => {
     && (a.rel || '') === (b.rel || '')
     && Boolean(a.pinned) === Boolean(b.pinned);
 };
+
+export const buildInspectorBundle = ({ target, nativeState, loading = false, provider = 'generic' } = {}) => {
+  if (!target?.address) {
+    return {
+      address: '', label: '', folder: '', machine: null, provider: 'generic', loading: false,
+      todos: [], todoDone: 0, todoTotal: 0, goal: null, plan: null,
+      liveSubagents: [], hcLanes: [], recentSubagents: [], swarm: null,
+    };
+  }
+  const st = nativeState || {};
+  const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+  const todos = Array.isArray(st.todos) ? st.todos : [];
+  return {
+    address: target.address,
+    label: target.name || target.address,
+    folder: target.folder || '',
+    machine,
+    provider,
+    loading: Boolean(loading),
+    todos,
+    todoDone: st.todoDone ?? todos.filter((x) => x?.status === 'done').length,
+    todoTotal: st.todoTotal ?? todos.length,
+    goal: st.goal || null,
+    plan: st.plan || null,
+    liveSubagents: Array.isArray(st.liveSubagents) ? st.liveSubagents : [],
+    hcLanes: Array.isArray(st.hcLanes) ? st.hcLanes : [],
+    recentSubagents: Array.isArray(st.recentSubagents) ? st.recentSubagents : [],
+    swarm: st.swarm || null,
+  };
+};
+
+export const nextSidebarToggle = ({ hidden, currentTab, clickedTab }) => {
+  const tab = clickedTab || 'artifacts';
+  if (hidden) return { show: true, tab };
+  if ((currentTab || 'artifacts') === tab) return { show: false, tab };
+  return { show: true, tab };
+};

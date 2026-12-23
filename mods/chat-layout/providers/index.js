@@ -34,11 +34,13 @@ const loadProbeScript = async (provider) => {
   let src = await readTextFile(`${dir}/${provider}_probe.py`);
   if (src && provider === 'agy') {
     const helper = await readTextFile(`${dir}/agy_transcript.py`);
+    const swarm = await readTextFile(`${dir}/agy_swarm.py`);
     if (helper) {
       const stripped = src
         .replace(/^sys\.path\.insert\(.*$/m, '')
-        .replace(/^from agy_transcript import .*$/m, '');
-      src = `${helper}\n${stripped}`;
+        .replace(/^from agy_transcript import .*$/m, '')
+        .replace(/^from agy_swarm import .*$/m, '');
+      src = `${helper}\n${swarm || ''}\n${stripped}`;
     }
   }
   if (src) scriptCache.set(provider, src);
@@ -96,6 +98,7 @@ export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildre
     recentSubagents: [],
     turns: [],
     artifacts: [],
+    swarm: null,
   };
   const hcMap = new Map();
   for (const ln of base.hcLanes || []) {

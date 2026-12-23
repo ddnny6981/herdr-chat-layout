@@ -2,10 +2,10 @@ import {
   agents, checking, focused, hc, layout, panes, readTextFile, setShared, shared, spaces, terminals,
 } from 'herdr';
 import {
-  buildArtifactListBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
+  buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
 } from './artifact-state.js';
 import {
-  ARTIFACT_KEY, ARTIFACT_LIST_KEY, TARGET_KEY, buildChannelItems, collectLiveChildren,
+  ARTIFACT_KEY, ARTIFACT_LIST_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, buildChannelItems, collectLiveChildren,
   describeSubTerminal, findNode,
 } from './channels.js';
 import { baseName } from './format.js';
@@ -37,6 +37,7 @@ export const publishSessionArtifacts = (
 ) => {
   if (!target?.address) {
     setShared(ARTIFACT_LIST_KEY, buildArtifactListBundle({ target: null }));
+    setShared(INSPECTOR_DATA_KEY, buildInspectorBundle({ target: null }));
     if (shared(ARTIFACT_KEY) != null) setShared(ARTIFACT_KEY, null);
     return;
   }
@@ -46,8 +47,11 @@ export const publishSessionArtifacts = (
   }
   const provider = detectProvider(target);
   const items = nativeState?.artifacts || [];
-  const bundle = buildArtifactListBundle({ target, items, loading, provider });
-  setShared(ARTIFACT_LIST_KEY, bundle);
+  setShared(ARTIFACT_LIST_KEY, buildArtifactListBundle({ target, items, loading, provider }));
+  if (nativeState || loading || shared(INSPECTOR_DATA_KEY)?.address !== target.address) {
+    setShared(INSPECTOR_DATA_KEY, buildInspectorBundle({ target, nativeState, loading, provider }));
+  }
+  const bundle = shared(ARTIFACT_LIST_KEY);
   const prevArt = shared(ARTIFACT_KEY);
   const nextArt = reconcileSessionArtifact({
     sessionAddr: target.address,

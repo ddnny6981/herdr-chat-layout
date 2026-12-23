@@ -1,5 +1,5 @@
 import { div, image } from 'gpui-kit';
-import { TextView, h_flex, v_flex } from 'gpui-base';
+import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, openOverlay, props, run, setShared, settings, shared } from 'herdr';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash } from '../lib/format.js';
@@ -8,6 +8,7 @@ import {
 } from '../lib/image-zoom.js';
 import { IMG_EXT_RE } from '../lib/media.js';
 import { badge } from './primitives.js';
+import { renderMarkdownBlocks } from './table-view.js';
 
 const uiScale = () => {
   const z = Number(settings()?.zoom);
@@ -204,7 +205,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       .when(Boolean(path) && !imgMode && view.artifactLoading, (e) => e.child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…')))
       .when(Boolean(path) && !imgMode && Boolean(view.artifactError), (e) => e.child(div().text_size(12).text_color(t.blocked).child(view.artifactError)))
       .when(Boolean(path) && !imgMode && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (e) => e.child(
-        v_flex().w_full().min_w(0).child(TextView.markdown(mdId, bodyText).raw_html(false).selectable(true))
+        v_flex().w_full().min_w(0).child(renderMarkdownBlocks(mdId, bodyText, t))
       ))
       .when(Boolean(path) && !imgMode && !view.artifactLoading && !view.artifactError && !bodyText, (e) => e.child(
         div().text_size(12).text_color(t.dim).child('빈 파일입니다.')

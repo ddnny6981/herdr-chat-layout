@@ -7,6 +7,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from agy_swarm import collect_swarm
 from agy_transcript import IMG_EXTS, parse_steps, reduce_transcript
 
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
@@ -258,7 +259,7 @@ def main():
         "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl,
         "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl),
         "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths),
-        "pendingPrompt": pending_prompt,
+        "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir),
     }))
 
 

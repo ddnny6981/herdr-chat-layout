@@ -1,51 +1,50 @@
+import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
+import { appHome, checking, exec, notify, shared } from 'herdr';
+import { handlePasteAction } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
 import { alpha, statusColor } from '../lib/format.js';
+import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { badge, dot, icon } from './primitives.js';
 import { renderSlashMenu } from './slash-menu.js';
 
-const NAV_KEYS = [
-  ['alt-shift-up', 'chat_layout_agent_prev'], ['alt-shift-down', 'chat_layout_agent_next'],
-  ['alt-[', 'chat_layout_tab_prev'], ['alt-]', 'chat_layout_tab_next'],
-  ['ctrl-shift-tab', 'chat_layout_tab_prev'], ['ctrl-tab', 'chat_layout_tab_next'],
-  ['ctrl-shift-pageup', 'chat_layout_space_prev'], ['ctrl-shift-pagedown', 'chat_layout_space_next'],
-  ['ctrl-shift-\\', 'chat_layout_toggle_thread'],
-];
-
-export const COMPOSER_KEYS = [
-  ...[['enter', 'chat_layout_send'], ['escape', 'chat_layout_blur'], ...NAV_KEYS]
-    .map(([keystroke, action]) => ({ keystroke, action, context: 'ChatLayoutComposer > Input' })),
-  ...[
-    ['up', 'chat_layout_slash_up'], ['down', 'chat_layout_slash_down'],
-    ['tab', 'chat_layout_slash_tab'], ['enter', 'chat_layout_slash_enter'],
-    ['escape', 'chat_layout_slash_esc'], ...NAV_KEYS,
-  ].map(([keystroke, action]) => ({ keystroke, action, context: 'ChatLayoutSlashMenu > Input' })),
-];
+const pasteDeps = () => ({ appHome, checking, exec, fs, notify });
 
 export const renderComposer = (ctx) => {
   const { view, t, target, canSend, provider, slashOpen } = ctx;
+  const toggleRaw = shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\';
+  const toggleHint = formatKeystroke(toggleRaw);
   const attachmentChips = view.attachments.length > 0
-    ? h_flex().px(12).pt(8).pb(4).gap(6).flex_wrap().border_b(1).border_color(alpha(t.border, 0.4))
+    ? h_flex().px(12).pt(8).pb(6).gap(8).flex_wrap().items_end().border_b(1).border_color(alpha(t.border, 0.4))
         .children(view.attachments.map((att) => {
           const cached = att.cacheKey ? view.imgCache.get(att.cacheKey) : null;
-          const thumbReady = att.isImage && cached?.status === 'ready' && cached.rel;
-          return h_flex().id('att-chip-' + att.id).p(4).pr(6).gap(6).items_center().rounded(7)
+          const thumbReady = att.isImage && !att.pending && cached?.status === 'ready' && cached.rel;
+          const removeBtn = div().id('att-rm-' + att.id).px(4).py(1).rounded(4).cursor_pointer().text_size(9.5).text_color(t.muted)
+            .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+            .on_click((_e, cx) => {
+              view.attachments = view.attachments.filter((x) => x.id !== att.id);
+              cx.notify();
+            })
+            .child('✕');
+          if (att.isImage) {
+            return v_flex().id('att-chip-' + att.id).w(88).rounded(8).overflow_hidden()
+              .bg(t.raised).border(1).border_color(att.pending ? alpha(t.accent, 0.6) : t.border)
+              .child(thumbReady
+                ? div().id('att-thumb-' + att.id).w(88).h(60).overflow_hidden().cursor_pointer()
+                    .on_click(() => view.openImageViewer(cached, { label: att.name, src: att.path }))
+                    .child(image(cached.rel).w(88).h(60))
+                : h_flex().w(88).h(60).items_center().justify_center().bg(alpha(t.background, 0.65))
+                    .child(div().text_size(14).text_color(t.muted).child(att.pending ? '⏳' : '🖼')))
+              .child(h_flex().px(5).py(3).gap(3).items_center().border_t(1).border_color(alpha(t.border, 0.6))
+                .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.foreground).child(att.pending ? '저장 중…' : att.name))
+                .child(removeBtn));
+          }
+          return h_flex().id('att-chip-' + att.id).px(7).py(4).gap(5).items_center().rounded(7)
             .bg(t.raised).border(1).border_color(t.border)
-            .when(thumbReady, (e) => e.child(
-              div().id('att-thumb-' + att.id).size(36).rounded(5).overflow_hidden().cursor_pointer()
-                .on_click(() => view.openImageViewer(cached, { label: att.name, src: att.path }))
-                .child(image(cached.rel).w(36).h(36))
-            ))
-            .when(!thumbReady, (e) => e.child(div().pl(4).text_size(11).text_color(t.muted).child(att.isImage ? '🖼' : '📎')))
+            .child(div().text_size(11).text_color(t.muted).child('📎'))
             .child(div().max_w(160).truncate().text_size(11).text_color(t.foreground).child(att.name))
-            .child(div().id('att-rm-' + att.id).px(4).py(1).rounded(4).cursor_pointer().text_size(10).text_color(t.muted)
-              .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
-              .on_click((_e, cx) => {
-                view.attachments = view.attachments.filter((x) => x.id !== att.id);
-                cx.notify();
-              })
-              .child('✕'));
+            .child(removeBtn);
         }))
     : null;
 
@@ -81,6 +80,7 @@ export const renderComposer = (ctx) => {
             .key_context(slashOpen ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
             .on_action('chat_layout_send', (_e, cx) => view.send(cx))
             .on_action('chat_layout_blur', () => view.ta?.blur())
+            .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps()))
             .on_action('chat_layout_slash_up', (_e, cx) => view.moveSlashSel(-1, cx))
             .on_action('chat_layout_slash_down', (_e, cx) => view.moveSlashSel(1, cx))
             .on_action('chat_layout_slash_tab', (_e, cx) => view.confirmSlashSel(cx, false))
@@ -112,7 +112,7 @@ export const renderComposer = (ctx) => {
                 .on_click((_e, cx) => view.toggleSlashMenu(cx))
                 .child('/')
             ))
-            .child(div().text_size(10.5).text_color(t.dim).truncate().child('/ 커맨드 · Enter 전송 · Shift+Enter 줄바꿈 · Ctrl+Shift+\\ 전환'))
+            .child(div().text_size(10.5).text_color(t.dim).truncate().child(`Ctrl+V 이미지 · / 커맨드 · Enter 전송 · ${toggleHint} 전환`))
             .child(div().flex_1())
             .child(h_flex().id('send-btn').px(12).py(4).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(canSend ? t.solid : t.raised)
