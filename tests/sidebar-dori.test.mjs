@@ -103,7 +103,7 @@ test('isCollapsed, toggleCollapsed, and partitionSubItems handle nesting and def
   assert.deepEqual(ungrouped.map((x) => x.address), ['s3']);
 });
 
-test('pins toggle, deduplicate, and resolve live items across spaces, agents, and Dori', () => {
+test('pins toggle, deduplicate, and exclude always-top direct channel entries', () => {
   const sp = { id: 'sp-1', name: 'main', machine: null };
   const t1 = { address: 't1', name: 'AGY', machine: null, spaceName: 'main', status: 'idle' };
   const sub1 = { address: 's1', name: 'helper', parentAddress: 't1', machine: null, status: 'working' };
@@ -116,15 +116,15 @@ test('pins toggle, deduplicate, and resolve live items across spaces, agents, an
   res = togglePinList(res.next, makeItemPin(dori));
   res = togglePinList(res.next, { key: 'item:gone', kind: 'item', id: 'gone', label: 'gone' });
   assert.equal(isPinned(res.next, pinKeyForSpace(sp)), true);
-  assert.equal(isPinned(res.next, pinKeyForItem(dori)), true);
-  assert.equal(normalizePins([...res.next, makeItemPin(t1)]).length, 5);
+  assert.equal(isPinned(res.next, pinKeyForItem(dori)), false);
+  assert.equal(normalizePins([...res.next, makeItemPin(t1)]).length, 4);
 
   const rows = resolvePinnedRows(res.next, {
     machineGroups: [{ spaces: [{ space: sp, tabItems: [t1], subItems: [sub1] }], orphanAgents: [] }],
     doriTarget: dori,
   });
   assert.deepEqual(rows.map((r) => r.pin.key), [
-    pinKeyForSpace(sp), pinKeyForItem(t1), pinKeyForItem(sub1), pinKeyForItem(dori),
+    pinKeyForSpace(sp), pinKeyForItem(t1), pinKeyForItem(sub1),
   ]);
 
   const unpinned = togglePinList(res.next, makeItemPin(t1));

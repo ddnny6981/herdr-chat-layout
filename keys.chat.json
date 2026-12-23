@@ -9,6 +9,7 @@
     "alt-]": "chat-layout.tab-next",
     "ctrl-shift-tab": "chat-layout.tab-prev",
     "ctrl-tab": "chat-layout.tab-next",
-    "ctrl-shift-i": "chat-layout.focus-input"
+    "ctrl-shift-i": "chat-layout.focus-input",
+    "alt-v": "chat-layout.voice-toggle"
   }
 }

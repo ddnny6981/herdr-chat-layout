@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
-import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, terminals, theme, window as appWindow, writeTextFile } from 'herdr';
+import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window as appWindow, writeTextFile } from 'herdr';
 import { isInteractionLocked, resolveActivePrompt } from './lib/answer-state.js';
 import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem, wantsTerminalView } from './lib/channels.js';
 import { pasteClipboardImage } from './lib/clipboard.js';
@@ -14,12 +14,14 @@ import { baseName } from './lib/format.js';
 import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
 import { hydratePins } from './lib/pins.js';
+import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates } from './lib/mentions.js';
 import { ImageCacheManager } from './lib/media.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, detectSlashQuery, filterSlashCommands, slashCacheKey } from './lib/slash.js';
 import { buildComposerBindings, defaultShortcutMap, hydrateChatShortcuts, syncComposerShortcuts } from './lib/shortcuts.js';
 import { nextStickyAfterWheel, shouldFollowBottom } from './lib/transcript.js';
+import { toggleVoiceInput } from './lib/voice.js';
 import { detectProvider, probeSlashCommands } from './providers/index.js';
 import { renderComposer } from './ui/composer.js';
 import { initKeySettings } from './ui/keys-settings.js';
@@ -45,7 +47,7 @@ export default class Chat extends View {
       lastAddr: null, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
       inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
       viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
-      slashManualOpen: false, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '',
+      slashManualOpen: false, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '', mentionManualOpen: false, mentionSel: 0, voiceState: 'idle', voiceBackend: null,
     });
     this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking });
     this.slashCatalog = new SlashCatalog();
@@ -67,7 +69,7 @@ export default class Chat extends View {
     this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
-      this.draft = this.ta.value(); this.slashSel = 0; this.slashTop = 0;
+      this.draft = this.ta.value(); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0;
       if (this.draft.startsWith('/')) this.refreshSlash(cx, getCurrentTarget(), false);
       cx.notify();
     });
@@ -166,6 +168,7 @@ export default class Chat extends View {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
         if (cmd === 'focus' || cmd === 'focus-input') this.focusComposer(cx);
+        else if (cmd === 'voice-toggle') toggleVoiceInput(this, cx, { appHome, checking, exec, readTextFile, notify });
         else if (cmd === 'refresh') { const cur = getCurrentTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
         cx.notify();
       }
@@ -229,9 +232,11 @@ export default class Chat extends View {
     const transcript = activeTarget?.address ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
     const slashDet = detectSlashQuery(this.draft, this.slashManualOpen), slashKey = slashCacheKey(activeTarget, provider);
     const slashOpen = Boolean(provider !== 'generic' && slashDet.open);
+    const mentionDet = detectSpaceMention(this.draft, this.mentionManualOpen), mentionOpen = Boolean(activeTarget?.isDori && mentionDet.open);
+    const mentionItems = mentionOpen ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList: spaces(), allPanes, allAgents, liveTerminals }), mentionDet.query) : [];
     const livePrompt = activeTarget?.isDori ? null : detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw });
     const feedCtx = {
-      ...baseCtx, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
+      ...baseCtx, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, mentionDet, mentionOpen, mentionItems,
       turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
       targetMachine: activeTarget?.machine || (activeTarget?.address?.includes('/') ? activeTarget.address.split('/')[0] : null),
       canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending),

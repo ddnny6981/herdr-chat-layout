@@ -82,7 +82,7 @@ export const renderFeedHeader = (ctx) => {
           .child(div().text_size(11).text_color(t.muted).child(view.readingAddr === target.address ? '…' : '↻'))
           .when(Boolean(transcript?.updatedAt), (el) => el.child(div().text_size(10).text_color(t.dim).child(transcript.updatedAt)))
       ))
-      .when(Boolean(target?.address), (e) => e.child(
+      .when(!isDori && Boolean(target?.address), (e) => e.child(
         pinBtn('hdr-pin', makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)
       ))
       .when(!isDori, (e) => e

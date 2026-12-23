@@ -10,7 +10,7 @@ const DEFAULT_OUTBOX = '~/.dori/state/gemini-mcp-outbox.jsonl';
 const DETECT_PY = [
   'import glob,json,os,re,sys,urllib.request',
   'h=os.path.expanduser("~/.dori")',
-  'ok=os.path.isfile(os.path.join(h,"config.json")) and (os.path.isfile(os.path.join(h,"bin","gonow-mcp-inbound.ts")) or os.path.isfile(os.path.join(h,"inbox","gemini-mcp-inbound.jsonl")))',
+  'ok=os.path.isfile(os.path.join(h,"config.json")) and (bool(glob.glob(os.path.join(h,"bin","*-mcp-inbound.*"))) or os.path.isfile(os.path.join(h,"inbox","gemini-mcp-inbound.jsonl")))',
   'if not ok: sys.stdout.write("NO"); sys.exit(0)',
   'label,avatar_url,avatar_path="","",""',
   'try:',

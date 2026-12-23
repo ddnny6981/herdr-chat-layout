@@ -1,18 +1,22 @@
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, notify, shared } from 'herdr';
+import { appHome, checking, exec, notify, readTextFile, shared } from 'herdr';
 import { handlePasteAction } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
 import { alpha, statusColor } from '../lib/format.js';
+import { insertMention, moveMentionSel } from '../lib/mentions.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
+import { toggleVoiceInput } from '../lib/voice.js';
+import { renderMentionMenu } from './mention-menu.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
 import { renderSlashMenu } from './slash-menu.js';
 
 const pasteDeps = () => ({ appHome, checking, exec, fs, notify });
+const voiceDeps = () => ({ appHome, checking, exec, readTextFile, notify });
 
 export const renderComposer = (ctx) => {
-  const { view, t, target, canSend, provider, slashOpen } = ctx;
+  const { view, t, target, canSend, provider, slashOpen, mentionOpen, mentionItems = [], mentionDet } = ctx;
   const toggleRaw = shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\';
   const toggleHint = formatKeystroke(toggleRaw);
   const attachmentChips = view.attachments.length > 0
@@ -50,8 +54,9 @@ export const renderComposer = (ctx) => {
 
   return v_flex().w_full().min_w(0)
     .when(slashOpen, (e) => e.child(renderSlashMenu(ctx)))
+    .when(Boolean(mentionOpen), (e) => e.child(renderMentionMenu(ctx)))
     .child(
-      v_flex().id('composer-drop').mx(18).mb(14).mt(slashOpen ? 0 : 6).rounded(10)
+      v_flex().id('composer-drop').mx(18).mb(14).mt((slashOpen || mentionOpen) ? 0 : 6).rounded(10)
         .border(1).border_color(view.inputFocused ? t.accent : t.input)
         .bg(t.surface)
         .on_drop((e, cx) => {
@@ -77,15 +82,16 @@ export const renderComposer = (ctx) => {
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .child(
           div().id('composer-box').w_full().min_w(0)
-            .key_context(slashOpen ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
+            .key_context((slashOpen || mentionOpen) ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
             .on_action('chat_layout_send', (_e, cx) => view.send(cx))
             .on_action('chat_layout_blur', () => view.ta?.blur())
             .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps()))
-            .on_action('chat_layout_slash_up', (_e, cx) => view.moveSlashSel(-1, cx))
-            .on_action('chat_layout_slash_down', (_e, cx) => view.moveSlashSel(1, cx))
-            .on_action('chat_layout_slash_tab', (_e, cx) => view.confirmSlashSel(cx, false))
-            .on_action('chat_layout_slash_enter', (_e, cx) => view.confirmSlashSel(cx, true))
-            .on_action('chat_layout_slash_esc', (_e, cx) => view.closeSlashMenu(cx))
+            .on_action('chat_layout_voice_toggle', (_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
+            .on_action('chat_layout_slash_up', (_e, cx) => mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx))
+            .on_action('chat_layout_slash_down', (_e, cx) => mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx))
+            .on_action('chat_layout_slash_tab', (_e, cx) => mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false))
+            .on_action('chat_layout_slash_enter', (_e, cx) => mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, true))
+            .on_action('chat_layout_slash_esc', (_e, cx) => { if (mentionOpen) { view.mentionManualOpen = false; cx.notify(); } else view.closeSlashMenu(cx); })
             .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1))
             .on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
             .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1))
@@ -103,6 +109,14 @@ export const renderComposer = (ctx) => {
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => pickAndAttachFiles(view, cx))
               .child('+ Attach'))
+            .child(h_flex().id('voice-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
+              .bg(view.voiceState === 'recording' ? alpha(t.blocked, 0.22) : (view.voiceState === 'transcribing' ? alpha(t.accent, 0.16) : t.raised))
+              .border(1).border_color(view.voiceState === 'recording' ? t.blocked : (view.voiceState === 'transcribing' ? t.accent : t.border))
+              .text_size(11).font_medium()
+              .text_color(view.voiceState === 'recording' ? t.blocked : (view.voiceState === 'transcribing' ? t.accent : t.muted))
+              .hover((st) => st.bg(t.hover).text_color(t.foreground))
+              .on_click((_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
+              .child(view.voiceState === 'recording' ? '● 녹음 중' : (view.voiceState === 'transcribing' ? '변환 중…' : '🎤')))
             .when(provider !== 'generic', (e) => e.child(
               h_flex().id('slash-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
                 .bg(slashOpen ? t.selected : t.raised)
@@ -112,7 +126,16 @@ export const renderComposer = (ctx) => {
                 .on_click((_e, cx) => view.toggleSlashMenu(cx))
                 .child('/')
             ))
-            .child(div().text_size(10.5).text_color(t.dim).truncate().child(`Ctrl+V 이미지 · / 커맨드 · Enter 전송 · ${toggleHint} 전환`))
+            .when(Boolean(target?.isDori), (e) => e.child(
+              h_flex().id('mention-btn').px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
+                .bg(mentionOpen ? t.selected : t.raised)
+                .border(1).border_color(mentionOpen ? t.accent : t.border)
+                .text_size(11).font_semibold().text_color(mentionOpen ? t.accent : t.muted)
+                .hover((st) => st.bg(t.hover).text_color(t.foreground))
+                .on_click((_e, cx) => { view.mentionManualOpen = !view.mentionManualOpen; view.mentionSel = 0; cx.notify(); })
+                .child('#')
+            ))
+            .child(div().text_size(10.5).text_color(t.dim).truncate().child(target?.isDori ? 'Ctrl+V 이미지 · # 채널 태그 · @ 파일 · Enter 전송' : `Ctrl+V 이미지 · / 커맨드 · Enter 전송 · ${toggleHint} 전환`))
             .child(div().flex_1())
             .child(h_flex().id('send-btn').px(12).py(4).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(canSend ? t.solid : t.raised)

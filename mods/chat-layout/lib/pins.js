@@ -30,6 +30,7 @@ export const normalizePins = (list) => {
     if (!raw || typeof raw !== 'object') continue;
     const kind = raw.kind === 'space' ? 'space' : (raw.kind === 'item' ? 'item' : '');
     const id = String(raw.id || '').trim();
+    if (id.startsWith('dori://')) continue;
     const key = kind && id ? `${kind}:${id}` : '';
     if (!key || seen.has(key)) continue;
     seen.add(key);
@@ -59,13 +60,10 @@ export const togglePinList = (list, entry) => {
   return { next: normalizePins([...cur, { ...entry, key }]), pinned: true };
 };
 
-export const resolvePinnedRows = (pins, { machineGroups = [], doriTarget = null } = {}) => {
+export const resolvePinnedRows = (pins, { machineGroups = [] } = {}) => {
   const norm = normalizePins(pins);
   if (norm.length === 0) return [];
   const liveByKey = new Map();
-  if (doriTarget?.address) {
-    liveByKey.set(pinKeyForItem(doriTarget), { kind: 'item', live: doriTarget });
-  }
   for (const mg of machineGroups) {
     for (const { space, tabItems, subItems } of mg.spaces || []) {
       const spKey = pinKeyForSpace(space);

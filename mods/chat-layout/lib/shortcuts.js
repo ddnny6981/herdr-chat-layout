@@ -11,6 +11,7 @@ export const SHORTCUT_DEFS = [
   { id: 'chat-layout.tab-prev', label: '이전 탭', composerAction: 'chat_layout_tab_prev', defaults: ['alt-[', 'ctrl-shift-tab'] },
   { id: 'chat-layout.tab-next', label: '다음 탭', composerAction: 'chat_layout_tab_next', defaults: ['alt-]', 'ctrl-tab'] },
   { id: 'chat-layout.focus-input', label: '채팅 입력창 포커스', composerAction: null, defaults: ['ctrl-shift-i'] },
+  { id: 'chat-layout.voice-toggle', label: '음성 입력 시작 / 중지', composerAction: 'chat_layout_voice_toggle', defaults: ['alt-v'] },
 ];
 
 const MANAGED_IDS = new Set(SHORTCUT_DEFS.map((d) => d.id));

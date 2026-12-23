@@ -141,6 +141,18 @@ export const renderSidebar = (ctx) => {
     }
   }
 
+  const sectionToggle = (id, key, label, count, accent = false) => {
+    const hidden = !searching && isCollapsed(col, key);
+    return h_flex().id(id).px(14).pt(12).pb(3).gap(5).items_center().cursor_pointer()
+      .on_click((_e, cx) => { toggleCollapsed(col, key); cx.notify(); })
+      .child(div().text_size(9.5).text_color(t.muted).child(hidden ? '▸' : '▾'))
+      .child(div().flex_1().text_size(10).font_semibold().text_color(accent ? t.accent : t.muted).child(label))
+      .child(badge(String(count), t, accent));
+  };
+  const needsHidden = !searching && isCollapsed(col, 'sec:needs-answer');
+  const directHidden = !searching && isCollapsed(col, 'sec:direct');
+  const machinesHidden = !searching && isCollapsed(col, 'sec:machines');
+
   return v_flex().size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
     .child(h_flex().h(64).flex_shrink(0).px(20).items_center().gap(4).border_b(1).border_color(t.border)
@@ -179,8 +191,8 @@ export const renderSidebar = (ctx) => {
         .child(div().flex_1())
         .child(div().px(6).py(1).rounded(99).bg(chatAgents.some((a) => a.status === 'blocked') ? alpha(t.blocked, 0.25) : t.surface).text_size(11).text_color(chatAgents.some((a) => a.status === 'blocked') ? t.blocked : t.foreground).child(String(chatAgents.filter((a) => a.status === 'blocked').length))))
       .when(blockedAgents.length > 0, (el) => el
-        .child(sectionLabel('NEEDS ANSWER', t))
-        .children(blockedAgents.map((a) => {
+        .child(sectionToggle('sec-needs-hdr', 'sec:needs-answer', 'NEEDS ANSWER', blockedAgents.length, true))
+        .when(!needsHidden, (x) => x.children(blockedAgents.map((a) => {
           const info = describeAgent(a, paneMap);
           return h_flex().id(`need-ans-${a.address}`).h(38).mx(8).mb(2).px(8).gap(6).items_center().rounded(6).cursor_pointer()
             .bg(alpha(t.blocked, 0.12)).border(1).border_color(alpha(t.blocked, 0.5))
@@ -191,11 +203,11 @@ export const renderSidebar = (ctx) => {
               .child(div().text_size(11.5).font_semibold().text_color(t.foreground).truncate().child(info.name))
               .child(div().text_size(9.5).text_color(t.muted).truncate().child(`#${info.spaceName} · ${info.address}`)))
             .child(badge('ANSWER', t, false));
-        })))
-      .when(!searching, (el) => el.child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, doriTarget, activeTarget, doriSelected }) || div()))
+        }))))
+      .when(!searching, (el) => el.child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, activeTarget, doriSelected }) || div()))
       .when(showDori, (el) => el
-        .child(sectionLabel(`${String(doriTarget.name || 'Dori').toUpperCase()} DIRECT`, t))
-        .child(h_flex().id('dori-direct-row').h(44).mx(8).px(9).gap(7).items_center().rounded(7).cursor_pointer()
+        .child(sectionToggle('sec-direct-hdr', 'sec:direct', `${String(doriTarget.name || 'Dori').toUpperCase()} DIRECT`, 1, true))
+        .when(!directHidden, (x) => x.child(h_flex().id('dori-direct-row').h(44).mx(8).px(9).gap(7).items_center().rounded(7).cursor_pointer()
           .bg(doriSelected ? t.selected : alpha(t.accent, 0.1))
           .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
           .hover((st) => st.bg(doriSelected ? t.selected : alpha(t.accent, 0.18)))
@@ -206,13 +218,13 @@ export const renderSidebar = (ctx) => {
               .child(div().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
               .child(badge(doriTarget.machine || 'local', t, true)))
             .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : 'Direct channel · ~/.dori')))
-          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t)))
-          .child(pinBtn('pin-dori', makeItemPin(doriTarget), isPinned(pins, pinKeyForItem(doriTarget)), t))))
-      .child(sectionLabel('MACHINES', t))
-      .when(searching && machineGroups.length === 0 && !showDori && blockedAgents.length === 0, (el) => el.child(
-        div().px(14).py(16).text_size(11.5).text_color(t.dim).child('검색 결과가 없습니다.')
-      ))
-      .children(machineRows))
+          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
+      .child(sectionToggle('sec-machines-hdr', 'sec:machines', 'MACHINES', machineGroups.length))
+      .when(!machinesHidden, (x) => x
+        .when(searching && machineGroups.length === 0 && !showDori && blockedAgents.length === 0, (el) => el.child(
+          div().px(14).py(16).text_size(11.5).text_color(t.dim).child('검색 결과가 없습니다.')
+        ))
+        .children(machineRows)))
     .child(h_flex().h(48).flex_shrink(0).px(16).gap(6).items_center().border_t(1).border_color(t.border)
       .child(dot(chatAgents.some((a) => a.status === 'blocked') ? 'blocked' : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done'), t))
       .child(div().text_size(11).text_color(t.muted).child(`${allMachineGroups.length}M · ${chatAgents.length}A`))
