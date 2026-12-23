@@ -1,5 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { filterSwarmState } from '../lib/artifact-state.js';
 import { alpha } from '../lib/format.js';
 import { badge, dot } from './primitives.js';
 
@@ -10,8 +11,9 @@ const phaseDot = (phase) => {
   return 'idle';
 };
 
-export const renderSwarmDrawer = (st, t, fullHeight = false) => {
-  const sw = st?.swarm;
+export const renderSwarmDrawer = (st, t, fullHeight = false, query = '') => {
+  const sw = filterSwarmState(st?.swarm, query);
+  const searching = Boolean(String(query || '').trim());
   if (!sw) {
     return v_flex().px(14).py(8).bg(fullHeight ? t.background : alpha(t.background, 0.7))
       .when(!fullHeight, (e) => e.border_t(1).border_color(alpha(t.border, 0.6)))
@@ -38,6 +40,9 @@ export const renderSwarmDrawer = (st, t, fullHeight = false) => {
       .when(Boolean(sw.goal?.line), (e) => e.child(
         div().text_size(10.5).text_color(t.muted).child(sw.goal.line)
       )))
+    .when(searching && sw.matchCount === 0, (e) => e.child(
+      div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('검색 결과가 없습니다.')
+    ))
     .when(threads.length > 0, (e) => e.child(
       v_flex().gap(4)
         .child(div().text_size(9.5).font_semibold().text_color(t.dim).child('THREADS & GOALS'))
@@ -70,7 +75,7 @@ export const renderSwarmDrawer = (st, t, fullHeight = false) => {
     .when(board.length > 0, (e) => e.child(
       v_flex().gap(3)
         .child(div().text_size(9.5).font_semibold().text_color(t.dim).child('RECENT BOARD'))
-        .children(board.slice(-5).map((b) =>
+        .children(board.slice(searching ? -15 : -5).map((b) =>
           h_flex().px(8).py(3).gap(6).items_center().rounded(5).bg(alpha(t.surface, 0.55))
             .child(badge(`#${b.seq} ${b.agent}`, t, false))
             .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(b.preview))

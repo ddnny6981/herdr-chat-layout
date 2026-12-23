@@ -115,3 +115,41 @@ export const filterArtifactItems = (items = [], query = '', kindFilter = 'all') 
     return hay.includes(q);
   });
 };
+
+export const filterTodoItems = (todos = [], query = '') => {
+  const list = Array.isArray(todos) ? todos : [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((it) =>
+    [it?.title, it?.status].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+};
+
+export const filterSubagentItems = (items = [], query = '') => {
+  const list = Array.isArray(items) ? items : [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((it) =>
+    [it?.name, it?.role, it?.category, it?.model, it?.address, it?.status, it?.detail, it?.kind]
+      .filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+};
+
+export const filterSwarmState = (swarm, query = '') => {
+  if (!swarm) return null;
+  const q = String(query || '').trim().toLowerCase();
+  const threads = Array.isArray(swarm.threads) ? swarm.threads : [];
+  const members = Array.isArray(swarm.members) ? swarm.members : [];
+  const board = Array.isArray(swarm.recentBoard) ? swarm.recentBoard : [];
+  if (!q) return { ...swarm, threads, members, recentBoard: board, matchCount: threads.length + members.length + board.length };
+  const fThreads = threads.filter((th) =>
+    [th?.title, th?.goal, ...(Array.isArray(th?.tasks) ? th.tasks : [])].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+  const fMembers = members.filter((m) =>
+    [m?.name, m?.phase, m?.model, m?.task, m?.role].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+  const fBoard = board.filter((b) =>
+    [b?.agent, b?.preview, b?.seq != null ? `#${b.seq}` : ''].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+  return { ...swarm, threads: fThreads, members: fMembers, recentBoard: fBoard, matchCount: fThreads.length + fMembers.length + fBoard.length };
+};
