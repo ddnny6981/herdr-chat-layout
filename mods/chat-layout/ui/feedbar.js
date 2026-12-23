@@ -4,6 +4,7 @@ import { run } from 'herdr';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { badge, dot, headerDivider, viewModeToggle } from './primitives.js';
+import { openLauncherOverlay } from './launcher.js';
 
 export const renderFeedHeader = (ctx) => {
   const { view, t, channel, target, transcript, tabItems } = ctx;
@@ -120,6 +121,6 @@ export const renderFeedTabStrip = (ctx) => {
     .child(h_flex().id('feed-new-tab').px(8).py(4).rounded(7).cursor_pointer()
       .border(1).border_color(t.border).bg(t.surface).text_size(11.5).text_color(t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .on_click(() => run('tab.new', channel ? { space: channel.id } : {}))
+      .on_click(() => openLauncherOverlay(channel))
       .child('+'));
 };

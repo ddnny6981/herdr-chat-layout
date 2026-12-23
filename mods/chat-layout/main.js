@@ -2,7 +2,7 @@ import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
 import {
-  agents, appHome, checking, exec, focused, nextCommand, notify, openOverlay,
+  agents, appHome, checking, exec, focused, knownAgents, nextCommand, notify, openOverlay,
   panes, props, readTextFile, run, setShared, shared, terminals, theme,
   window as appWindow,
 } from 'herdr';
@@ -17,6 +17,7 @@ import {
   confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu,
 } from './lib/slash-actions.js';
 import { baseName } from './lib/format.js';
+import { initLauncherState } from './lib/launcher.js';
 import { ImageCacheManager } from './lib/media.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, detectSlashQuery, filterSlashCommands, slashCacheKey } from './lib/slash.js';
@@ -25,6 +26,7 @@ import { detectProvider, probeSlashCommands } from './providers/index.js';
 import { COMPOSER_KEYS, renderComposer } from './ui/composer.js';
 import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
+import { renderLauncherOverlay } from './ui/launcher.js';
 import { buildFeedChildren } from './ui/messages.js';
 import { renderSidebar } from './ui/sidebar.js';
 import { renderSlashOverlay } from './ui/slash-menu.js';
@@ -50,6 +52,7 @@ export default class Chat extends View {
     if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
     if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
     if (role === 'slash-picker') this.initSlashOverlay(cx);
+    if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking });
     if (role === 'sidebar' && !checking()) { this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (!role || role === 'feed') this.initFeed(cx);
   }
@@ -86,7 +89,7 @@ export default class Chat extends View {
     });
   }
 
-  async close() { this.ta?.release?.(); this.scroll?.release?.(); this.artifactScroll?.release?.(); this.slashFilterInput?.release?.(); }
+  async close() { this.ta?.release?.(); this.scroll?.release?.(); this.artifactScroll?.release?.(); this.slashFilterInput?.release?.(); this.launcherFolderInput?.release?.(); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 
@@ -231,6 +234,7 @@ export default class Chat extends View {
       return renderArtifactViewer({ view: this, t, art }, true);
     }
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
+    if (role === 'launcher') return renderLauncherOverlay({ view: this, t });
     if (role === 'top') return renderTopBar({ t });
     const allAgents = agents(), allPanes = panes(), paneCountByTab = new Map();
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);

@@ -5,6 +5,7 @@ import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { detectProvider } from '../providers/index.js';
 import { badge, dot, headerDivider, icon, viewModeToggle } from './primitives.js';
+import { openLauncherOverlay } from './launcher.js';
 
 export const renderThreadBar = (ctx) => {
   const { view, t, channel, activeTarget, tabItems, subItems, paneCountByTab } = ctx;
@@ -71,7 +72,7 @@ export const renderThreadBar = (ctx) => {
       .child(h_flex().id('th-new-tab').size(26).items_center().justify_center().rounded(6).cursor_pointer()
         .border(1).border_color(t.border).bg(t.raised).text_size(13).text_color(t.muted)
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run('tab.new', channel ? { space: channel.id } : {}))
+        .on_click(() => openLauncherOverlay(channel))
         .child('+'))
       .child(headerDivider(t))
       .child(viewModeToggle('th', true, (mode, cx) => view.setViewMode(mode, cx), t)))

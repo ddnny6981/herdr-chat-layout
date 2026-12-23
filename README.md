@@ -4,6 +4,7 @@ Neutral, portable chat + native terminal layout and mod for **`herdr-app`** powe
 
 ## Features
 
+- **Multi-Machine Agent & Terminal Launcher**: click any **`+`** button (sidebar, Chat tab strip, Terminal header) or **Mode → Launch agent** to choose which connected **`hc`** machine runs the new agent or plain terminal, select a new or existing space + optional working folder, and pick from that machine's live installed agents (`knownAgents({ on: machine })`).
 - **Pixel-Locked `[ Chat | Term ]` Exclusive Toggle**: coding agents (`program.agent === true`) open in full-width Chat view, while plain shells and non-agent OSC 7501 programs default to full-width interactive native Terminal view and stay excluded from `DIRECT MESSAGES`. Both headers share the exact same top row (`46px`) with a fixed-width segmented `[ Chat | Term ]` toggle pinned to the far right (separated by a divider from `End` / `Close tab`), so flipping views never shifts the toggle under your cursor.
 - **Dynamic `/` Slash Commands (Chat & Terminal)**: discovers built-in commands plus host and project skills/prompts/commands (`AGY`, `Codex`, `OmO`, `Claude`) dynamically on both local and remote `hc` machines. Type `/` (or click `/`) in the Chat composer for live autocomplete (`↑↓` select, `Tab` insert, `Enter` run, `Esc` close), or click `/` in the Terminal header to send a slash command directly to the active terminal.
 - **Scrollable Artifact Sidebar + Modal Switch**: clicking an artifact link or `Artifacts & Images` entry opens a resizable, vertically scrollable right-hand Artifact Sidebar (`artifact-pane`). Switch anytime between **`⤢ 모달`** (dialog) and **`◫ 사이드바`** (docked panel), reload with `↻`, or close with `✕`.
@@ -109,9 +110,9 @@ node --test tests/*.test.mjs
 
 - `layouts/chat.json` — exclusive Chat/Terminal layout + hidden-by-default `artifact-pane` right sidebar
 - `mods/chat-layout/main.js` — mod entry point and lifecycle orchestration
-- `mods/chat-layout/lib/` — channels, controller, transcript work blocks, sticky scroll, slash catalog, media cache, composer actions, settings CAS
+- `mods/chat-layout/lib/` — channels, controller, launcher, transcript work blocks, sticky scroll, slash catalog, media cache, composer actions, settings CAS
 - `mods/chat-layout/providers/` — `agy_probe.py`, `agy_transcript.py`, `agy-screen.js`, `codex_probe.py`, `omo_probe.py`, `slash_probe.py`, `index.js`
-- `mods/chat-layout/ui/` — top bar, sidebar, feed bar, thread/terminal header, status/inspector drawers, messages, composer, slash menu/overlay, image/artifact viewers
+- `mods/chat-layout/ui/` — top bar, sidebar, feed bar, thread/terminal header, status/inspector drawers, messages, composer, slash menu/overlay, launcher dialog, image/artifact viewers
 - `tests/` — behavioral unit tests (`node --test tests/*.test.mjs`)
 - `themes/tokyo-night.json` — default dark theme (installed only if missing)
 - `keys.chat.json` — `layout:chat` shortcuts merged into `keys.json`

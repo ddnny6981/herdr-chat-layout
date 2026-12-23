@@ -3,6 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, layouts, openOverlay, props, run, settings, shared, themes } from 'herdr';
 import { APPEARANCE_KEY } from '../lib/channels.js';
 import { badge, dot } from './primitives.js';
+import { openLauncherOverlay } from './launcher.js';
 
 export const renderTopBar = (ctx) => {
   const { t } = ctx;
@@ -127,6 +128,7 @@ export const renderSwitcher = (ctx) => {
             .when(selected, (e) => e.child(badge('active', t, true)));
         }))
         .child(div().px(6).pt(10).pb(2).text_size(10.5).font_semibold().text_color(t.muted).child('QUICK MODS & TOOLS'))
+        .child(actionRow('sw-launch', 'Launch agent (멀티 머신)', '+', () => openLauncherOverlay(null)))
         .child(actionRow('sw-toggle-view', feedHidden ? '채팅 화면으로 전환' : '터미널 화면으로 전환', 'Ctrl+Shift+\\', () => view.toggleChatTerminal()))
         .child(actionRow('sw-new-chat', 'New Chat (herdr-chat)', 'mod', () => run('mod.open', { name: 'new-chat' })))
         .child(actionRow('sw-settings', 'Herdr Settings (Look)', 'Ctrl+,', () => run('app.settings', { section: 'look' })))

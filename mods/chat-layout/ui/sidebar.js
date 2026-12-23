@@ -5,6 +5,7 @@ import { collectLiveChildren, describeAgent, describeSubTerminal, isRealAgent } 
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
 import { badge, dot, sectionLabel } from './primitives.js';
+import { openLauncherOverlay } from './launcher.js';
 
 const closeBtn = (id, key, label, view, t, onConfirm) => {
   const confirming = view.isConfirming(key);
@@ -119,7 +120,7 @@ export const renderSidebar = (ctx) => {
       .child(div().text_size(18).font_semibold().child('Launch team'))
       .child(h_flex().id('sidebar-new-tab').size(24).rounded(5).items_center().justify_center().cursor_pointer()
         .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_click(() => run('tab.new', channel ? { space: channel.id } : {}))
+        .on_click(() => openLauncherOverlay(channel))
         .child('+')))
     .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar().pb(12)
       .child(h_flex().px(20).mt(14).gap(10).items_center().text_color(t.muted)

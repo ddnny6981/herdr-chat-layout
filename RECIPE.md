@@ -16,6 +16,8 @@ A theme-aware workspace for `herdr-app` backed by `herdr-core (hc)` where spaces
    - Aligned `46px` top header row with `# channel`, `TERMINAL` badge, **`/`** slash command picker button (for supported agent CLIs), `End`, `Close tab`, `+`, vertical divider, and the exact same fixed-width `[ Chat | Term ]` toggle at the far right (`45px` tab/sub-agent strip underneath).
 5. **Right-hand Artifact Sidebar (`artifact-pane`, hidden by default, resizable 300–840px)**:
    - Opens automatically when clicking any artifact link or `Artifacts & Images` entry; vertically scrollable Markdown/JSON viewer with **`⤢ 모달`** (pop out to dialog), `↻` reload, and `✕` close. Modal viewer includes **`◫ 사이드바`** to dock back.
+6. **Multi-Machine Agent & Terminal Launcher dialog (`role: "launcher"`)**:
+   - Opened from any `+` button or `Mode → Launch agent`: pick a connected `hc` machine, choose `+ 새 스페이스` or an existing space (+ optional folder), and launch any installed agent (`knownAgents({ on: machine })`) or a plain terminal.
 
 ## Built from
 
