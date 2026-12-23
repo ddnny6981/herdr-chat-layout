@@ -4,6 +4,7 @@ import { run, shared } from 'herdr';
 import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { alpha } from '../lib/format.js';
+import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { badge, dot, headerDivider, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 
@@ -73,6 +74,9 @@ export const renderFeedHeader = (ctx) => {
 
 export const renderFeedTabStrip = (ctx) => {
   const { view, t, channel, target, tabItems, subItems, paneCountByTab } = ctx;
+  const col = view.collapsed || (view.collapsed = new Map());
+  const subsKey = `feed-subs:${channel?.id || ''}`;
+  const subsHidden = isCollapsed(col, subsKey);
   return h_flex().flex_shrink(0).px(18).py(7).gap(6).items_center().flex_wrap()
     .border_b(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.surface, 0.55))
     .children(tabItems.map((it) => {
@@ -102,7 +106,16 @@ export const renderFeedTabStrip = (ctx) => {
           })
           .child(cl ? '닫기?' : '✕'));
     }))
-    .children(subItems.map((sub) => {
+    .when(subItems.length > 0, (e) => e.child(
+      h_flex().id('feed-sub-toggle').px(7).py(3).gap(4).items_center().rounded(6).cursor_pointer()
+        .border(1).border_color(subsHidden ? t.accent : t.border)
+        .bg(subsHidden ? alpha(t.accent, 0.14) : t.raised)
+        .text_size(10.5).font_medium().text_color(subsHidden ? t.accent : t.muted)
+        .hover((st) => st.border_color(t.accent).text_color(t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, subsKey); cx.notify(); })
+        .child(`${subsHidden ? '▸' : '▾'} ↳ ${subItems.length}`)
+    ))
+    .children(subsHidden ? [] : subItems.map((sub) => {
       const sel = target?.address === sub.address;
       const sk = `chip-sub-${sub.address}`;
       const kl = view.isConfirming(sk);

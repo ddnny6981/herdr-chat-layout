@@ -90,3 +90,37 @@ export const groupSessionsByMachine = ({
     return a.label.localeCompare(b.label);
   });
 };
+
+export const isCollapsed = (map, key, defaultCollapsed = false) =>
+  (map?.has?.(key) ? Boolean(map.get(key)) : Boolean(defaultCollapsed));
+
+export const toggleCollapsed = (map, key, defaultCollapsed = false) => {
+  const next = !isCollapsed(map, key, defaultCollapsed);
+  if (map?.set) map.set(key, next);
+  return next;
+};
+
+export const partitionSubItems = (tabItems = [], subItems = []) => {
+  const tabAddrs = new Set((tabItems || []).map((t) => t?.address).filter(Boolean));
+  const subByAddr = new Map();
+  for (const s of subItems || []) {
+    if (s?.address) subByAddr.set(s.address, s);
+  }
+  const byParent = new Map();
+  const ungrouped = [];
+  for (const s of subItems || []) {
+    let root = s?.parentAddress || null;
+    const seen = new Set();
+    while (root && !tabAddrs.has(root) && subByAddr.has(root) && !seen.has(root)) {
+      seen.add(root);
+      root = subByAddr.get(root)?.parentAddress || null;
+    }
+    if (root && tabAddrs.has(root)) {
+      if (!byParent.has(root)) byParent.set(root, []);
+      byParent.get(root).push(s);
+    } else {
+      ungrouped.push(s);
+    }
+  }
+  return { byParent, ungrouped };
+};

@@ -5,7 +5,7 @@ import { DEFAULT_AGENT_KEY, describeAgent, isRealAgent } from '../lib/channels.j
 import { closeTabItem } from '../lib/composer-actions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
-import { groupSessionsByMachine } from '../lib/sidebar-groups.js';
+import { groupSessionsByMachine, isCollapsed, partitionSubItems, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { badge, dot, sectionLabel } from './primitives.js';
 
@@ -45,6 +45,7 @@ export const renderSidebar = (ctx) => {
   const dori = shared(DORI_INFO_KEY);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
+  const col = view.collapsed || (view.collapsed = new Map());
   const machineGroups = groupSessionsByMachine({
     machineList: machines(),
     spaceList: spaces(),
@@ -53,13 +54,34 @@ export const renderSidebar = (ctx) => {
     liveTerminals,
   });
 
+  const chevron = (id, key, size, onToggle) => {
+    const hidden = isCollapsed(col, key);
+    return h_flex().id(id).size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+      .text_size(size).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, key); if (onToggle) onToggle(); cx.notify(); })
+      .child(hidden ? '▸' : '▾');
+  };
+
+  const subTogglePill = (id, key, count) => {
+    const hidden = isCollapsed(col, key);
+    return h_flex().id(id).px(4).py(1).flex_shrink(0).rounded(4).cursor_pointer()
+      .bg(hidden ? alpha(t.accent, 0.14) : t.raised).border(1).border_color(hidden ? alpha(t.accent, 0.45) : t.border)
+      .text_size(9).font_medium().text_color(hidden ? t.accent : t.muted)
+      .hover((st) => st.border_color(t.accent).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, key); cx.notify(); })
+      .child(`${hidden ? '▸' : '▾'} ↳${count}`);
+  };
+
   const machineRows = [];
   for (const mg of machineGroups) {
     const launchCtx = { machine: mg.name, spaceId: mg.spaces[0]?.space?.id || '' };
+    const mKey = `m:${mg.id}`;
+    const mHidden = isCollapsed(col, mKey);
     const mStatus = mg.blockedCount > 0 ? 'blocked' : (mg.ready ? (mg.sessionCount > 0 ? 'done' : 'idle') : 'blocked');
     machineRows.push(
-      h_flex().id(`m-hdr-${mg.id}`).h(30).mx(8).mt(6).px(8).gap(6).items_center().rounded(6)
+      h_flex().id(`m-hdr-${mg.id}`).h(30).mx(8).mt(6).px(6).gap(4).items_center().rounded(6)
         .bg(alpha(t.surface, 0.7)).border(1).border_color(alpha(t.border, 0.8))
+        .child(chevron(`m-tog-${mg.id}`, mKey, 10))
         .child(dot(mStatus, t))
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(mg.label))
         .child(badge(String(mg.sessionCount), t, mg.sessionCount > 0))
@@ -76,6 +98,7 @@ export const renderSidebar = (ctx) => {
             .child('+')
         ))
     );
+    if (mHidden) continue;
 
     if (mg.spaces.length === 0 && mg.orphanAgents.length === 0) {
       machineRows.push(
@@ -88,52 +111,79 @@ export const renderSidebar = (ctx) => {
     }
 
     for (const { space: s, tabItems, subItems } of mg.spaces) {
+      const spKey = `sp:${s.id}`;
+      const spHidden = isCollapsed(col, spKey);
+      const hasChildren = tabItems.length > 0 || subItems.length > 0;
+      const { byParent, ungrouped } = partitionSubItems(tabItems, subItems);
       machineRows.push(
-        h_flex().id(`space-${s.id}`).h(28).ml(12).mr(8).px(8).gap(6).items_center().rounded(5).cursor_pointer()
+        h_flex().id(`space-${s.id}`).h(28).ml(10).mr(8).px(5).gap(4).items_center().rounded(5).cursor_pointer()
           .bg(s.active && !doriSelected ? alpha(t.selected, 0.7) : '#00000000')
           .hover((st) => st.bg(t.hover))
           .on_click(() => {
             run('space.select', { id: s.id });
             run('chat-layout.refresh');
           })
+          .when(hasChildren, (e) => e.child(chevron(`sp-tog-${s.id}`, spKey, 9.5)))
           .child(div().text_color(s.active && !doriSelected ? t.accent : t.muted).text_size(14).child('#'))
           .child(div().flex_1().truncate().text_size(11.5).font_semibold().text_color(s.active && !doriSelected ? t.foreground : t.muted).child(s.name))
-          .when(tabItems.length > 1, (e) => e.child(div().text_size(9.5).text_color(t.dim).child(String(tabItems.length))))
+          .when(tabItems.length > 1 || (spHidden && hasChildren), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(String(tabItems.length))))
           .when(s.status === 'blocked', (e) => e.child(dot('blocked', t)))
       );
+      if (spHidden) continue;
       for (const it of tabItems) {
         const isSel = !doriSelected && activeTarget?.address === it.address;
         const rowKey = `m-tab-${it.address}`;
+        const kids = byParent.get(it.address) || [];
+        const subKey = `sub:${it.address}`;
         machineRows.push(
-          h_flex().id(rowKey).h(30).ml(18).mr(8).px(7).gap(5).items_center().rounded(5).cursor_pointer()
+          h_flex().id(rowKey).h(30).ml(18).mr(8).px(7).gap(4).items_center().rounded(5).cursor_pointer()
             .bg(isSel ? t.selected : '#00000000')
             .border_l(2).border_color(isSel ? t.accent : t.border)
             .hover((st) => st.bg(isSel ? t.selected : t.hover))
             .on_click((_e, cx) => view.selectItem(it, false, cx))
             .child(dot(it.status, t))
             .child(div().flex_1().truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(it.name || it.tabLabel))
+            .when(kids.length > 0, (e) => e.child(subTogglePill(`sub-tog-${it.address}`, subKey, kids.length)))
             .child(badge(it.address.includes('/') ? it.address.split('/')[1] : it.address, t, isSel))
             .child(closeBtn(`close-${rowKey}`, rowKey, '?', view, t, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1)))
         );
+        if (kids.length > 0 && !isCollapsed(col, subKey)) {
+          for (const sub of kids) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t));
+        }
       }
-      for (const sub of subItems) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t));
+      if (ungrouped.length > 0) {
+        const uKey = `sub:sp:${s.id}`;
+        machineRows.push(
+          h_flex().id(`u-sub-tog-${s.id}`).h(24).ml(22).mr(8).px(6).gap(4).items_center().rounded(4).cursor_pointer()
+            .text_size(10).text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.muted))
+            .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, uKey); cx.notify(); })
+            .child(`${isCollapsed(col, uKey) ? '▸' : '▾'} ↳ Sub (${ungrouped.length})`)
+        );
+        if (!isCollapsed(col, uKey)) {
+          for (const sub of ungrouped) machineRows.push(renderSubRow(sub, activeTarget, `ms-${s.id}`, view, t));
+        }
+      }
     }
 
     for (const { info, children } of mg.orphanAgents) {
       const isSel = !doriSelected && activeTarget?.address === info.address;
       const oKey = `m-ag-${info.address}`;
+      const subKey = `sub:${info.address}`;
       machineRows.push(
-        h_flex().id(oKey).h(32).ml(14).mr(8).px(7).gap(6).items_center().rounded(5).cursor_pointer()
+        h_flex().id(oKey).h(32).ml(14).mr(8).px(7).gap(5).items_center().rounded(5).cursor_pointer()
           .bg(isSel ? t.selected : '#00000000')
           .border_l(2).border_color(isSel ? t.accent : t.border)
           .hover((st) => st.bg(isSel ? t.selected : t.hover))
           .on_click((_e, cx) => view.selectItem(info, false, cx))
           .child(dot(info.status, t))
           .child(div().flex_1().truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(info.name))
+          .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))
           .child(badge(info.address.includes('/') ? info.address.split('/')[1] : info.address, t, isSel))
           .child(closeBtn(`kill-${oKey}`, oKey, '?', view, t, () => run('terminal.kill', { terminal: info.address })))
       );
-      for (const ch of children) machineRows.push(renderSubRow(ch, activeTarget, 'mo', view, t));
+      if (children.length > 0 && !isCollapsed(col, subKey)) {
+        for (const ch of children) machineRows.push(renderSubRow(ch, activeTarget, 'mo', view, t));
+      }
     }
   }
 

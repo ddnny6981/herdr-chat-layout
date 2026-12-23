@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupSessionsByMachine } from '../mods/chat-layout/lib/sidebar-groups.js';
+import {
+  groupSessionsByMachine, isCollapsed, partitionSubItems, toggleCollapsed,
+} from '../mods/chat-layout/lib/sidebar-groups.js';
 import {
   isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList,
 } from '../mods/chat-layout/lib/dori-state.js';
@@ -72,4 +74,25 @@ test('mergeDoriMessages pairs replies and tracks waiting state', () => {
   assert.equal(m2.pendingCount, 0);
   assert.equal(isDoriAddress(makeDoriTarget({ machine: 'host-1' }).address), true);
   assert.equal(makeDoriTarget({ machine: 'host-1' }).isDori, true);
+});
+
+test('isCollapsed, toggleCollapsed, and partitionSubItems handle nesting and defaults', () => {
+  const map = new Map();
+  assert.equal(isCollapsed(map, 'm:local'), false);
+  assert.equal(isCollapsed(map, 'm:remote', true), true);
+  assert.equal(toggleCollapsed(map, 'm:local'), true);
+  assert.equal(isCollapsed(map, 'm:local'), true);
+  assert.equal(toggleCollapsed(map, 'm:local'), false);
+  assert.equal(toggleCollapsed(map, 'm:remote', true), false);
+
+  const tabItems = [{ address: 't1' }, { address: 't2' }];
+  const subItems = [
+    { address: 's1', parentAddress: 't1' },
+    { address: 's2', parentAddress: 's1' },
+    { address: 's3', parentAddress: 't9' },
+  ];
+  const { byParent, ungrouped } = partitionSubItems(tabItems, subItems);
+  assert.deepEqual((byParent.get('t1') || []).map((x) => x.address), ['s1', 's2']);
+  assert.equal(byParent.has('t2'), false);
+  assert.deepEqual(ungrouped.map((x) => x.address), ['s3']);
 });
