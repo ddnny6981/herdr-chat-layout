@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  computeColumnWidths, displayWidth, splitMarkdownBlocks, splitTableCells,
+  computeColumnWidths, displayWidth, splitMarkdownBlocks, splitTableCells, tableTotalWidth, wrapLongTokens,
 } from '../mods/chat-layout/lib/markdown-blocks.js';
 
 test('splitTableCells handles escaped pipes and outer delimiters', () => {
@@ -43,4 +43,14 @@ test('displayWidth and computeColumnWidths account for CJK double-width glyphs',
   const widths = computeColumnWidths(['항목', 'Val'], [['매우 긴 한글 설명', '1']]);
   assert.equal(widths.length, 2);
   assert.ok(widths[0] > widths[1]);
+  assert.equal(tableTotalWidth(widths), widths[0] + widths[1]);
+});
+
+test('wrapLongTokens inserts soft break opportunities only in long unbroken tokens', () => {
+  assert.equal(wrapLongTokens('short words stay'), 'short words stay');
+  const wrappedPath = wrapLongTokens('packages/features/lib/src/routing/very_long_handler_name.dart');
+  assert.ok(wrappedPath.includes('\u200B'));
+  assert.equal(wrappedPath.replace(/\u200B/g, ''), 'packages/features/lib/src/routing/very_long_handler_name.dart');
+  const wrappedRaw = wrapLongTokens('a'.repeat(60), 20);
+  assert.equal(wrappedRaw.split('\u200B').length, 3);
 });

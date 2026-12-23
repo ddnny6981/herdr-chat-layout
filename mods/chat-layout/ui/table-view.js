@@ -1,8 +1,8 @@
 import { div } from 'gpui-kit';
-import { TextView, h_flex, v_flex } from 'gpui-base';
+import { Scrollbar, TextView, h_flex, v_flex } from 'gpui-base';
 import { alpha, baseName } from '../lib/format.js';
 import { IMG_EXT_RE, normalizeFilePath } from '../lib/media.js';
-import { computeColumnWidths, splitMarkdownBlocks } from '../lib/markdown-blocks.js';
+import { computeColumnWidths, splitMarkdownBlocks, tableTotalWidth, wrapLongTokens } from '../lib/markdown-blocks.js';
 import { handleTextSelectionChange, selectionHighlightColor } from '../lib/message-copy.js';
 
 const cleanCellText = (raw) =>
@@ -57,45 +57,51 @@ export const renderGfmTable = (idPrefix, block, t) => {
   const aligns = block?.aligns || [];
   const rows = block?.rows || [];
   const widths = computeColumnWidths(headers, rows);
+  const totalW = tableTotalWidth(widths);
+  const scrollId = `${idPrefix}-sc`;
 
   const cell = (text, ci, isHeader, ri) => {
     const align = aligns[ci] || 'left';
-    const el = h_flex().w(widths[ci]).flex_shrink(0).px(10).py(isHeader ? 7 : 6).items_center()
+    const el = h_flex().w(widths[ci]).min_w(0).flex_shrink(0).overflow_hidden().px(9).py(isHeader ? 7 : 6).items_start()
       .when(ci > 0, (x) => x.border_l(1).border_color(alpha(t.border, 0.55)))
       .when(align === 'center', (x) => x.justify_center())
       .when(align === 'right', (x) => x.justify_end());
     return el.child(
-      div().w_full().min_w(0).text_size(isHeader ? 11.5 : 11.5)
+      div().w_full().min_w(0).overflow_hidden().text_size(11.5)
         .when(isHeader, (x) => x.font_semibold().text_color(t.foreground))
         .when(!isHeader, (x) => x.text_color(ri % 2 === 1 ? t.foreground : alpha(t.foreground, 0.92)))
         .when(align === 'center', (x) => x.text_center())
         .when(align === 'right', (x) => x.text_right())
-        .child(cleanCellText(text))
+        .child(wrapLongTokens(cleanCellText(text)))
     );
   };
 
-  return div().id(idPrefix).w_full().overflow_x_scroll().rounded(7)
+  return div().id(idPrefix).relative().w_full().min_w(0).overflow_hidden().rounded(7)
     .border(1).border_color(t.border).bg(t.background)
-    .child(v_flex().flex_shrink(0)
-      .child(h_flex().bg(t.raised).border_b(1).border_color(t.border)
-        .children(headers.map((h, ci) => cell(h, ci, true, 0))))
-      .children(rows.map((r, ri) =>
-        h_flex().bg(ri % 2 === 1 ? alpha(t.surface, 0.5) : '#00000000')
-          .when(ri > 0, (x) => x.border_t(1).border_color(alpha(t.border, 0.5)))
-          .children(r.map((val, ci) => cell(val, ci, false, ri)))
-      )));
+    .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().pb(10)
+      .child(v_flex().w(totalW).flex_shrink(0)
+        .child(h_flex().w(totalW).bg(t.raised).border_b(1).border_color(t.border)
+          .children(headers.map((h, ci) => cell(h, ci, true, 0))))
+        .children(rows.map((r, ri) =>
+          h_flex().w(totalW).bg(ri % 2 === 1 ? alpha(t.surface, 0.5) : '#00000000')
+            .when(ri > 0, (x) => x.border_t(1).border_color(alpha(t.border, 0.5)))
+            .children(r.map((val, ci) => cell(val, ci, false, ri)))
+        ))))
+    .child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(scrollId).mode('always')));
 };
 
 export const renderMarkdownBlocks = (idPrefix, text, t, selCtx = null) => {
   const blocks = splitMarkdownBlocks(text);
   if (blocks.length === 0) return div();
   if (blocks.length === 1 && blocks[0].type === 'markdown') {
-    return attachInteractive(TextView.markdown(idPrefix, blocks[0].text), idPrefix, t, selCtx);
+    return div().w_full().min_w(0).overflow_hidden()
+      .child(attachInteractive(TextView.markdown(idPrefix, blocks[0].text), idPrefix, t, selCtx));
   }
-  return v_flex().w_full().min_w(0).gap(8)
+  return v_flex().w_full().min_w(0).overflow_hidden().gap(8)
     .children(blocks.map((blk, i) => (
       blk.type === 'table'
         ? renderGfmTable(`${idPrefix}-tbl-${i}`, blk, t)
-        : attachInteractive(TextView.markdown(`${idPrefix}-md-${i}`, blk.text), `${idPrefix}-md-${i}`, t, selCtx)
+        : div().w_full().min_w(0).overflow_hidden()
+            .child(attachInteractive(TextView.markdown(`${idPrefix}-md-${i}`, blk.text), `${idPrefix}-md-${i}`, t, selCtx))
     )));
 };

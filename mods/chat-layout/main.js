@@ -46,7 +46,7 @@ export default class Chat extends View {
       sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(), answerDrafts: new Map(), collapsed: new Map(), verboseMode: true,
       workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false, lastDoriPollAt: 0,
       inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(), sidebarScroll: ScrollHandle.new(), sideScroll: ScrollHandle.new(),
-      sidebarQuery: '', appliedKeysVer: 0, bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
+      appliedKeysVer: 0, bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
       lastAddr: null, lastRenderedAddr: null, lastPulseSeq: 0, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
       inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
       viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
@@ -62,7 +62,7 @@ export default class Chat extends View {
     if (role === 'artifact-sidebar') initArtifactSidebar(this, cx, { InputState, ScrollHandle, checking });
     if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
-    if (role === 'sidebar') { this.sidebarSearchInput = InputState.new({ placeholder: '검색… (머신·워크스페이스·에이전트)' }); this.sidebarSearchInput.on('change', (_e, cx) => { this.sidebarQuery = this.sidebarSearchInput.value(); cx.notify(); }); if (!checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); } }
+    if (role === 'sidebar' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (!role || role === 'feed') this.initFeed(cx);
   }
 
@@ -101,7 +101,7 @@ export default class Chat extends View {
     cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.sidebarSearchInput, this.artifactSearchInput, this.keyEditInput].forEach((x) => x?.release?.()); }
+  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.keyEditInput].forEach((x) => x?.release?.()); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 

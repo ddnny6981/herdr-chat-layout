@@ -213,7 +213,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       .when(Boolean(path) && !imgMode && view.artifactLoading, (e) => e.child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…')))
       .when(Boolean(path) && !imgMode && Boolean(view.artifactError), (e) => e.child(div().text_size(12).text_color(t.blocked).child(view.artifactError)))
       .when(Boolean(path) && !imgMode && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (e) => e.child(
-        v_flex().w_full().min_w(0).child(renderMarkdownBlocks(mdId, bodyText, t))
+        v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t))
       ))
       .when(Boolean(path) && !imgMode && !view.artifactLoading && !view.artifactError && !bodyText, (e) => e.child(
         div().text_size(12).text_color(t.dim).child('빈 파일입니다.')

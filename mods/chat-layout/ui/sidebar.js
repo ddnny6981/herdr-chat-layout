@@ -1,12 +1,12 @@
 import { div } from 'gpui-kit';
-import { Input, h_flex, v_flex } from 'gpui-base';
+import { h_flex, v_flex } from 'gpui-base';
 import { machines, run, setAgentOrder, setShared, shared, spaces } from 'herdr';
 import { DEFAULT_AGENT_KEY, TARGET_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
-import { filterSidebarGroups, groupSessionsByMachine, isCollapsed, matchesDoriSearch, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { badge, botAvatar, dot, miniStatusTag, sectionLabel } from './primitives.js';
 import { closeBtn, pinBtn, renderPinnedSection, renderSubRow } from './sidebar-pins.js';
@@ -29,11 +29,9 @@ export const renderSidebar = (ctx) => {
     allAgents,
     liveTerminals,
   });
-  const searchQuery = String(view.sidebarQuery || '');
-  const { groups: machineGroups, active: searching } = filterSidebarGroups(allMachineGroups, searchQuery);
-  const showDori = Boolean(doriTarget && matchesDoriSearch(doriTarget, searchQuery));
-  const sq = searchQuery.trim().toLowerCase();
-  const blockedAgents = chatAgents.filter((a) => a.status === 'blocked' && (!sq || [a.address, a.pane_name, a.space_name, a.program?.name].some((v) => v && String(v).toLowerCase().includes(sq))));
+  const machineGroups = allMachineGroups;
+  const showDori = Boolean(doriTarget);
+  const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   if (isCompactSidebar(view.sidebarWidth)) {
     return renderSidebarRail({ view, t, channel, allMachineGroups, blockedAgents, doriTarget, doriSelected, chatAgents, paneMap });
   }
@@ -60,7 +58,7 @@ export const renderSidebar = (ctx) => {
   for (const mg of machineGroups) {
     const launchCtx = { machine: mg.name, spaceId: mg.spaces[0]?.space?.id || '' };
     const mKey = `m:${mg.id}`;
-    const mHidden = !searching && isCollapsed(col, mKey);
+    const mHidden = isCollapsed(col, mKey);
     const mStatus = mg.blockedCount > 0 ? 'blocked' : (mg.ready ? (mg.sessionCount > 0 ? 'done' : 'idle') : 'blocked');
     machineRows.push(
       h_flex().id(`m-hdr-${mg.id}`).h(30).mx(8).mt(6).px(6).gap(4).items_center().rounded(6)
@@ -151,16 +149,16 @@ export const renderSidebar = (ctx) => {
   }
 
   const sectionToggle = (id, key, label, count, accent = false) => {
-    const hidden = !searching && isCollapsed(col, key);
+    const hidden = isCollapsed(col, key);
     return h_flex().id(id).px(12).pt(12).pb(3).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .on_click((_e, cx) => { toggleCollapsed(col, key); cx.notify(); })
       .child(div().flex_shrink(0).text_size(9.5).text_color(t.muted).child(hidden ? '▸' : '▾'))
       .child(div().flex_1().min_w(0).truncate().text_size(10).font_semibold().text_color(accent ? t.accent : t.muted).child(label))
       .child(badge(String(count), t, accent));
   };
-  const needsHidden = !searching && isCollapsed(col, 'sec:needs-answer');
-  const directHidden = !searching && isCollapsed(col, 'sec:direct');
-  const machinesHidden = !searching && isCollapsed(col, 'sec:machines');
+  const needsHidden = isCollapsed(col, 'sec:needs-answer');
+  const directHidden = isCollapsed(col, 'sec:direct');
+  const machinesHidden = isCollapsed(col, 'sec:machines');
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
@@ -182,19 +180,6 @@ export const renderSidebar = (ctx) => {
         .text_size(12).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('layout.resize', { id: 'sidebar', px: 64 }))
         .child('«')))
-    .when(Boolean(view.sidebarSearchInput), (e) => e.child(
-      h_flex().flex_shrink(0).px(10).py(7).gap(5).items_center().border_b(1).border_color(alpha(t.border, 0.7))
-        .child(h_flex().flex_1().min_w(0).h(28).px(8).gap(5).items_center().rounded(6)
-          .bg(t.surface).border(1).border_color(searching ? t.accent : t.border)
-          .child(div().text_size(11).text_color(t.dim).child('⌕'))
-          .child(Input.new(view.sidebarSearchInput).flex_1().min_w(0).text_size(11.5).text_color(t.foreground).bg('#00000000'))
-          .when(searching, (x) => x.child(
-            div().id('sidebar-search-clear').px(3).rounded(4).cursor_pointer().text_size(10).text_color(t.muted)
-              .hover((st) => st.bg(t.hover).text_color(t.foreground))
-              .on_click((_ev, cx) => { view.sidebarQuery = ''; view.sidebarSearchInput?.set_value?.(''); cx.notify(); })
-              .child('✕')
-          )))
-    ))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).overflow_y_scrollbar().pb(12)
       .child(h_flex().id('sidebar-all-activity').px(14).mt(10).py(4).gap(8).items_center().min_w(0).overflow_hidden().text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover))
@@ -218,7 +203,7 @@ export const renderSidebar = (ctx) => {
               .child(div().text_size(9.5).text_color(t.muted).truncate().child(`#${info.spaceName} · ${info.address}`)))
             .child(badge('ANSWER', t, false));
         }))))
-      .when(!searching, (el) => el.child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, activeTarget, doriSelected }) || div()))
+      .child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, activeTarget, doriSelected }) || div())
       .when(showDori, (el) => el
         .child(sectionToggle('sec-direct-hdr', 'sec:direct', String(doriTarget.name || 'Dori').toUpperCase(), 1, true))
         .when(!directHidden, (x) => x.child(h_flex().id('dori-direct-row').h(44).mx(8).px(9).gap(7).items_center().rounded(7).cursor_pointer()
@@ -234,11 +219,7 @@ export const renderSidebar = (ctx) => {
             .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : '~/.dori')))
           .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
       .child(sectionToggle('sec-machines-hdr', 'sec:machines', 'MACHINES', machineGroups.length))
-      .when(!machinesHidden, (x) => x
-        .when(searching && machineGroups.length === 0 && !showDori && blockedAgents.length === 0, (el) => el.child(
-          div().px(14).py(16).text_size(11.5).text_color(t.dim).child('검색 결과가 없습니다.')
-        ))
-        .children(machineRows)))
+      .when(!machinesHidden, (x) => x.children(machineRows)))
     .child(h_flex().h(48).flex_shrink(0).px(12).gap(6).items_center().min_w(0).overflow_hidden().border_t(1).border_color(t.border)
       .child(dot(chatAgents.some((a) => a.status === 'blocked') ? 'blocked' : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done'), t))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`${allMachineGroups.length}M · ${chatAgents.length}A`))

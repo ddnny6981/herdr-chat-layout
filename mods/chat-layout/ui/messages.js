@@ -120,14 +120,14 @@ export const buildFeedChildren = (ctx) => {
     const selCtx = { view, msgKey, machine: targetMachine };
     if (turn.role === 'user') {
       children.push(
-        h_flex().gap(10).items_start().justify_end()
-          .child(v_flex().max_w(620).gap(3).items_end()
+        h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
+          .child(v_flex().max_w(620).min_w(0).gap(3).items_end()
             .child(h_flex().gap(6).items_center()
               .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
               .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
               .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
             .when(Boolean(text), (e) => e.child(
-              div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
+              div().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
                 .text_size(12.5).text_color(t.foreground)
                 .on_mouse_down('right', onRightCopy(msgKey, text, view))
                 .child(renderSelectableText(msgKey, text, t, selCtx))
@@ -139,7 +139,7 @@ export const buildFeedChildren = (ctx) => {
     const isLastLive = idx === turns.length - 1 && target?.status === 'working';
     const workEl = renderWorkBlock(view, `${target?.address || 'x'}-${idx}`, work, isLastLive, Boolean(text), t);
     children.push(
-      h_flex().gap(10).items_start()
+      h_flex().w_full().min_w(0).gap(10).items_start()
         .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, '✦', t) : icon(target?.program, t, 30))
         .child(v_flex().flex_1().min_w(0).gap(4)
           .child(h_flex().gap(6).items_center().flex_wrap()
@@ -152,7 +152,7 @@ export const buildFeedChildren = (ctx) => {
             .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t))))
           .when(Boolean(workEl), (e) => e.child(workEl))
           .when(Boolean(text), (e) => e.child(
-            div().w_full().min_w(0).px(12).py(9).rounded(9).bg(t.surface).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
+            div().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(9).bg(t.surface).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
               .on_mouse_down('right', onRightCopy(msgKey, text, view))
               .child(renderMarkdownBlocks(msgKey, text, t, selCtx))
           ))
@@ -169,15 +169,15 @@ export const buildFeedChildren = (ctx) => {
     const sentImgStrip = renderImageStrip(view, attImgs, `sent-${m.id}`, t);
     const sentKey = `sent-${m.id}`;
     children.push(
-      h_flex().gap(10).items_start().justify_end()
-        .child(v_flex().max_w(580).gap(3).items_end()
+      h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
+        .child(v_flex().max_w(580).min_w(0).gap(3).items_end()
           .child(h_flex().gap(6).items_center()
             .when(Boolean(m.text), (e) => e.child(copyBtn(sentKey, m.text, view, t)))
             .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
             .child(div().text_size(9.5).text_color(t.dim).child(m.time))
             .child(div().text_size(9.5).text_color(m.status === 'error' ? t.blocked : m.status === 'sending' ? t.working : t.done).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
           .when(Boolean(m.text), (e) => e.child(
-            div().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? t.blocked : alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground)
+            div().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? t.blocked : alpha(t.accent, 0.45)).text_size(12.5).text_color(t.foreground)
               .on_mouse_down('right', onRightCopy(sentKey, m.text, view))
               .child(renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine }))
           ))
@@ -230,7 +230,7 @@ export const buildFeedChildren = (ctx) => {
             .children(liveAct.actions.slice(-8).map((ln) => div().text_size(10).text_color(t.dim).truncate().child(`• ${ln}`)))
         ))
         .when(verbose && Boolean(liveAct.streamingText), (e) => e.child(
-          div().w_full().min_w(0).px(10).py(7).rounded(7).bg(t.surface).border(1).border_color(t.border)
+          div().w_full().min_w(0).overflow_hidden().px(10).py(7).rounded(7).bg(t.surface).border(1).border_color(t.border)
             .text_size(12).text_color(t.foreground)
             .on_mouse_down('right', onRightCopy(`live-${target?.address || 'x'}`, liveAct.streamingText, view))
             .child(renderMarkdownBlocks(`live-stream-${target?.address || 'x'}`, liveAct.streamingText, t, { view, msgKey: `live-${target?.address || 'x'}`, machine: targetMachine }))

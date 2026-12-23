@@ -115,7 +115,27 @@ export const displayWidth = (raw) => {
   return w;
 };
 
-export const computeColumnWidths = (headers = [], rows = [], { minW = 76, maxW = 280, charPx = 7.4, padPx = 22 } = {}) => {
+const breakUnbrokenChunk = (chunk, threshold) => {
+  if (chunk.length <= threshold) return chunk;
+  const parts = [];
+  for (let i = 0; i < chunk.length; i += threshold) parts.push(chunk.slice(i, i + threshold));
+  return parts.join('\u200B');
+};
+
+export const wrapLongTokens = (text, threshold = 24) => {
+  const s = String(text || '');
+  if (!s || s.length <= threshold) return s;
+  return s.replace(/(\S+)/g, (tok) => {
+    if (tok.length <= threshold) return tok;
+    return tok
+      .replace(/([/_.\-:?&=])(?=\S)/g, '$1\u200B')
+      .split('\u200B')
+      .map((seg) => breakUnbrokenChunk(seg, threshold))
+      .join('\u200B');
+  });
+};
+
+export const computeColumnWidths = (headers = [], rows = [], { minW = 72, maxW = 240, charPx = 7.2, padPx = 20 } = {}) => {
   const count = headers.length;
   const out = new Array(count).fill(minW);
   for (let c = 0; c < count; c += 1) {
@@ -128,3 +148,6 @@ export const computeColumnWidths = (headers = [], rows = [], { minW = 76, maxW =
   }
   return out;
 };
+
+export const tableTotalWidth = (widths = []) =>
+  (Array.isArray(widths) ? widths : []).reduce((sum, w) => sum + (Number(w) || 0), 0);
