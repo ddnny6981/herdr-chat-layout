@@ -224,10 +224,11 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', 
 
   const lastIn = inbound.length > 0 ? inbound[inbound.length - 1] : null;
   const waiting = Boolean(lastIn && !(repliesById.get(String(lastIn.id))?.length));
+  const keptDirect = directTurns.slice(-60);
   const extList = (Array.isArray(externalTurns) ? externalTurns : [])
-    .map((tn) => normalizeExternalTurn(tn, botLabel)).filter(Boolean);
-  if (extList.length === 0) return { turns: directTurns.slice(-24), waiting, pendingCount };
-  const combined = [...directTurns, ...extList].map((tn, ord) => {
+    .map((tn) => normalizeExternalTurn(tn, botLabel)).filter(Boolean).slice(-40);
+  if (extList.length === 0) return { turns: keptDirect, waiting, pendingCount };
+  const combined = [...keptDirect, ...extList].map((tn, ord) => {
     const ms = tn.at ? Date.parse(tn.at) : Number.NaN;
     return { tn, ord, ms: Number.isFinite(ms) ? ms : null };
   });
@@ -235,7 +236,7 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', 
     if (a.ms !== null && b.ms !== null && a.ms !== b.ms) return a.ms - b.ms;
     return a.ord - b.ord;
   });
-  return { turns: combined.map((x) => x.tn).slice(-40), waiting, pendingCount };
+  return { turns: combined.map((x) => x.tn), waiting, pendingCount };
 };
 
 export const pickNextAgentTarget = (agentItems = [], doriTarget = null, currentAddr = '', delta = 1) => {

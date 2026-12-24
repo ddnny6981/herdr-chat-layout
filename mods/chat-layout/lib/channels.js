@@ -16,6 +16,13 @@ export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert';
 
 export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
 
+export const resolveTargetMachine = (target) => {
+  if (!target) return null;
+  if (target.machine) return target.machine;
+  const addr = String(target.address || '');
+  return addr.includes('/') ? addr.split('/')[0] : null;
+};
+
 export const shouldTriggerTargetSync = ({ activeAddr, lastRenderedAddr, pulse, lastPulseSeq }) => {
   const switched = Boolean(activeAddr && activeAddr !== lastRenderedAddr);
   const pulsed = Boolean(pulse?.seq && pulse.seq !== lastPulseSeq && (!pulse.addr || pulse.addr === activeAddr));

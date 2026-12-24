@@ -228,7 +228,11 @@ export const parseRenderedBlocks = (text) => {
   const src = String(text || '');
   if (!src) return [];
   const hit = blockCache.get(src);
-  if (hit) return hit;
+  if (hit) {
+    blockCache.delete(src);
+    blockCache.set(src, hit);
+    return hit;
+  }
   let remainingCells = MAX_TABLE_CELLS_PER_MSG;
   const parsed = splitMarkdownBlocks(src).map((blk) => {
     if (blk.type === 'table') {

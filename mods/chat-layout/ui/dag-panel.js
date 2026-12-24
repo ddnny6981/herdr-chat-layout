@@ -1,10 +1,10 @@
 import { PathBuilder, div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { setShared } from 'herdr';
-import { COMPOSER_INSERT_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { filterDagNodes, layoutDagWaves } from '../lib/dag-layout.js';
 import { alpha } from '../lib/format.js';
-import { badge } from './primitives.js';
+import { badge, chipBtn, quoteToChat } from './primitives.js';
 
 const STATUS_META = {
   running: { icon: '●', label: 'RUNNING', tone: (t) => t.working || t.accent },
@@ -13,18 +13,6 @@ const STATUS_META = {
   paused: { icon: '❚❚', label: 'PAUSED', tone: (t) => t.working || t.muted },
   skipped: { icon: '⊘', label: 'SKIPPED', tone: (t) => t.dim },
   pending: { icon: '○', label: 'PENDING', tone: (t) => t.muted },
-};
-
-const chipBtn = (id, label, active, t, onClick) =>
-  h_flex().id(id).px(7).py(2).rounded(5).cursor_pointer().flex_shrink(0)
-    .bg(active ? alpha(t.accent, 0.22) : t.raised)
-    .border(1).border_color(active ? t.accent : alpha(t.border, 0.75))
-    .text_size(9.5).font_semibold().text_color(active ? t.accent : t.muted)
-    .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-    .on_click(onClick).child(label);
-
-const quoteToChat = (insp, text) => {
-  setShared(COMPOSER_INSERT_KEY, { seq: Date.now() + Math.random(), addr: insp?.address || '', text });
 };
 
 export const ensureWorkspaceDagsLoaded = (view, insp, probeFn, cx, force = false) => {

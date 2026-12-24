@@ -5,7 +5,7 @@ import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
 } from './artifact-sync.js';
 import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren,
-  describeSubTerminal, findNode, resolveActiveTarget, wantsTerminalView,
+  describeSubTerminal, findNode, resolveActiveTarget, resolveTargetMachine, wantsTerminalView,
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
@@ -146,13 +146,17 @@ export const tickTopSync = (view, cx, { visible }) => {
   }
 };
 
-export const ensureTurnImages = (view, cx, turns, address) => {
+export const ensureTurnImages = (view, cx, turns, address, cwdHint = null) => {
   if (checking() || !turns?.length || !address) return;
-  const cwd = panes().find((p) => p.terminal === address)?.cwd || terminals().find((tm) => tm.address === address)?.cwd || null;
+  const cwd = cwdHint || panes().find((p) => p.terminal === address)?.cwd || terminals().find((tm) => tm.address === address)?.cwd || null;
   const machine = address.includes('/') ? address.split('/')[0] : null;
   const homeDir = home();
   for (const turn of turns) {
-    turn.images = mergeTurnMedia(extractImages(turn.text, cwd, machine, homeDir), turn.media, machine);
+    const sig = `${turn.text?.length || 0}:${turn.media?.length || 0}:${turn.text ? turn.text.slice(-32) : ''}`;
+    if (!Array.isArray(turn.images) || turn._imgSig !== sig) {
+      turn.images = mergeTurnMedia(extractImages(turn.text, cwd, machine, homeDir), turn.media, machine);
+      turn._imgSig = sig;
+    }
     for (const ref of turn.images) view.imgCache.ensure(cx, ref);
   }
 };
@@ -172,8 +176,8 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
       const next = await probeProvider(target, view.transcripts.get(target.address)?.raw || '', kids);
       if (next) {
         view.nativeData.set(target.address, next);
-        if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address);
-        const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+        if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
+        const machine = resolveTargetMachine(target);
         for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) {
           const kind = machine ? 'remote' : 'local';
           view.imgCache.ensure(cx, { key: `${kind}|${kind === 'remote' ? machine : ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });

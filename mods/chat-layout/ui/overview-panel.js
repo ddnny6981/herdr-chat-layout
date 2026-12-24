@@ -4,25 +4,16 @@ import { hc, notify, run, setShared } from 'herdr';
 import { buildOverviewSummary } from '../lib/overview-state.js';
 import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, baseName, todoGlyph } from '../lib/format.js';
-import { IMG_EXT_RE } from '../lib/media.js';
+import { isImgArt } from '../lib/media.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
 import { probeWorkspaceDags } from '../providers/tui-probes.js';
 import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
 import { renderOverviewConfig } from './overview-config-card.js';
-import { badge, dot } from './primitives.js';
+import { badge, dot, miniBtn, phaseDot } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
 import { openImageModal } from './viewers.js';
-
-const isImgArt = (art) => art?.kind === 'image' || IMG_EXT_RE.test(String(art?.path || art?.name || ''));
-
-const phaseDot = (phase) => (phase === 'working' ? 'working' : (phase === 'waiting' ? 'done' : (phase === 'stopped' ? 'blocked' : 'idle')));
-
-const miniBtn = (id, label, accent, t, onClick) =>
-  h_flex().id(id).px(6).py(2).rounded(5).cursor_pointer().bg(t.raised).border(1).border_color(alpha(t.border, 0.8))
-    .text_size(9.5).font_medium().text_color(accent ? t.accent : t.muted)
-    .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(accent ? t.accent : t.foreground)).on_click(onClick).child(label);
 
 const secHeader = (id, title, countLabel, jumpTab, jumpLabel, t) =>
   h_flex().w_full().min_w(0).gap(6).items_center()

@@ -4,17 +4,10 @@ import { hc, notify } from 'herdr';
 import { filterSwarmState } from '../lib/artifact-state.js';
 import { alpha, baseName } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
-import { badge, dot } from './primitives.js';
+import { badge, dot, phaseDot } from './primitives.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderMarkdownBlocks } from './table-view.js';
 import { openImageModal } from './viewers.js';
-
-const phaseDot = (phase) => {
-  if (phase === 'working') return 'working';
-  if (phase === 'waiting') return 'done';
-  if (phase === 'stopped') return 'blocked';
-  return 'idle';
-};
 
 const openWorker = (view, worker, machine, cx) => {
   if (!worker) return;

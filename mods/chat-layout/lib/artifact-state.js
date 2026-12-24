@@ -1,4 +1,4 @@
-import { resolveTargetItem } from './channels.js';
+import { resolveTargetItem, resolveTargetMachine } from './channels.js';
 
 export const resolveFocusedTarget = ({ channel, allItems, savedAddr, focusedTerm, terminalMode }) => {
   if (!channel || !Array.isArray(allItems) || allItems.length === 0) return null;
@@ -16,7 +16,7 @@ export const buildArtifactListBundle = ({ target, items = [], loading = false, p
   if (!target?.address) {
     return { address: '', label: '', folder: '', machine: null, provider: 'generic', loading: false, items: [] };
   }
-  const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+  const machine = resolveTargetMachine(target);
   return {
     address: target.address,
     label: target.name || target.address,
@@ -69,7 +69,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     };
   }
   const st = nativeState || {};
-  const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+  const machine = resolveTargetMachine(target);
   const todos = Array.isArray(st.todos) ? st.todos : [];
   const activeTodo = st.activeTodoPreview || todos.find((x) => x?.status === 'in_progress')?.title || '';
   return {

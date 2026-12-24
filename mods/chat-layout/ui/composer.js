@@ -29,8 +29,21 @@ export const renderComposer = (ctx) => {
     fileOpen, fileItems = [], fileDet,
   } = ctx;
   const anyMenu = Boolean(slashOpen || mentionOpen || fileOpen);
-  const lastUserText = [...(ctx.turns || [])].reverse().find((tn) => tn.role === 'user')?.text || '';
-  const termDraft = (!target?.isDori && !view.draft.trim()) ? extractTerminalDraft(ctx.transcript?.raw || '', lastUserText) : '';
+  let lastUserText = '';
+  const turnList = ctx.turns || [];
+  for (let i = turnList.length - 1; i >= 0; i -= 1) {
+    if (turnList[i]?.role === 'user') { lastUserText = turnList[i].text || ''; break; }
+  }
+  const rawScr = ctx.transcript?.raw || '';
+  let termDraft = '';
+  if (!target?.isDori && !view.draft.trim() && rawScr) {
+    const m = view._termDraftMemo;
+    if (m && m.raw === rawScr && m.lastUserText === lastUserText) termDraft = m.val;
+    else {
+      termDraft = extractTerminalDraft(rawScr, lastUserText);
+      view._termDraftMemo = { raw: rawScr, lastUserText, val: termDraft };
+    }
+  }
   const toggleRaw = shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\';
   const toggleHint = formatKeystroke(toggleRaw);
   const attachmentChips = view.attachments.length > 0

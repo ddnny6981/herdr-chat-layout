@@ -74,9 +74,16 @@ def set_agy(home, patch):
     return read_agy(home)
 
 
+def _read_text(path):
+    if not os.path.isfile(path):
+        return ""
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
 def read_codex(home):
     cp = os.path.join(home, ".codex", "config.toml")
-    raw = open(cp, "r", encoding="utf-8", errors="replace").read() if os.path.isfile(cp) else ""
+    raw = _read_text(cp)
     top = parse_toml_top(raw)
     mc, _ = read_json(os.path.join(home, ".codex", "models_cache.json"))
     cached = [m.get("slug") or m.get("id") for m in (mc.get("models") if isinstance(mc.get("models"), list) else []) if isinstance(m, dict)]
@@ -98,8 +105,7 @@ def set_codex(home, patch):
     allowed = {"model", "model_reasoning_effort", "plan_mode_reasoning_effort", "approval_policy", "sandbox_mode", "service_tier", "personality"}
     updates = {k: str(v) for k, v in patch.items() if k in allowed and not SECRET_RE.search(k)}
     if updates:
-        raw = open(cp, "r", encoding="utf-8", errors="replace").read() if os.path.isfile(cp) else ""
-        atomic_write(cp, set_toml_top(raw, updates))
+        atomic_write(cp, set_toml_top(_read_text(cp), updates))
     return read_codex(home)
 
 

@@ -1,5 +1,4 @@
-const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
-const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
+import { stripAnsi } from '../lib/format.js';
 
 const emptyFooter = () => ({
   ctxPct: null,

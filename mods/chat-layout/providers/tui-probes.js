@@ -1,32 +1,19 @@
 import { appHome, checking, exec, readTextFile } from 'herdr';
-import { execPythonProbe } from '../lib/py-transport.js';
+import { execPythonProbe, parseProbeJson, providerDir } from '../lib/py-transport.js';
 
 const cache = new Map();
 
-const providerDir = () => `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
-
 const runPy = async (scriptName, loader, args, machine, timeout = 10000) => {
-  const scriptPath = !machine && scriptName ? `${providerDir()}/${scriptName}` : '';
+  const scriptPath = !machine && scriptName ? `${providerDir(appHome)}/${scriptName}` : '';
   const source = machine || !scriptPath ? await loader() : '';
   if (!scriptPath && !source) return null;
   const res = await execPythonProbe({ exec, scriptPath, source, args, machine, timeout, appHomePath: appHome() });
-  if (res?.code === 0 && res.stdout?.trim()) {
-    const raw = res.stdout.trim();
-    if (raw === 'null') return null;
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : null;
-    } catch (err) {
-      if (err instanceof SyntaxError) return null;
-      throw err;
-    }
-  }
-  return null;
+  return res?.code === 0 ? parseProbeJson(res.stdout) : null;
 };
 
 const loadWorkerScript = async () => {
   if (cache.has('worker')) return cache.get('worker');
-  const dir = providerDir();
+  const dir = providerDir(appHome);
   const helper = await readTextFile(`${dir}/agy_transcript.py`);
   const probe = await readTextFile(`${dir}/agy_worker_probe.py`);
   if (!helper || !probe) return null;
@@ -40,14 +27,14 @@ const loadWorkerScript = async () => {
 
 const loadDiffScript = async () => {
   if (cache.has('diff')) return cache.get('diff');
-  const src = await readTextFile(`${providerDir()}/diff_probe.py`);
+  const src = await readTextFile(`${providerDir(appHome)}/diff_probe.py`);
   if (src) cache.set('diff', src);
   return src || null;
 };
 
 const loadGitScript = async () => {
   if (cache.has('git')) return cache.get('git');
-  const dir = providerDir();
+  const dir = providerDir(appHome);
   const manygit = await readTextFile(`${dir}/git_manygit.py`);
   const probe = await readTextFile(`${dir}/git_probe.py`);
   if (!manygit || !probe) return null;
@@ -62,14 +49,14 @@ const loadGitScript = async () => {
 
 const loadDagScript = async () => {
   if (cache.has('dag')) return cache.get('dag');
-  const src = await readTextFile(`${providerDir()}/dag_probe.py`);
+  const src = await readTextFile(`${providerDir(appHome)}/dag_probe.py`);
   if (src) cache.set('dag', src);
   return src || null;
 };
 
 const loadConfigScript = async () => {
   if (cache.has('config')) return cache.get('config');
-  const dir = providerDir();
+  const dir = providerDir(appHome);
   const helpers = await readTextFile(`${dir}/config_helpers.py`);
   const probe = await readTextFile(`${dir}/config_probe.py`);
   if (!helpers || !probe) return null;

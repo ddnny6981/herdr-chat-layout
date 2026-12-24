@@ -57,7 +57,8 @@ def parse_workflow_task_logs(conv_id: str) -> tuple[dict[str, dict], list[dict]]
     synthetic_runs: list[dict] = []
     for fp in sorted(glob.glob(os.path.join(tdir, "task-*.log")), key=os.path.getmtime, reverse=True)[:8]:
         try:
-            lines = open(fp, "r", encoding="utf-8", errors="replace").read().splitlines()
+            with open(fp, "r", encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
         except OSError:
             continue
         phases, nodes = [], {}

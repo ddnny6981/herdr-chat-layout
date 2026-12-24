@@ -6,28 +6,26 @@ from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transc
 
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
 MD_EXTS = (".md", ".txt", ".json")
+REPO_PATH_RE = re.compile(r"([A-Za-z]:[\\/][^\s\"'<>|*?,;()]+|/(?!dev/|proc/|sys/)[^\s\"'<>|*?:,;()]+/[^\s\"'<>|*?:,;()]+)")
 
 
 def read_json(p):
     try:
-        v = json.load(open(p, "r", encoding="utf-8", errors="replace"))
+        with open(p, "r", encoding="utf-8", errors="replace") as fh:
+            v = json.load(fh)
         return v if isinstance(v, dict) else None
-    except IO_ERR:
-        return None
+    except IO_ERR: return None
 
 
 def read_text(p):
     try:
-        return open(p, "r", encoding="utf-8", errors="replace").read()
-    except OSError:
-        return ""
+        with open(p, "r", encoding="utf-8", errors="replace") as fh: return fh.read()
+    except OSError: return ""
 
 
 def real(p):
-    try:
-        return os.path.normcase(os.path.realpath(p)) if p else ""
-    except OSError:
-        return ""
+    try: return os.path.normcase(os.path.realpath(p)) if p else ""
+    except OSError: return ""
 
 
 def fmt_dur(sec):
@@ -209,16 +207,16 @@ def collect_workspace(cwd_arg, conv_id, home, now):
 
 
 def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
-    tp, fb = os.path.join(brain_dir, ".system_generated", "logs", "transcript.jsonl"), ""
-    pat = re.compile(r"([A-Za-z]:[\\/][^\s\"'<>|*?,;()]+|/(?!dev/|proc/|sys/)[^\s\"'<>|*?:,;()]+/[^\s\"'<>|*?:,;()]+)")
+    tp, fb, seen = os.path.join(brain_dir, ".system_generated", "logs", "transcript.jsonl"), "", set()
     for raw in reversed(read_tail_lines(tp, 524288)[-120:]):
         clean = re.sub(r'\\[nrt"]', " ", raw.decode("utf-8", "replace")).replace("\\\\", "\\")
-        for m in reversed(list(pat.finditer(clean))):
+        for m in reversed(list(REPO_PATH_RE.finditer(clean))):
             cand = m.group(1).rstrip(".,;:)]}'\"\\")
             cur = cand if os.path.isdir(cand) else os.path.dirname(cand)
             for _ in range(10):
-                if not cur or real(cur) == home_norm or os.path.dirname(cur) == cur or ".omo" in cur.replace("\\", "/").split("/"):
+                if not cur or cur in seen or real(cur) == home_norm or os.path.dirname(cur) == cur or ".omo" in cur.replace("\\", "/").split("/"):
                     break
+                seen.add(cur)
                 if os.path.exists(os.path.join(cur, ".git")):
                     if not space_hint or os.path.basename(cur.rstrip("\\/")).lower() == space_hint:
                         return cur

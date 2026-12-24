@@ -4,16 +4,9 @@ import { hc, notify, setShared } from 'herdr';
 import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, baseName, shortTimeHHMM } from '../lib/format.js';
 import { probeWorkerTranscript } from '../providers/tui-probes.js';
-import { badge, dot } from './primitives.js';
+import { badge, dot, phaseDot } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
 import { openImageModal } from './viewers.js';
-
-const phaseDot = (phase) => {
-  if (phase === 'working') return 'working';
-  if (phase === 'waiting' || phase === 'delegated') return 'done';
-  if (phase === 'stopped') return 'blocked';
-  return 'idle';
-};
 
 export const ensureWorkerLoaded = (view, worker, machine, cx, force = false) => {
   const convId = worker?.conversationId;

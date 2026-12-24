@@ -1,3 +1,10 @@
+export const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
+export const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_DEC_MAP = new Int16Array(128).fill(-1);
+for (let i = 0; i < B64_CHARS.length; i += 1) B64_DEC_MAP[B64_CHARS.charCodeAt(i)] = i;
+
 export const alpha = (hex, a) => {
   if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return hex || '#00000000';
   const base = hex.length >= 7 ? hex.slice(0, 7) : hex;
@@ -63,9 +70,6 @@ export const fnvHash = (str) => {
 };
 
 export const decodeBase64 = (b64) => {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const map = new Int16Array(128).fill(-1);
-  for (let i = 0; i < chars.length; i++) map[chars.charCodeAt(i)] = i;
   const clean = String(b64 ?? '').replace(/[^A-Za-z0-9+/=]/g, '');
   if (!clean.length) return new Uint8Array(0);
   const pad = clean.endsWith('==') ? 2 : (clean.endsWith('=') ? 1 : 0);
@@ -73,12 +77,12 @@ export const decodeBase64 = (b64) => {
   const out = new Uint8Array(outLen);
   let j = 0;
   for (let i = 0; i < clean.length; i += 4) {
-    const a = map[clean.charCodeAt(i)] & 63;
-    const b = map[clean.charCodeAt(i + 1)] & 63;
+    const a = B64_DEC_MAP[clean.charCodeAt(i)] & 63;
+    const b = B64_DEC_MAP[clean.charCodeAt(i + 1)] & 63;
     const cCode = clean.charCodeAt(i + 2);
     const dCode = clean.charCodeAt(i + 3);
-    const c = cCode === 61 ? 0 : (map[cCode] & 63);
-    const d = dCode === 61 ? 0 : (map[dCode] & 63);
+    const c = cCode === 61 ? 0 : (B64_DEC_MAP[cCode] & 63);
+    const d = dCode === 61 ? 0 : (B64_DEC_MAP[dCode] & 63);
     const n = (a << 18) | (b << 12) | (c << 6) | d;
     if (j < outLen) out[j++] = (n >> 16) & 255;
     if (j < outLen) out[j++] = (n >> 8) & 255;

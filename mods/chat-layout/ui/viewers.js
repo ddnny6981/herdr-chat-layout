@@ -1,13 +1,15 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, notify, openOverlay, props, run, setShared, settings, shared } from 'herdr';
+import { closeOverlay, hc, notify, openOverlay, props, run, setShared, settings, shared } from 'herdr';
+import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { filterArtifactItems } from '../lib/artifact-state.js';
-import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
+import { isDoriAddress } from '../lib/dori-state.js';
 import { alpha, baseName, fnvHash } from '../lib/format.js';
 import {
   ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin,
 } from '../lib/image-zoom.js';
-import { IMG_EXT_RE } from '../lib/media.js';
+import { isImgArt } from '../lib/media.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
 import { badge } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
@@ -34,8 +36,6 @@ const actionBtn = (id, label, t, onClick) =>
     .hover((st) => st.bg(t.hover).text_color(t.foreground))
     .on_click(onClick)
     .child(label);
-
-const isImgArt = (art) => art?.kind === 'image' || IMG_EXT_RE.test(String(art?.path || art?.name || ''));
 
 export const renderImageViewer = (ctx) => {
   const { view, t } = ctx;
@@ -154,6 +154,8 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       : '목록이나 채팅의 아티팩트/이미지를 클릭하면 여기서 바로 볼 수 있습니다.');
 
   const cpHdrId = isSidebar ? 'av-sb-copy-path' : 'av-md-copy-path';
+  const reviewSession = String(art.session || listBundle.address || shared(TARGET_KEY) || '');
+  const canApprove = Boolean(path) && !imgMode && Boolean(reviewSession) && !isDoriAddress(reviewSession);
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(h_flex().h(46).flex_shrink(0).px(12).gap(6).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(13).child(imgMode ? '🖼' : '📄'))
@@ -165,6 +167,13 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
           .when(Boolean(path), (el) => el.cursor_pointer().hover((st) => st.text_color(t.accent))
             .on_click((_e, cx) => copyArtifactAddress(view, cpHdrId, path, cx, notify)))
           .child(path || (listBundle.folder || '사이드바 아티팩트'))))
+      .when(canApprove, (e) => e
+        .child(h_flex().id(isSidebar ? 'av-sb-approve' : 'av-md-approve').h(26).px(8).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+          .bg(alpha(t.accent, 0.22)).border(1).border_color(t.accent).text_size(10.5).font_semibold().text_color(t.accent)
+          .hover((st) => st.bg(alpha(t.accent, 0.34)))
+          .on_click((_ev, cx) => submitArtifactReview(reviewSession, name, 'approve', view, cx, { hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY }))
+          .child('✓ 승인'))
+        .child(actionBtn(isSidebar ? 'av-sb-feedback' : 'av-md-feedback', '✎', t, (_ev, cx) => submitArtifactReview(reviewSession, name, 'feedback', view, cx, { hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY }))))
       .when(Boolean(path), (e) => e.child(actionBtn(cpHdrId, view.copiedId === cpHdrId ? '✓' : '주소 복사', t, (_e, cx) => copyArtifactAddress(view, cpHdrId, path, cx, notify))))
       .when(imgMode, (e) => e
         .child(actionBtn('av-zm', '−', t, (_e, cx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); cx.notify(); }))

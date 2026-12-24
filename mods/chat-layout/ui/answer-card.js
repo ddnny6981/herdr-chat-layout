@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { hc, notify } from 'herdr';
-import { LIVE_KEYS, dispatchPlan, isWriteInOption, mapKeyEventToHcKey, sendLiveKey } from '../lib/answer-dispatch.js';
+import { LIVE_KEYS, buildArtifactApprovalPlan, dispatchPlan, isWriteInOption, mapKeyEventToHcKey, sendLiveKey } from '../lib/answer-dispatch.js';
 import {
   buildSubmissionPlan, draftProgress, getPromptStepContext, handleAnswerKey,
   setDraftCustomText, setDraftStep, toggleDraftOption,
@@ -96,7 +96,7 @@ export const renderAnswerCard = (ctx) => {
         const plan = buildSubmissionPlan(draft);
         if (plan) dispatchPlan(target, plan, draft, view, cx, deps);
       } else if (res.action === 'approve') {
-        dispatchPlan(target, { mode: 'text', text: '승인합니다. 계획대로 진행해 주세요.' }, draft, view, cx, deps);
+        dispatchPlan(target, buildArtifactApprovalPlan(pendingPrompt, 'approve'), draft, view, cx, deps);
       } else if (res.action === 'send-key') {
         sendLiveKey(target, res.keys, view, cx, deps);
       } else if (res.action === 'dismiss') {
@@ -141,20 +141,24 @@ export const renderAnswerCard = (ctx) => {
           .children(pendingPrompt.contextLines.slice(0, 3).map((line) => div().text_size(10.5).text_color(t.muted).truncate().child(line)))
       ))
       .child(h_flex().gap(6).items_center().flex_wrap()
-        .child(cardBtn('art-review-sb', '◫ 사이드바 검토', t, false, submitting, (_e, cx) => {
+        .when(Boolean(art.path), (e) => e.child(cardBtn('art-review-sb', '◫ 사이드바 검토', t, false, submitting, (_e, cx) => {
           if (draft) draft.locked = true;
           view.openArtifactViewer({ path: art.path, name: art.name, machine: ctx.targetMachine });
           cx.notify();
-        }))
+        })))
         .child(cardBtn('art-approve', submitting ? '전송 중…' : '✓ 승인 (Enter)', t, true, submitting, (_e, cx) => {
-          dispatchPlan(target, { mode: 'text', text: '승인합니다. 계획대로 진행해 주세요.' }, draft, view, cx, deps);
+          dispatchPlan(target, buildArtifactApprovalPlan(pendingPrompt, 'approve'), draft, view, cx, deps);
         }))
-        .child(cardBtn('art-changes', '✎ 수정 요청', t, false, submitting, (_e, cx) => {
+        .child(cardBtn('art-changes', '✎ 피드백', t, false, submitting, (_e, cx) => {
           if (draft) draft.locked = true;
+          const prefix = `[Feedback] ${art.name || 'artifact'}\n`;
           if (view.draft?.trim()) { view.send(cx); return; }
-          view.ta?.set_value('수정 요청: '); view.draft = '수정 요청: '; view.focusComposer(cx, true); cx.notify();
+          view.ta?.set_value(prefix); view.draft = prefix; view.focusComposer(cx, true); cx.notify();
         }))
-        .child(cardBtn('art-hold', '✕ 보류 (Esc)', t, false, submitting, (_e, cx) => {
+        .child(cardBtn('art-reject', '✕ 거절', t, false, submitting, (_e, cx) => {
+          dispatchPlan(target, buildArtifactApprovalPlan(pendingPrompt, 'reject'), draft, view, cx, deps);
+        }))
+        .child(cardBtn('art-hold', '보류 (Esc)', t, false, submitting, (_e, cx) => {
           if (draft) { draft.locked = false; draft.dismissedSig = draft.sig; } cx.notify();
         })));
   }

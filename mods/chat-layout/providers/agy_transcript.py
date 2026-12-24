@@ -208,6 +208,8 @@ def reduce_transcript(brain_dir, model_fallback):
                 pending_art = None
             elif awaiting_ask_answer and is_ask_settlement(raw_c):
                 pending_ask, awaiting_ask_answer = None, False
+            if pending_art and isinstance(raw_c, str) and re.search(r"Plan mode is off|Plan approved|User approved|Rejected", raw_c, re.I):
+                pending_art = None
         elif t == "PLANNER_RESPONSE":
             pending_ask = None
             content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")

@@ -1,6 +1,8 @@
 import { baseName, decodeBase64, fnvHash, homeRel, imageExt, slashed } from './format.js';
+import { execPythonProbe } from './py-transport.js';
 
 export const IMG_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>()]*)?$/i;
+export const isImgArt = (art) => art?.kind === 'image' || IMG_EXT_RE.test(String(art?.path || art?.name || ''));
 const WIN_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 const MD_IMG_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
 const MD_ART_LINK_RE = /(?<!!)\[([^\]]+)\]\((file:\/\/[^\s)]+?\.(?:md|txt|json)(?:#[^)]*)?|(?:\/|[A-Za-z]:[\\/])[^\s)]+?\.(?:md|txt|json)(?:#[^)]*)?)\)/gi;
@@ -107,7 +109,11 @@ export const extractArtifactLinks = (text, machine) => {
   if (!text || !text.includes('](')) return [];
   const cacheKey = `${machine || ''}\0${text}`;
   const hit = artLinkCache.get(cacheKey);
-  if (hit) return hit;
+  if (hit) {
+    artLinkCache.delete(cacheKey);
+    artLinkCache.set(cacheKey, hit);
+    return hit;
+  }
   const seen = new Set();
   const out = [];
   MD_ART_LINK_RE.lastIndex = 0;
@@ -123,6 +129,8 @@ export const extractArtifactLinks = (text, machine) => {
   return out;
 };
 
+const MAX_IMG_CACHE = 160;
+
 export class ImageCacheManager {
   constructor(deps) {
     this.deps = deps;
@@ -132,7 +140,18 @@ export class ImageCacheManager {
   }
 
   get(key) {
-    return this.cache.get(key);
+    const val = this.cache.get(key);
+    if (val !== undefined) {
+      this.cache.delete(key);
+      this.cache.set(key, val);
+    }
+    return val;
+  }
+
+  setCache(key, val) {
+    if (this.cache.has(key)) this.cache.delete(key);
+    else if (this.cache.size >= MAX_IMG_CACHE) this.cache.delete(this.cache.keys().next().value);
+    this.cache.set(key, val);
   }
 
   ensure(cx, ref) {
@@ -141,29 +160,25 @@ export class ImageCacheManager {
     if (ref.kind === 'local') {
       const directRel = homeRel(ref.src, appDir);
       if (directRel) {
-        this.cache.set(ref.key, { status: 'ready', rel: directRel, label: ref.label, src: ref.src, explicit: ref.explicit });
+        this.setCache(ref.key, { status: 'ready', rel: directRel, label: ref.label, src: ref.src, explicit: ref.explicit });
         return;
       }
     }
-    this.cache.set(ref.key, { status: 'loading', rel: null, label: ref.label, src: ref.src, explicit: ref.explicit });
+    this.setCache(ref.key, { status: 'loading', rel: null, label: ref.label, src: ref.src, explicit: ref.explicit });
     this.queue.push(ref);
     this.drain(cx);
   }
 
   async fetchOne(ref, cacheDir, absDst) {
-    const { exec, fs } = this.deps;
+    const { exec, fs, appHome } = this.deps;
+    const appHomePath = typeof appHome === 'function' ? appHome() : '';
     if (ref.kind === 'local') {
       await fs?.mkdir?.(cacheDir, { recursive: true }).catch(() => {});
       if (exec) {
-        const localAttempts = [
-          ['python3', ['-c', LOCAL_COPY_PY, ref.src, absDst]],
-          ['python', ['-c', LOCAL_COPY_PY, ref.src, absDst]],
-          ['sh', ['-c', 's="$1"; d="$2"; case "$s" in "~/"*) s="$HOME/${s#~/}";; esac; [ -f "$s" ] && cp "$s" "$d"', '_', ref.src, absDst]],
-        ];
-        for (const [cmd, args] of localAttempts) {
-          const res = await exec(cmd, args, { timeout: 10000 }).catch(() => null);
-          if (res?.code === 0) return true;
-        }
+        const pyRes = await execPythonProbe({ exec, source: LOCAL_COPY_PY, args: [ref.src, absDst], machine: null, timeout: 10000, appHomePath });
+        if (pyRes?.code === 0) return true;
+        const shRes = await exec('sh', ['-c', 's="$1"; d="$2"; case "$s" in "~/"*) s="$HOME/${s#~/}";; esac; [ -f "$s" ] && cp "$s" "$d"', '_', ref.src, absDst], { timeout: 10000 }).catch(() => null);
+        if (shRes?.code === 0) return true;
       }
       if (fs?.stat && fs?.copyFile) {
         try {
@@ -181,20 +196,16 @@ export class ImageCacheManager {
       const res = await exec('curl', ['-fsSL', '--max-time', '10', '--max-filesize', '10485760', '-o', absDst, '--', ref.src], { timeout: 15000 }).catch(() => null);
       return res?.code === 0;
     }
-    const attempts = [
-      ['python3', ['-c', REMOTE_B64_PY, ref.src]],
-      ['python', ['-c', REMOTE_B64_PY, ref.src]],
-      ['sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 8388608 ] && base64 "$p"', '_', ref.src]],
-    ];
-    for (const [cmd, args] of attempts) {
-      const res = await exec(cmd, args, { on: ref.machine, timeout: 15000 }).catch(() => null);
-      if (res?.code === 0 && res.stdout) {
-        const bytes = decodeBase64(res.stdout);
-        if (bytes.length > 0) {
-          await fs.mkdir(cacheDir, { recursive: true });
-          await fs.writeFile(absDst, bytes);
-          return true;
-        }
+    const pyRes = await execPythonProbe({ exec, source: REMOTE_B64_PY, args: [ref.src], machine: ref.machine, timeout: 15000, appHomePath });
+    const shRes = pyRes?.code === 0 && pyRes.stdout
+      ? pyRes
+      : await exec('sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 8388608 ] && base64 "$p"', '_', ref.src], { on: ref.machine, timeout: 15000 }).catch(() => null);
+    if (shRes?.code === 0 && shRes.stdout) {
+      const bytes = decodeBase64(shRes.stdout);
+      if (bytes.length > 0) {
+        await fs.mkdir(cacheDir, { recursive: true });
+        await fs.writeFile(absDst, bytes);
+        return true;
       }
     }
     return false;
@@ -213,11 +224,10 @@ export class ImageCacheManager {
         let ok = false;
         try {
           ok = await this.fetchOne(ref, cacheDir, absDst);
-        } catch (err) {
+        } catch {
           ok = false;
-          if (err && ref.explicit) this.cache.set(ref.key, { status: 'error', rel: null, label: ref.label, src: ref.src, explicit: true });
         } finally {
-          this.cache.set(ref.key, { status: ok ? 'ready' : 'error', rel: ok ? rel : null, label: ref.label, src: ref.src, explicit: ref.explicit });
+          this.setCache(ref.key, { status: ok ? 'ready' : 'error', rel: ok ? rel : null, label: ref.label, src: ref.src, explicit: ref.explicit });
           this.inFlight = Math.max(0, this.inFlight - 1);
           cx.notify();
           this.drain(cx);

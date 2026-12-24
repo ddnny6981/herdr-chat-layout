@@ -1,4 +1,5 @@
-const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
+import { stripAnsi } from './format.js';
+
 const NUM_OPT_RE = /^\s*(?:([❯›▸>])\s+|(?:[*●•]\s+))?(\d{1,2})[.)]\s+(.+?)\s*$/;
 const CHECK_OPT_RE = /^\s*(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
 const CONFIRM_RE = /(\(y\/n\)|\[Y\/n\]|\[y\/N\]|do you want to (?:proceed|continue|run|allow|apply)|allow\s+(?:this|once|always)|approve\b|confirm\b|proceed\?)/i;
@@ -6,8 +7,6 @@ const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|\bWORKING\b|Running command\
 const AFTER_TURN_RE = /^\s*(?:[○●▸]\s*(?:Thought|Ran|Edited|Explored|Running|Called)\b|[⣾⣽⣻⢿⡿⣟⣯⣷]\s*Running|[>❯]\s*$)/i;
 const MENU_HINT_RE = /(?:press\s+enter|enter\s+to\s+(?:select|confirm|submit)|space\s+to\s+(?:select|toggle)|use\s+arrow|arrow\s+keys|↑\s*\/?\s*↓|번호를?\s*선택|tab\s+to\s+switch)/i;
 const FOOTER_LINE_RE = /(?:esc to (?:cancel|interrupt)|\bWORKING\b|\bIDLE\b|accept-edits|plan mode|ctx\s+\d+%|G[57][hd]\s+\d+%|codex\s+\d|ultraworking|mem:|goal\s+G\d|todo\s+\d+\/\d+|^[▸>❯]\s*)/i;
-
-const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
 
 const cleanLines = (rawScreen) =>
   stripAnsi(rawScreen)
@@ -130,16 +129,20 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
   const tail = cleanLines(rawScreen).slice(-28);
   const screenTail = tail.slice(-6);
   const workingActive = status === 'working' && isActivelyWorkingScreen(tail);
-  if (nativePrompt?.kind === 'artifact-approval' && nativePrompt.artifact?.path) {
+  if (nativePrompt?.kind === 'artifact-approval' && (nativePrompt.artifact?.path || nativePrompt.artifact?.name)) {
     if (workingActive) return null;
     const art = nativePrompt.artifact;
+    const blocked = status === 'blocked';
+    const menu = blocked ? parseNumberedMenu(tail) : null;
+    const hasScreenMenu = Boolean(blocked && (menu || tail.slice(-6).some((l) => CONFIRM_RE.test(l))));
     return {
       kind: 'artifact-approval',
       title: `아티팩트 승인 대기: ${art.name || 'artifact'}`,
       contextLines: art.summary ? [art.summary] : [],
       screenTail,
       artifact: art,
-      options: [],
+      hasScreenMenu,
+      options: menu ? menu.options : [],
       source: 'native',
     };
   }

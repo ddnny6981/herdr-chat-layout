@@ -1,11 +1,9 @@
+import { stripAnsi } from './format.js';
 import { stripTuiFooter } from './transcript.js';
 
-const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const SPINNER_RE = /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣷⣯⣟⡿⢿⣻⣽⣾●○◉▸•]\s*/;
 const NOISE_RE = /^(?:└\s*Tip:|Press\s+.*|\[hc\]|esc to (?:cancel|interrupt)|accept-edits|ctrl\+o|shift\+tab|\d+%\s+context\s+left)/i;
 const RULE_RE = /^[─━═┄┈\-_]{8,}$/;
-
-const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
 
 const normalizeActionLine = (line) =>
   line.replace(SPINNER_RE, '').replace(/\s*\(ctrl\+o to expand\)\s*$/i, '').trim();

@@ -1,3 +1,5 @@
+import { stripAnsi } from './format.js';
+
 export const WRITE_IN_RE = /^(?:write[- ]?in|other|custom|type\b|직접\s*입력|기타)/i;
 
 export const isWriteInOption = (opt) =>
@@ -68,17 +70,50 @@ export const sendWithForceRetry = async (hcFn, address, payload, { force = false
 export const stepDelayMs = (target) => (target?.address?.includes('/') ? 320 : 180);
 export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 360 : 220);
 
-const ANSI_STRIP_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ /i;
 const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?submit|press\s+enter\s+to\s+submit|review\s+your\s+answers|답변\s*제출|제출하시겠습니까)/i;
 
 export const needsSubmitConfirm = (rawScreen) => {
-  const lines = String(rawScreen || '').replace(ANSI_STRIP_RE, '').split(/\r?\n/)
+  const lines = stripAnsi(rawScreen).split(/\r?\n/)
     .map((l) => l.trim()).filter(Boolean).slice(-12);
   if (!lines.length) return false;
   const tail = lines.join('\n');
   if (ACTIVE_WORK_RE.test(tail)) return false;
   return SUBMIT_CONFIRM_RE.test(tail);
+};
+
+export const buildArtifactApprovalPlan = (prompt, decision = 'approve') => {
+  const name = String(prompt?.artifact?.name || prompt?.name || 'artifact').trim() || 'artifact';
+  if (decision === 'approve' && prompt?.hasScreenMenu) {
+    return { mode: 'keys-seq', steps: [['enter']] };
+  }
+  if (decision === 'reject') {
+    return { mode: 'text', text: `[Rejected] ${name}` };
+  }
+  return { mode: 'text', text: `[Approved] ${name}` };
+};
+
+export const submitArtifactReview = (sessionAddr, artName, decision, view, cx, { hc, notify, setShared, insertKey }) => {
+  const name = String(artName || 'artifact').trim() || 'artifact';
+  if (!sessionAddr) return false;
+  if (decision === 'feedback') {
+    setShared?.(insertKey, { seq: Date.now() + Math.random(), addr: sessionAddr, text: `[Feedback] ${name}\n` });
+    cx?.notify?.();
+    return true;
+  }
+  const text = decision === 'reject' ? `[Rejected] ${name}` : `[Approved] ${name}`;
+  if (view) view.forceRefreshUntil = Date.now() + 8000;
+  cx.spawn(async (ncx) => {
+    const res = await sendWithForceRetry(hc, sessionAddr, text, { force: true }).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+    if (res?.code !== 0) {
+      notify?.({ title: '아티팩트 승인 전송 실패', body: (res?.stderr || res?.stdout || '').trim(), level: 'error' });
+      return;
+    }
+    view?.answerDrafts?.delete?.(sessionAddr);
+    notify?.({ title: decision === 'reject' ? '아티팩트 거절 전송됨' : '아티팩트 승인 전송됨', body: text, level: 'info' });
+    ncx.notify();
+  });
+  return true;
 };
 
 export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDelay, writeInDelay, verifyDelay }) => {

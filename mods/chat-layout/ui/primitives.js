@@ -1,5 +1,7 @@
 import { div, image, svg } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
+import { setShared } from 'herdr';
+import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { alpha, statusColor } from '../lib/format.js';
 
 export const dot = (status, t) => {
@@ -77,4 +79,26 @@ export const viewModeToggle = (idPrefix, isTerminal, onSetMode, t) => {
     .rounded(7).bg(t.raised).border(1).border_color(t.border)
     .child(seg('chat', 'Chat', !isTerminal, 'chat'))
     .child(seg('term', 'Term', isTerminal, 'terminal'));
+};
+
+export const chipBtn = (id, label, active, t, onClick) =>
+  h_flex().id(id).px(7).py(2).rounded(5).cursor_pointer().flex_shrink(0)
+    .bg(active ? alpha(t.accent, 0.22) : t.raised)
+    .border(1).border_color(active ? t.accent : alpha(t.border, 0.75))
+    .text_size(9.5).font_semibold().text_color(active ? t.accent : t.muted)
+    .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+    .on_click(onClick).child(label);
+
+export const miniBtn = (id, label, accent, t, onClick) =>
+  h_flex().id(id).px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0)
+    .bg(t.raised).border(1).border_color(alpha(t.border, 0.8))
+    .text_size(9.5).font_medium().text_color(accent ? t.accent : t.muted)
+    .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(accent ? t.accent : t.foreground))
+    .on_click(onClick).child(label);
+
+export const phaseDot = (phase) =>
+  (phase === 'working' ? 'working' : (phase === 'waiting' || phase === 'delegated' ? 'done' : (phase === 'stopped' ? 'blocked' : 'idle')));
+
+export const quoteToChat = (insp, text) => {
+  setShared(COMPOSER_INSERT_KEY, { seq: Date.now() + Math.random(), addr: insp?.address || '', text });
 };

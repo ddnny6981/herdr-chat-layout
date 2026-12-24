@@ -1,12 +1,12 @@
 import {
-  agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals,
+  agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals, window as appWindow,
 } from 'herdr';
 import {
   buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
 } from './artifact-state.js';
 import {
   ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, buildChannelItems,
-  collectLiveChildren, describeSubTerminal, findNode,
+  collectLiveChildren, describeSubTerminal, findNode, resolveTargetMachine,
 } from './channels.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { extractDoriMediaArtifacts } from './dori-threads.js';
@@ -137,7 +137,7 @@ export const runStartArtifactSync = (view, cx) => {
         if (getFocusedSessionTarget()?.address !== target.address) return;
         const remembered = view.selectedBySession.get(target.address) || null;
         publishSessionArtifacts(target, next, { loading: false, rememberedPath: remembered, guardCurrent: true });
-        const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+        const machine = resolveTargetMachine(target);
         for (const art of (next?.artifacts || []).filter((a) => a.kind === 'image').slice(0, 8)) {
           const kind = machine ? 'remote' : 'local';
           view.imgCache.ensure(cx, {
@@ -156,7 +156,8 @@ export const runStartArtifactSync = (view, cx) => {
     });
   };
 
-  cx.timer.every(250, (cx) => {
+  cx.timer.every(500, (cx) => {
+    if (checking() || appWindow()?.visible === false) return;
     const terminalMode = getTerminalMode();
     const focusedTerm = focused()?.terminal || null;
     if (terminalMode && focusedTerm && focusedTerm !== view.lastFocusedTerm) {
@@ -212,7 +213,7 @@ export const runStartArtifactSync = (view, cx) => {
         probeSidebarSession(cur, true);
         cx.notify();
       } else {
-        if (terminalMode && detectProvider(cur) !== 'generic') probeSidebarSession(cur, false);
+        if (terminalMode && detectProvider(cur) !== 'generic' && shared(INSPECTOR_DATA_KEY)?.address !== cur.address) probeSidebarSession(cur, false);
         const doriChanged = cur.isDori && extractDoriMediaArtifacts(shared(DORI_FEED_KEY)?.turns || []).length !== (bundle.items || []).length;
         const curArt = shared(ARTIFACT_KEY);
         if (doriChanged || (curArt?.session && curArt.session !== cur.address) || (!curArt && (bundle.items || []).length > 0)) {

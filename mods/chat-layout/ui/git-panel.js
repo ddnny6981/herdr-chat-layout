@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { run, setShared } from 'herdr';
-import { COMPOSER_INSERT_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha } from '../lib/format.js';
 import {
   filterGitCommits, filterGitIssues, filterGitPullRequests, filterGitWorktrees,
@@ -9,7 +9,7 @@ import {
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { probeWorkspaceGit } from '../providers/tui-probes.js';
 import { ensureGitGraphPrefs, renderVectorGitGraphView } from './git-graph-table.js';
-import { badge } from './primitives.js';
+import { badge, chipBtn, quoteToChat } from './primitives.js';
 
 export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
@@ -61,18 +61,6 @@ export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
   });
   return st;
 };
-
-const quoteToChat = (insp, text) => {
-  setShared(COMPOSER_INSERT_KEY, { seq: Date.now() + Math.random(), addr: insp?.address || '', text });
-};
-
-const chipBtn = (id, label, active, t, onClick) =>
-  h_flex().id(id).px(7).py(2).rounded(5).cursor_pointer().flex_shrink(0)
-    .bg(active ? alpha(t.accent, 0.22) : t.raised)
-    .border(1).border_color(active ? t.accent : alpha(t.border, 0.75))
-    .text_size(9.5).font_semibold().text_color(active ? t.accent : t.muted)
-    .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-    .on_click(onClick).child(label);
 
 const stateTone = (state, isDraft, t) => {
   if (isDraft) return t.muted;

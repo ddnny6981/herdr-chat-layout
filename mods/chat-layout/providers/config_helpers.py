@@ -79,7 +79,8 @@ def strip_jsonc(raw):
 def read_json(path, jsonc=False):
     if not os.path.isfile(path):
         return {}, ""
-    raw = open(path, "r", encoding="utf-8", errors="replace").read()
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        raw = fh.read()
     try:
         data = json.loads(strip_jsonc(raw) if jsonc else raw)
         return (data if isinstance(data, dict) else {}), raw

@@ -4,16 +4,25 @@ import { DORI_INFO_KEY, buildDoriReplyPayload, collectDoriSources, mergeDoriMess
 import { fmtQuotedPath, nowHHMM } from './format.js';
 import { normalizeMachine } from './launcher.js';
 import { extractImages } from './media.js';
-import { execPythonProbe } from './py-transport.js';
+import { execPythonProbe, providerDir } from './py-transport.js';
 
-const DEFAULT_INBOX = '~/.dori/inbox/gemini-mcp-inbound.jsonl';
+const DEFAULT_INBOX = '~/.dori/state/gemini-mcp-inbound.jsonl';
 const DEFAULT_OUTBOX = '~/.dori/state/gemini-mcp-outbox.jsonl';
 
 const DETECT_PY = [
   'import glob,json,os,re,sys,urllib.request',
   'h=os.path.expanduser("~/.dori")',
-  'ok=os.path.isfile(os.path.join(h,"config.json")) and (bool(glob.glob(os.path.join(h,"bin","*-mcp-inbound.*"))) or os.path.isfile(os.path.join(h,"inbox","gemini-mcp-inbound.jsonl")))',
+  'st_in,ib_in=os.path.join(h,"state","gemini-mcp-inbound.jsonl"),os.path.join(h,"inbox","gemini-mcp-inbound.jsonl")',
+  'ok=os.path.isfile(os.path.join(h,"config.json")) and (bool(glob.glob(os.path.join(h,"bin","*-mcp-inbound.*"))) or os.path.isfile(st_in) or os.path.isfile(ib_in))',
   'if not ok: sys.stdout.write("NO"); sys.exit(0)',
+  'in_f=""',
+  'for mp in sorted(glob.glob(os.path.join(h,"bin","*-mcp-inbound.*"))):',
+  ' try:',
+  '  with open(mp,encoding="utf-8",errors="replace") as fh: s=fh.read()',
+  '  if "state" in s and "gemini-mcp-inbound.jsonl" in s: in_f="~/.dori/state/gemini-mcp-inbound.jsonl"; break',
+  '  if "inbox" in s and "gemini-mcp-inbound.jsonl" in s: in_f="~/.dori/inbox/gemini-mcp-inbound.jsonl"; break',
+  ' except Exception: pass',
+  'if not in_f: in_f="~/.dori/state/gemini-mcp-inbound.jsonl" if (os.path.isfile(st_in) or not os.path.isfile(ib_in)) else "~/.dori/inbox/gemini-mcp-inbound.jsonl"',
   'label,avatar_url,avatar_path="","",""',
   'try:',
   ' cfg=json.load(open(os.path.join(h,"config.json"),encoding="utf-8",errors="replace"))',
@@ -52,7 +61,7 @@ const DETECT_PY = [
   ' for ap in sorted(glob.glob(os.path.join(h,pat),recursive=True)):',
   '  if os.path.isfile(ap) and "node_modules" not in ap and os.path.splitext(ap)[1].lower() in exts: avatar_path=ap; break',
   ' if avatar_path: break',
-  'sys.stdout.write(json.dumps({"ok":True,"label":label or "Dori","avatarUrl":avatar_url,"avatarPath":avatar_path},ensure_ascii=False))',
+  'sys.stdout.write(json.dumps({"ok":True,"label":label or "Dori","inbox":in_f,"outbox":"~/.dori/state/gemini-mcp-outbox.jsonl","avatarUrl":avatar_url,"avatarPath":avatar_path},ensure_ascii=False))',
 ].join('\n');
 
 const FETCH_PY = [
@@ -69,7 +78,7 @@ let cachedProbePy = '';
 const loadDoriProbe = async ({ appHome, readTextFile } = {}) => {
   if (cachedProbePy) return cachedProbePy;
   if (!appHome || !readTextFile) return '';
-  const base = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
+  const base = providerDir(appHome);
   const [namesSrc, probeSrc] = await Promise.all([
     readTextFile(`${base}/dori_names.py`).catch(() => ''),
     readTextFile(`${base}/dori_probe.py`).catch(() => ''),
@@ -91,8 +100,8 @@ const APPEND_PY = [
   'sys.stdout.write("OK")',
 ].join('\n');
 
-const runPy = (exec, machine, script, args = [], timeout = 6000) =>
-  execPythonProbe({ exec, source: script, args, machine, timeout });
+const runPy = (exec, machine, script, args = [], timeout = 6000, appHomePath = '') =>
+  execPythonProbe({ exec, source: script, args, machine, timeout, appHomePath });
 
 const parseDetectOutput = (stdout) => {
   const s = String(stdout || '').trim();
@@ -100,7 +109,7 @@ const parseDetectOutput = (stdout) => {
   if (s === 'YES') return { ok: true, label: 'Dori', avatarUrl: '', avatarPath: '' };
   try {
     const obj = JSON.parse(s);
-    if (obj?.ok) return { ok: true, label: String(obj.label || 'Dori').trim() || 'Dori', avatarUrl: String(obj.avatarUrl || '').trim(), avatarPath: String(obj.avatarPath || '').trim() };
+    if (obj?.ok) return { ok: true, label: String(obj.label || 'Dori').trim() || 'Dori', inbox: String(obj.inbox || '').trim(), outbox: String(obj.outbox || '').trim(), avatarUrl: String(obj.avatarUrl || '').trim(), avatarPath: String(obj.avatarPath || '').trim() };
   } catch (err) { if (!(err instanceof SyntaxError)) return null; }
   return null;
 };
@@ -137,8 +146,9 @@ export const discoverDoriHost = async ({ machinesList, depsAddrList, appHome, re
     for (const name of parseHcMachineList(lsRes.stdout)) pushCand(name);
   }
 
+  const appHomePath = typeof appHome === 'function' ? appHome() : '';
   const hits = await Promise.all(candidates.map(async (machine) => {
-    const res = await runPy(exec, machine, DETECT_PY, [], 10000);
+    const res = await runPy(exec, machine, DETECT_PY, [], 10000, appHomePath);
     const meta = parseDetectOutput(res?.stdout);
     return meta ? { machine, meta } : null;
   }));
@@ -148,8 +158,8 @@ export const discoverDoriHost = async ({ machinesList, depsAddrList, appHome, re
     detected: true,
     machine: found.machine,
     label: found.meta.label || 'Dori',
-    inbox: DEFAULT_INBOX,
-    outbox: DEFAULT_OUTBOX,
+    inbox: found.meta.inbox || DEFAULT_INBOX,
+    outbox: found.meta.outbox || DEFAULT_OUTBOX,
     avatarUrl: found.meta.avatarUrl || '',
     avatarPath: found.meta.avatarPath || '',
     avatarRel: '',
@@ -164,7 +174,7 @@ export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => 
   const probePy = await loadDoriProbe({ appHome, readTextFile });
   const script = probePy || FETCH_PY;
   const args = [info.inbox || DEFAULT_INBOX, info.outbox || DEFAULT_OUTBOX, info.label || 'Dori'];
-  const res = await runPy(exec, info.machine || null, script, args, 10000);
+  const res = await runPy(exec, info.machine || null, script, args, 10000, typeof appHome === 'function' ? appHome() : '');
   if (!res?.stdout) return { raw: '', turns: [], sources: [], waiting: false, updatedAt: nowHHMM(), error: '메시지 로그를 읽지 못했습니다.', loading: false };
   try {
     const parsed = JSON.parse(res.stdout);

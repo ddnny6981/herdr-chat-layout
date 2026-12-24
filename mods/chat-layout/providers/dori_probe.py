@@ -257,14 +257,14 @@ def parse_external_turns(tp, tp_full, bot_label):
 
 
 def main():
-    inbox = sys.argv[1] if len(sys.argv) > 1 else "~/.dori/inbox/gemini-mcp-inbound.jsonl"
+    inbox = sys.argv[1] if len(sys.argv) > 1 else "~/.dori/state/gemini-mcp-inbound.jsonl"
     outbox = sys.argv[2] if len(sys.argv) > 2 else "~/.dori/state/gemini-mcp-outbox.jsonl"
     bot_label = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3].strip() else "Dori"
     tp, tp_full = find_lead_transcript()
     external = parse_external_turns(tp, tp_full, bot_label)
     if "enrich_external_turns" in globals():
         external = globals()["enrich_external_turns"](external)
-    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 40), "outbox": tail_lines(outbox, 60), "external": external}, ensure_ascii=False))
+    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 60), "outbox": tail_lines(outbox, 80), "external": external}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

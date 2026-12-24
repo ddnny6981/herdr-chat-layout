@@ -86,6 +86,21 @@ export const buildPythonCandidates = (machine, appHomePath = '', cachedKey = '')
   return [hit, ...base.filter((x) => x !== hit)];
 };
 
+export const providerDir = (appHomePath) =>
+  `${String(typeof appHomePath === 'function' ? appHomePath() : (appHomePath || '')).replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
+
+export const parseProbeJson = (stdout) => {
+  const raw = String(stdout || '').trim();
+  if (!raw || raw === 'null') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (err) {
+    if (err instanceof SyntaxError) return null;
+    throw err;
+  }
+};
+
 export const execPythonProbe = async ({ exec, scriptPath = '', source = '', args = [], machine = null, timeout = 10000, appHomePath = '' }) => {
   const mk = machine || '__local__';
   const useLocalFile = !machine && Boolean(scriptPath);

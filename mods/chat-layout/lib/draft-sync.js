@@ -1,6 +1,7 @@
+import { ANSI_RE } from './format.js';
+
 export const DRAFTS_KEY = 'chat-layout.drafts';
 
-const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const FOOTER_STOP_RE = /(\? for shortcuts|esc to cancel|●\s*(READY|WORKING|BLOCKED)|accept-edits|⚡\s*ultraworking|\bctx\s+\d+%)/i;
 const PROMPT_DRAFT_RE = /^[>❯›]\s+(\S.*)$/;
 const PLACEHOLDER_RE = /^(?:Type your message|Ask anything|Send a message|Enter a prompt|Message\.\.\.|Message…|메시지 입력)/i;
