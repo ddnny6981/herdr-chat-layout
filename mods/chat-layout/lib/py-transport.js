@@ -56,7 +56,7 @@ const lzwEncode16 = (bytes) => {
 };
 
 export const isWindowsTarget = (machine, appHomePath = '') =>
-  machine ? /win/i.test(String(machine)) : /^[A-Za-z]:|^\\\\/.test(String(appHomePath || ''));
+  machine ? /(?:^|[-_.])win(?:dows|\d*|$)/i.test(String(machine)) : /^[A-Za-z]:|^\\\\/.test(String(appHomePath || ''));
 
 export const encodeRemotePyBootstrap = (source) => {
   const src = String(source || '');
