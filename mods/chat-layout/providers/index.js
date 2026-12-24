@@ -1,6 +1,7 @@
 import { appHome, checking, exec, readTextFile } from 'herdr';
 import { resolveFileProbeCwd } from '../lib/file-mentions.js';
 import { parseAgyScreenFooter } from './agy-screen.js';
+import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
 
 const scriptCache = new Map();
 
@@ -10,17 +11,20 @@ export const detectProvider = (target) => {
   const name = String(target.program?.name || target.name || '').toLowerCase();
   const title = String(target.title || '').toLowerCase();
   if (key === 'agy' || key === 'antigravity' || name.includes('antigravity') || title.includes('antigravity cli')) return 'agy';
-  if (key === 'codex' || name === 'codex') return 'codex';
-  if (key === 'omo' || name === 'omo') return 'omo';
+  if (key === 'codex' || name.includes('codex') || title.includes('codex')) return 'codex';
+  if (key === 'omo' || key === 'omp' || key === 'senpi' || name === 'omo' || name.includes('omo-ai') || title.includes('omo')) return 'omo';
   if (key === 'claude' || key === 'claude-code' || name.includes('claude')) return 'claude';
   return 'generic';
 };
 
 export const parseScreenFooter = (provider, rawScreenText) => {
   if (provider === 'agy') return parseAgyScreenFooter(rawScreenText);
+  if (provider === 'codex') return parseCodexScreenFooter(rawScreenText);
+  if (provider === 'omo') return parseOmoScreenFooter(rawScreenText);
   return {
     ctxPct: null,
     modeLine: '',
+    cycleMode: '',
     agentState: '',
     quotas: [],
     omoChips: [],
@@ -42,6 +46,15 @@ const loadProbeScript = async (provider) => {
         .replace(/^from agy_transcript import .*$/m, '')
         .replace(/^from agy_swarm import .*$/m, '');
       src = `${helper}\n${swarm || ''}\n${stripped}`;
+    }
+  } else if (src && (provider === 'omo' || provider === 'codex')) {
+    const mod = `${provider}_transcript`;
+    const helper = await readTextFile(`${dir}/${mod}.py`);
+    if (helper) {
+      const stripped = src
+        .replace(/^sys\.path\.insert\(.*$/m, '')
+        .replace(new RegExp(`^from ${mod} import .*$`, 'm'), '');
+      src = `${helper}\n${stripped}`;
     }
   }
   if (src) scriptCache.set(provider, src);
@@ -122,6 +135,8 @@ export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildre
     ...base,
     provider,
     model: base.model || screen.modeLine || '',
+    cycleMode: base.cycleMode || screen.cycleMode || '',
+    approvalPolicy: base.approvalPolicy || '',
     agentState: screen.agentState || base.agentState || '',
     ctxPct: screen.ctxPct != null ? screen.ctxPct : base.ctxPct,
     quotas: base.quotas?.length ? base.quotas : screen.quotas,

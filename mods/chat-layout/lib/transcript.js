@@ -1,5 +1,5 @@
 const RULE_RE = /^[─━═]{12,}(?:\s+ctx\s+\d+%\s*[─━═]*)?$/;
-const FOOTER_RE = /(\? for shortcuts|esc to cancel|●\s*(READY|WORKING|BLOCKED)|accept-edits|⚡\s*ultraworking|^\s*mem:|\bctx\s+\d+%)/;
+const FOOTER_RE = /(\? for shortcuts|esc to (?:cancel|interrupt)|●\s*(READY|WORKING|BLOCKED)|accept-edits|⚡\s*ultraworking|^\s*mem:|\bctx\s+\d+%|\d+%\s+context\s+left|shift\+tab to cycle|ctrl\+c to interrupt)/i;
 
 export const stripTuiFooter = (lines) => {
   let end = lines.length;
@@ -72,15 +72,15 @@ export const parseScreenTranscript = (rawText) => {
     const line = lines[i];
     const trimmed = line.trim();
     const prevBlankOrRule = i === 0 || lines[i - 1].trim() === '' || RULE_RE.test(lines[i - 1].trim());
-    if (prevBlankOrRule && /^>\s+\S/.test(line)) {
+    if (prevBlankOrRule && /^[>❯›]\s+\S/.test(line)) {
       flushAgent();
       sawUser = true;
-      const userLines = [line.replace(/^>\s+/, '')];
+      const userLines = [line.replace(/^[>❯›]\s+/, '')];
       i += 1;
       while (i < lines.length) {
         const next = lines[i];
         const nt = next.trim();
-        if (nt === '' || RULE_RE.test(nt) || /^[○●•▸]/.test(nt) || /^>\s+/.test(next)) break;
+        if (nt === '' || RULE_RE.test(nt) || /^[○●•▸]/.test(nt) || /^[>❯›]\s+/.test(next)) break;
         if (next.startsWith('  ')) {
           userLines.push(next.slice(2));
           i += 1;

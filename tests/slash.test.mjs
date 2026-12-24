@@ -25,6 +25,7 @@ test('slash_probe discovers builtins, skills, prompts, and project overrides', (
     fs.mkdirSync(path.join(home, '.codex', 'prompts'), { recursive: true });
     fs.writeFileSync(path.join(home, '.codex', 'prompts', 'audit.md'), '# Audit prompt\nCheck diffs\n');
     mkSkill(path.join(home, '.omo', 'skills', 'sync-all'), 'sync-all', 'Sync fleet');
+    mkSkill(path.join(home, '.omo', 'agent', 'skills', 'plan-check'), 'plan-check', 'Check plan');
     fs.mkdirSync(path.join(home, '.claude', 'commands', 'ops'), { recursive: true });
     fs.writeFileSync(path.join(home, '.claude', 'commands', 'ops', 'check.md'), 'Run ops check\n');
 
@@ -37,9 +38,15 @@ test('slash_probe discovers builtins, skills, prompts, and project overrides', (
 
     const codex = JSON.parse(execFileSync('python3', [PROBE, 'codex', cwd], { env, encoding: 'utf8' }));
     assert.ok(codex.commands.some((c) => c.name === 'audit' && c.description === 'Audit prompt'));
+    assert.ok(codex.commands.some((c) => c.name === 'plan' && c.source === 'builtin'));
+    assert.ok(codex.commands.some((c) => c.name === 'fast' && c.source === 'builtin'));
+    assert.ok(codex.commands.some((c) => c.name === 'effort' && c.source === 'builtin'));
 
     const omo = JSON.parse(execFileSync('python3', [PROBE, 'omo', cwd], { env, encoding: 'utf8' }));
     assert.ok(omo.commands.some((c) => c.name === 'sync-all' && c.source === 'skill'));
+    assert.ok(omo.commands.some((c) => c.name === 'plan-check' && c.source === 'skill'));
+    assert.ok(omo.commands.some((c) => c.name === 'models' && c.source === 'builtin'));
+    assert.ok(omo.commands.some((c) => c.name === 'thinking' && c.source === 'builtin'));
 
     const claude = JSON.parse(execFileSync('python3', [PROBE, 'claude', cwd], { env, encoding: 'utf8' }));
     assert.ok(claude.commands.some((c) => c.name === 'ops:check' && c.description === 'Run ops check'));

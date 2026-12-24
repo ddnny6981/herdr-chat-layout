@@ -66,6 +66,15 @@ export const renderStatusInspector = (ctx) => {
         .child(div().text_size(9.5).font_medium().text_color(t.muted).child(st.cycleMode))
     );
   }
+  if (st.provider === 'codex' && st.approvalPolicy) {
+    chips.push(
+      h_flex().id('insp-approval-btn').px(5).py(1).rounded(4).flex_shrink(0).items_center()
+        .bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
+        .when(interactive, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
+          .on_click((_e, cx) => { cx.stop_propagation(); sendSlashCmd(target, '/approvals', view, cx); }))
+        .child(div().text_size(9.5).font_medium().text_color(t.muted).child(st.approvalPolicy))
+    );
+  }
   if (st.ctxPct != null) {
     chips.push(h_flex().px(5).py(1).rounded(4).flex_shrink(0).bg(alpha(ctxColor(st.ctxPct, t), 0.16)).gap(3).items_center()
       .child(div().text_size(9.5).text_color(t.muted).child('Ctx'))

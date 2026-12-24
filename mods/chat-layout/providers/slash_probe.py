@@ -31,6 +31,9 @@ BUILTINS = {
     ],
     "codex": [
         ("model", "Switch model or reasoning effort"),
+        ("plan", "Switch to planning collaboration mode"),
+        ("fast", "Toggle fast service tier"),
+        ("effort", "Set reasoning effort level"),
         ("approvals", "Set command approval policy"),
         ("permissions", "Configure sandbox permissions"),
         ("compact", "Compact conversation history"),
@@ -49,6 +52,13 @@ BUILTINS = {
     ],
     "omo": [
         ("plan", "Open planning mode"),
+        ("models", "Switch active model or preset"),
+        ("thinking", "Adjust reasoning / thinking level"),
+        ("skills", "List available skills"),
+        ("tasks", "Show active background tasks"),
+        ("goals", "Show active goal loop status"),
+        ("team", "Start or inspect team mode"),
+        ("clear", "Start a clean context"),
         ("ulw", "Run ultrawork goal-driven execution"),
         ("ulw-plan", "Create a decision-complete work plan"),
         ("ulw-execute", "Execute an existing work plan"),
@@ -223,10 +233,13 @@ def discover(provider, cwd):
             scan_skills_dir(store, os.path.join(cwd, ".agents", "skills"), "project")
     elif provider == "omo":
         scan_skills_dir(store, os.path.join(home, ".omo", "skills"), "skill")
+        scan_skills_dir(store, os.path.join(home, ".omo", "agent", "skills"), "skill")
+        scan_skills_dir(store, os.path.join(home, ".bun", "install", "global", "node_modules", "omo-ai", "plugin", "skills"), "skill")
         scan_commands_dir(store, os.path.join(home, ".config", "opencode", "commands"), "command", recursive=True)
         scan_skills_dir(store, os.path.join(home, ".agents", "skills"), "skill")
         if cwd:
             scan_skills_dir(store, os.path.join(cwd, ".omo", "skills"), "project")
+            scan_skills_dir(store, os.path.join(cwd, ".agents", "skills"), "project")
     elif provider == "claude":
         scan_commands_dir(store, os.path.join(home, ".claude", "commands"), "command", recursive=True)
         scan_skills_dir(store, os.path.join(home, ".claude", "skills"), "skill")

@@ -4,6 +4,9 @@ import os
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from codex_transcript import CDX_IMG_EXTS, codex_fmt_dur, reduce_codex_rollout
+
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
 
 
@@ -23,15 +26,6 @@ def real(p):
         return ""
 
 
-def fmt_dur(sec):
-    s = int(max(0, float(sec)))
-    if s >= 86400:
-        return f"{s // 86400}d{(s % 86400) // 3600}h"
-    if s >= 3600:
-        return f"{s // 3600}h{(s % 3600) // 60}m"
-    return f"{max(1, (s + 59) // 60)}m"
-
-
 def find_rollout(codex_home, cwd_norm, created_s=0.0):
     pattern = os.path.join(codex_home, "sessions", "*", "*", "*", "rollout-*.jsonl")
     files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:40]
@@ -43,114 +37,46 @@ def find_rollout(codex_home, cwd_norm, created_s=0.0):
             except OSError:
                 continue
         try:
+            meta, fallback_cwd = {}, ""
             with open(fp, "r", encoding="utf-8", errors="replace") as f:
-                first = f.readline()
-            meta = json.loads(first)
-            if meta.get("type") == "session_meta":
-                if not cwd_norm or real((meta.get("payload") or {}).get("cwd")) == cwd_norm:
-                    return fp, meta.get("payload") or {}
+                for _ in range(12):
+                    line = f.readline()
+                    if not line:
+                        break
+                    obj = json.loads(line)
+                    if not isinstance(obj, dict):
+                        continue
+                    pl = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
+                    if obj.get("type") == "session_meta" and not meta:
+                        meta = pl
+                    elif obj.get("type") == "turn_context" and pl.get("cwd") and not fallback_cwd:
+                        fallback_cwd = str(pl["cwd"])
+                    if meta and (meta.get("cwd") or fallback_cwd):
+                        break
+            if meta:
+                cand_cwd = str(meta.get("cwd") or fallback_cwd or "")
+                if not cwd_norm or real(cand_cwd) == cwd_norm:
+                    return fp, meta
         except IO_ERR:
             continue
     return "", {}
 
 
-def parse_content_blocks(blocks):
-    texts, media = [], []
-    if isinstance(blocks, str):
-        return blocks.strip(), []
-    for b in (blocks if isinstance(blocks, list) else []):
-        if not isinstance(b, dict):
-            continue
-        bt = b.get("type")
-        if bt in ("input_text", "output_text", "text") and isinstance(b.get("text"), str):
-            texts.append(b["text"])
-        elif bt in ("input_image", "image"):
-            url = str(b.get("image_url") or b.get("url") or b.get("path") or "").strip()
-            if url and not url.startswith("data:"):
-                media.append({"uri": url, "mime": "image/png"})
-    return "\n".join(texts).strip(), media
-
-
-def summarize_call(name, raw_args):
-    if isinstance(raw_args, str):
-        try:
-            raw_args = json.loads(raw_args)
-        except ValueError:
-            return raw_args[:72]
-    if not isinstance(raw_args, dict):
-        return ""
-    for k in ("cmd", "command", "path", "file_path", "query", "pattern"):
-        v = raw_args.get(k)
-        if isinstance(v, str) and v.strip():
-            return v.strip()[:72]
-    return ""
-
-
-def parse_rollout(fp, now):
-    turns, cur_asst, model_name, ctx_pct, quotas = [], None, "", None, []
-    try:
-        with open(fp, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()[-600:]
-    except OSError:
-        return turns, model_name, ctx_pct, quotas
-
-    def flush():
-        nonlocal cur_asst
-        if cur_asst and (cur_asst["text"] or cur_asst["work"] or cur_asst["media"]):
-            turns.append(cur_asst)
-        cur_asst = None
-
-    for raw in lines:
-        if not raw.strip().startswith("{"):
-            continue
-        try:
-            obj = json.loads(raw)
-        except ValueError:
-            continue
-        t, p = obj.get("type"), obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
-        ts = str(obj.get("timestamp") or "")
-        if t == "turn_context" and p.get("model"):
-            model_name = str(p["model"])
-        elif t == "event_msg" and p.get("type") == "token_count":
-            info = p.get("info") if isinstance(p.get("info"), dict) else {}
-            usage = info.get("last_token_usage") if isinstance(info.get("last_token_usage"), dict) else {}
-            win = info.get("model_context_window")
-            tot = usage.get("total_tokens")
-            if isinstance(win, (int, float)) and win > 0 and isinstance(tot, (int, float)):
-                ctx_pct = round(min(100.0, float(tot) * 100.0 / float(win)), 1)
-            rl = p.get("rate_limits") if isinstance(p.get("rate_limits"), dict) else {}
-            parsed_q = []
-            for wk in ("primary", "secondary"):
-                w = rl.get(wk)
-                if isinstance(w, dict) and isinstance(w.get("used_percent"), (int, float)):
-                    wm = float(w.get("window_minutes") or 0)
-                    lbl = "codex 5h" if wm <= 360 else ("codex 7d" if wm >= 7200 else f"codex {int(wm // 60)}h")
-                    ra = w.get("resets_at")
-                    rst = fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""
-                    parsed_q.append({"label": lbl, "pct": max(0, min(100, int(round(100.0 - float(w["used_percent"]))))), "reset": rst})
-            if parsed_q:
-                quotas = parsed_q
-        elif t == "response_item":
-            rt = p.get("type")
-            if rt == "message":
-                role = p.get("role")
-                txt, media = parse_content_blocks(p.get("content"))
-                if role == "user" and (txt or media):
-                    flush()
-                    turns.append({"role": "user", "text": txt, "at": ts, "work": [], "media": media})
-                elif role == "assistant" and (txt or media):
-                    if cur_asst is None:
-                        cur_asst = {"role": "agent", "text": "", "model": model_name, "at": ts, "work": [], "media": []}
-                    cur_asst["text"] = f"{cur_asst['text']}\n\n{txt}".strip() if cur_asst["text"] else txt
-                    cur_asst["at"] = ts or cur_asst["at"]
-                    cur_asst["media"].extend(media)
-            elif rt in ("function_call", "custom_tool_call"):
-                if cur_asst is None:
-                    cur_asst = {"role": "agent", "text": "", "model": model_name, "at": ts, "work": [], "media": []}
-                nm = str(p.get("name") or "tool")
-                cur_asst["work"].append({"name": nm, "summary": summarize_call(nm, p.get("arguments") or p.get("input")), "status": "done"})
-    flush()
-    return turns[-12:], model_name, ctx_pct, quotas
+def collect_codex_artifacts(cwd_arg, art_paths):
+    artifacts, seen = [], set()
+    for ap in reversed(art_paths[-12:]):
+        fp = ap if os.path.isabs(ap) else (os.path.join(cwd_arg, ap) if cwd_arg else ap)
+        if fp and fp not in seen and os.path.isfile(fp):
+            low = os.path.basename(fp).lower()
+            kind = "image" if low.endswith(CDX_IMG_EXTS) else ("markdown" if low.endswith((".md", ".txt", ".json")) else "file")
+            seen.add(fp)
+            try:
+                st = os.stat(fp)
+                artifacts.append({"name": os.path.basename(fp), "path": fp, "kind": kind, "size": int(st.st_size), "mtime": float(st.st_mtime), "source": "rollout"})
+            except OSError:
+                continue
+    artifacts.sort(key=lambda x: x["mtime"], reverse=True)
+    return artifacts[:40]
 
 
 def main():
@@ -166,7 +92,8 @@ def main():
     if not fp:
         print("null")
         return
-    turns, model_name, ctx_pct, quotas = parse_rollout(fp, now)
+    res = reduce_codex_rollout(fp, now, meta)
+    quotas = res["quotas"]
     if not quotas:
         cache = read_json(os.path.join(home, ".gemini", "antigravity-cli", "cache", "codex-rate-limits.json")) or {}
         rl = cache.get("rate_limits") if isinstance(cache.get("rate_limits"), dict) else cache
@@ -174,15 +101,17 @@ def main():
             w = rl.get(wk) if isinstance(rl, dict) else None
             if isinstance(w, dict) and isinstance(w.get("window_minutes"), (int, float)) and w["window_minutes"] >= 7200 and isinstance(w.get("used_percent"), (int, float)):
                 ra = w.get("resets_at")
-                quotas.append({"label": "codex 7d", "pct": max(0, min(100, int(round(100 - float(w["used_percent"]))))), "reset": fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""})
+                quotas.append({"label": "codex 7d", "pct": max(0, min(100, int(round(100 - float(w["used_percent"]))))), "reset": codex_fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""})
+    todos = res["todos"]
     print(json.dumps({
         "provider": "codex",
-        "convId": str(meta.get("id") or os.path.basename(fp)),
+        "convId": str(meta.get("session_id") or meta.get("id") or os.path.basename(fp)),
         "convSource": "codex_rollout",
-        "model": model_name or str(meta.get("model") or "codex"),
+        "model": res["model"] or str(meta.get("model") or "codex"),
         "agentState": "",
-        "cycleMode": "",
-        "ctxPct": ctx_pct,
+        "cycleMode": res["cycle_mode"],
+        "approvalPolicy": res["approval_policy"],
+        "ctxPct": res["ctx_pct"],
         "quotas": quotas,
         "keywords": [],
         "ulwArmed": False,
@@ -190,13 +119,15 @@ def main():
         "goal": None,
         "plan": None,
         "dags": [],
-        "todos": [],
-        "todoDone": 0,
-        "todoTotal": 0,
+        "todos": todos,
+        "todoDone": sum(1 for x in todos if x.get("status") == "done"),
+        "todoTotal": len(todos),
         "hcLanes": [],
-        "recentSubagents": [],
-        "turns": turns,
-        "artifacts": [],
+        "recentSubagents": res["subagents"],
+        "turns": res["turns"],
+        "artifacts": collect_codex_artifacts(cwd_arg, res["art_paths"]),
+        "pendingPrompt": res["pending_prompt"],
+        "swarm": None,
     }))
 
 

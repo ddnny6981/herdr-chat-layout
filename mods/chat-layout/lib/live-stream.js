@@ -1,8 +1,8 @@
 import { stripTuiFooter } from './transcript.js';
 
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
-const SPINNER_RE = /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣷⣯⣟⡿⢿⣻⣽⣾●○◉▸]\s*/;
-const NOISE_RE = /^(?:└\s*Tip:|Press\s+.*|\[hc\]|esc to cancel|accept-edits|ctrl\+o)/i;
+const SPINNER_RE = /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣷⣯⣟⡿⢿⣻⣽⣾●○◉▸•]\s*/;
+const NOISE_RE = /^(?:└\s*Tip:|Press\s+.*|\[hc\]|esc to (?:cancel|interrupt)|accept-edits|ctrl\+o|shift\+tab|\d+%\s+context\s+left)/i;
 const RULE_RE = /^[─━═┄┈\-_]{8,}$/;
 
 const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
@@ -20,7 +20,7 @@ export const extractLiveActivity = (rawScreen, lastCommittedAgentText = '') => {
   let start = Math.max(0, lines.length - 42);
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const prevBlankOrRule = i === 0 || !lines[i - 1].trim() || RULE_RE.test(lines[i - 1].trim());
-    if (prevBlankOrRule && /^>\s+\S/.test(lines[i])) {
+    if (prevBlankOrRule && /^[>❯›]\s+\S/.test(lines[i])) {
       start = i + 1;
       break;
     }
@@ -36,11 +36,11 @@ export const extractLiveActivity = (rawScreen, lastCommittedAgentText = '') => {
   for (const raw of tail) {
     const s = raw.trim();
     if (!s || RULE_RE.test(s) || NOISE_RE.test(s)) continue;
-    if (/^[○●◉]\s*Thought\b/i.test(s) || /^Thought for\b/i.test(s)) {
+    if (/^[○●◉•]\s*Thought\b/i.test(s) || /^Thought for\b/i.test(s) || /^[•●]\s*Thinking\b/i.test(s)) {
       thought = normalizeActionLine(s);
       continue;
     }
-    if (/^[○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣷⣯⣟⡿⢿⣻⣽⣾]\s*(?:Running|Reading|Writing|Editing|Searching|Thinking|Calling|Waiting|Working|Loading)\b/i.test(s)
+    if (/^[○•⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣷⣯⣟⡿⢿⣻⣽⣾]\s*(?:Running|Reading|Writing|Editing|Searching|Thinking|Calling|Waiting|Working|Loading)\b/i.test(s)
       || /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣷⣯⣟⡿⢿⣻⣽⣾]\s+/.test(s)) {
       running = normalizeActionLine(s);
       continue;
@@ -49,7 +49,7 @@ export const extractLiveActivity = (rawScreen, lastCommittedAgentText = '') => {
       actions.push(s);
       continue;
     }
-    if (/^[●◉]\s+(?:Ran|Explored|Edited|Wrote|Created|Deleted|Searched|Read|Called|Used|Opened|Listed|Checked|Updated|Found|Spawned)\b/i.test(s)) {
+    if (/^[●◉•]\s+(?:Ran|Explored|Edited|Wrote|Created|Deleted|Searched|Read|Called|Used|Opened|Listed|Checked|Updated|Found|Spawned)\b/i.test(s)) {
       actions.push(normalizeActionLine(s));
       continue;
     }

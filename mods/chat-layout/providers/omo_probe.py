@@ -5,6 +5,9 @@ import re
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from omo_transcript import OMO_IMG_EXTS, find_omo_session, reduce_omo_session
+
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
 
 
@@ -41,6 +44,11 @@ def fmt_dur(sec):
     return f"{max(1, (s + 59) // 60)}m"
 
 
+def resolve_omo_agent_dir(home):
+    env_dir = next((os.environ.get(k, "").strip() for k in ("OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR") if os.environ.get(k, "").strip()), "")
+    return env_dir or os.path.join(home, ".omo", "agent")
+
+
 def omo_state_dir(cwd, home):
     in_proj = os.path.join(cwd, ".omo", "senpi-task") if cwd else ""
     if in_proj and os.path.isdir(in_proj):
@@ -49,13 +57,10 @@ def omo_state_dir(cwd, home):
                 return in_proj
         except OSError:
             pass
-    agent_dir = next((os.environ.get(k, "").strip() for k in ("OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR") if os.environ.get(k, "").strip()), "")
-    if not agent_dir:
-        agent_dir = os.path.join(home, ".omo", "agent")
     rp = os.path.realpath(cwd) if cwd else os.getcwd()
     h = hashlib.sha256(rp.encode("utf-8", "replace")).hexdigest()[:12]
     nm = re.sub(r"[^\w.-]+", "_", os.path.basename(rp)) or "root"
-    return os.path.join(agent_dir, "projects", f"{nm}-{h}", "senpi-task")
+    return os.path.join(resolve_omo_agent_dir(home), "projects", f"{nm}-{h}", "senpi-task")
 
 
 def find_root(cwd):
@@ -133,32 +138,63 @@ def load_dags(root):
     return out
 
 
+def collect_omo_artifacts(root, plan, art_paths):
+    artifacts, seen = [], set()
+
+    def add_art(fp, src):
+        if fp and fp not in seen and os.path.isfile(fp):
+            low = os.path.basename(fp).lower()
+            kind = "image" if low.endswith(OMO_IMG_EXTS) else ("markdown" if low.endswith((".md", ".txt", ".json")) else "file")
+            seen.add(fp)
+            try:
+                st = os.stat(fp)
+                artifacts.append({"name": os.path.basename(fp), "path": fp, "kind": kind, "size": int(st.st_size), "mtime": float(st.st_mtime), "source": src})
+            except OSError:
+                return
+
+    if plan:
+        add_art(plan["path"], "plan")
+    pdir = os.path.join(root, ".omo", "plans") if root else ""
+    if pdir and os.path.isdir(pdir):
+        try:
+            for fn in sorted(os.listdir(pdir)):
+                if fn.lower().endswith(".md"):
+                    add_art(os.path.join(pdir, fn), "plan")
+        except OSError:
+            pass
+    for ap in reversed(art_paths[-12:]):
+        fp = ap if os.path.isabs(ap) else (os.path.join(root, ap) if root else ap)
+        add_art(fp, "session")
+    artifacts.sort(key=lambda x: x["mtime"], reverse=True)
+    return artifacts[:40]
+
+
 def main():
     cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
+    except ValueError:
+        created_s = 0.0
     home = os.path.expanduser("~")
     root = find_root(cwd_arg)
-    if not root:
-        print("null")
-        return
     now = time.time()
-    goal, todos = load_latest_goal(root)
-    plan = load_plan(root)
-    dags = load_dags(root)
+    agent_dir = resolve_omo_agent_dir(home)
+    sess_fp = find_omo_session(agent_dir, real(cwd_arg), created_s)
+    sess = reduce_omo_session(sess_fp) if sess_fp else {}
+    goal, goal_todos = load_latest_goal(root) if root else (None, [])
+    plan = load_plan(root) if root else None
+    dags = load_dags(root) if root else []
     mem = None
     mem_dir = os.path.join(os.environ.get("OMO_MEMORY_HOME", "").strip() or os.path.join(home, ".omo", "memory"), "agents")
-    if os.path.isdir(mem_dir):
+    if root and os.path.isdir(mem_dir):
         slug = re.sub(r"[^a-z0-9]+", "-", (os.path.basename(root) or "agent").lower()).strip("-")[:40] or "agent"
         aid = f"{slug}-{hashlib.sha256(root.encode('utf-8', 'replace')).hexdigest()[:8]}"
         gdir = os.path.join(mem_dir, aid, "repo", ".git")
         if os.path.isdir(gdir):
             mem = {"name": slug, "age": fmt_dur(now - os.path.getmtime(gdir)), "kibitz": 0}
-    artifacts = []
-    if plan and os.path.isfile(plan["path"]):
-        st = os.stat(plan["path"])
-        artifacts.append({"name": os.path.basename(plan["path"]), "path": plan["path"], "kind": "markdown", "size": int(st.st_size), "mtime": float(st.st_mtime), "source": "plan"})
-    sdir = omo_state_dir(root, home)
+    sdir = omo_state_dir(root, home) if root else ""
     hc_lanes = []
-    if os.path.isdir(sdir):
+    if sdir and os.path.isdir(sdir):
         try:
             for fn in sorted(os.listdir(sdir))[:12]:
                 if fn.endswith(".json"):
@@ -167,15 +203,35 @@ def main():
                         hc_lanes.append({"kind": "hc", "address": "", "name": str(rec.get("title") or rec.get("id")), "model": str(rec.get("model") or ""), "category": str(rec.get("category") or ""), "status": str(rec.get("status") or "idle"), "detail": ""})
         except OSError:
             pass
-    if not (goal or plan or dags or mem or hc_lanes):
+    turns = sess.get("turns") or []
+    if not (goal or plan or dags or mem or hc_lanes or turns):
         print("null")
         return
+    todos = sess.get("todos") if sess.get("todos") is not None else goal_todos
     print(json.dumps({
-        "provider": "omo", "convId": goal["id"] if goal else "", "convSource": "omo_state", "model": "OmO",
-        "agentState": "", "cycleMode": "", "ctxPct": None, "quotas": [], "keywords": [], "ulwArmed": bool(goal),
-        "mem": mem, "goal": goal, "plan": ({k: plan[k] for k in ("name", "done", "total")} if plan else None),
-        "dags": dags, "todos": todos, "todoDone": sum(1 for x in todos if x["status"] == "done"), "todoTotal": len(todos),
-        "hcLanes": hc_lanes, "recentSubagents": [], "turns": [], "artifacts": artifacts,
+        "provider": "omo",
+        "convId": sess.get("conv_id") or (goal["id"] if goal else ""),
+        "convSource": "omo_session" if sess_fp else "omo_state",
+        "model": sess.get("model") or "OmO",
+        "agentState": "",
+        "cycleMode": sess.get("cycle_mode") or "",
+        "ctxPct": sess.get("ctx_pct"),
+        "quotas": [],
+        "keywords": [],
+        "ulwArmed": bool(goal),
+        "mem": mem,
+        "goal": goal,
+        "plan": ({k: plan[k] for k in ("name", "done", "total")} if plan else None),
+        "dags": dags,
+        "todos": todos,
+        "todoDone": sum(1 for x in todos if x.get("status") == "done"),
+        "todoTotal": len(todos),
+        "hcLanes": hc_lanes,
+        "recentSubagents": sess.get("subagents") or [],
+        "turns": turns,
+        "artifacts": collect_omo_artifacts(root, plan, sess.get("art_paths") or []),
+        "pendingPrompt": sess.get("pending_prompt"),
+        "swarm": None,
     }))
 
 
