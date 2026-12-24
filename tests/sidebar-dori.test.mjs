@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isPinned, makeItemPin, makeSpacePin, normalizePins, pinKeyForItem, pinKeyForSpace,
+  buildTopQuickEntries, isPinned, makeItemPin, makeSpacePin, normalizePins, pinKeyForItem, pinKeyForSpace,
   resolvePinnedRows, togglePinList,
 } from '../mods/chat-layout/lib/pins.js';
 import {
-  groupSessionsByMachine, isCollapsed, partitionSubItems, summarizeSpaceStatus, toggleCollapsed,
+  groupSessionsByMachine, isCollapsed, normWorkspacePath, partitionSubItems, splitSpaceWorkspaces, summarizeSpaceStatus, toggleCollapsed,
 } from '../mods/chat-layout/lib/sidebar-groups.js';
 import {
   isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList, pickNextAgentTarget,
@@ -215,4 +215,52 @@ test('pickNextAgentTarget cycles forward and backward including Dori direct chan
   assert.equal(pickNextAgentTarget([a1, a2], dori, 'dori://host-a', -1)?.address, 'host-b/t2');
   assert.equal(pickNextAgentTarget([], dori, '', 1)?.address, 'dori://host-a');
   assert.equal(pickNextAgentTarget([a1, a2], null, 't2', 1)?.address, 't1');
+});
+
+test('splitSpaceWorkspaces keeps distinct workspaces separate on the same machine', () => {
+  assert.equal(normWorkspacePath('C:\\Users\\Dev\\'), 'c:/Users/Dev');
+  const sp = { id: 'sp-1', name: 'shared', machine: 'host-a', folder: '/home/dev' };
+  const single = splitSpaceWorkspaces(sp, [
+    { address: 't1', tabId: 'tb1', cwd: '/home/dev/app', isAgent: true, status: 'idle' },
+  ], []);
+  assert.equal(single.length, 1);
+  assert.equal(single[0].isSingle, true);
+  assert.equal(single[0].label, 'shared');
+
+  const multi = splitSpaceWorkspaces(sp, [
+    { address: 't1', tabId: 'tb1', cwd: '/home/dev/alpha', isAgent: true, status: 'working' },
+    { address: 't2', tabId: 'tb2', cwd: '/srv/beta/app', isAgent: true, status: 'blocked' },
+  ], [
+    { address: 's1', parentAddress: 't1', isAgent: true, status: 'idle' },
+  ]);
+  assert.equal(multi.length, 2);
+  assert.equal(multi[0].isSingle, false);
+  assert.equal(multi[0].label, 'alpha');
+  assert.equal(multi[0].summary.aggStatus, 'working');
+  assert.equal(multi[0].subItems.length, 1);
+  assert.equal(multi[1].label, 'app');
+  assert.equal(multi[1].summary.aggStatus, 'blocked');
+  assert.equal(multi[1].summary.primaryItem?.address, 't2');
+
+  const collide = splitSpaceWorkspaces(sp, [
+    { address: 't1', tabId: 'tb1', cwd: '/a/service', isAgent: true, status: 'idle' },
+    { address: 't2', tabId: 'tb2', cwd: '/b/service', isAgent: true, status: 'idle' },
+  ], []);
+  assert.deepEqual(collide.map((w) => w.label), ['a/service', 'b/service']);
+});
+
+test('buildTopQuickEntries orders direct bot first then pinned spaces and items', () => {
+  const bot = { address: 'dori://host-a', name: 'HelperBot', avatarRel: 'data/a.png', status: 'idle', isDori: true };
+  const sp = { id: 'sp-1', name: 'alpha', active: true, status: 'working' };
+  const it = { address: 'host-b/t9', name: 'AGY', folder: 'beta', spaceName: 'shared', status: 'blocked' };
+  const machineGroups = [{ spaces: [{ space: sp, summary: { aggStatus: 'working', primaryItem: { address: 't1' } } }] }];
+  const pinnedRows = [{ kind: 'space', live: sp }, { kind: 'item', live: it }];
+  const entries = buildTopQuickEntries({ doriTarget: bot, pinnedRows, machineGroups, activeTarget: it, doriSelected: false });
+  assert.deepEqual(entries.map((e) => [e.kind, e.label, e.active]), [
+    ['dori', 'HelperBot', false],
+    ['space', '#alpha', true],
+    ['item', 'beta', true],
+  ]);
+  assert.equal(buildTopQuickEntries({ doriTarget: bot, pinnedRows: [] }).length, 1);
+  assert.equal(buildTopQuickEntries({ doriTarget: null, pinnedRows: [] }).length, 0);
 });

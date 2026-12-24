@@ -6,30 +6,40 @@ import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
+import { renderTopQuickStrip } from './topbar-strip.js';
 
 export const renderTopBar = (ctx) => {
-  const { t, sidebarHidden, artifactHidden } = ctx;
+  const { view, t, sidebarHidden, artifactHidden } = ctx;
   const currentTheme = String(settings()?.theme || 'theme');
   const currentLayout = String(shared('layout') || 'chat');
   const apMode = shared(APPEARANCE_KEY);
   const swarmWorking = (shared(INSPECTOR_DATA_KEY)?.swarm?.counts?.working || 0) > 0;
   const stopDrag = (_e, cx) => cx.stop_propagation();
+  const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, stopDrag }) : null;
   return h_flex().size_full().items_center().bg(t.canvas).text_color(t.foreground).px(12).gap(10)
     .border_b(1).border_color(t.border)
-    .child(h_flex().id('top-sidebar-btn').h(26).px(8).items_center().justify_center().rounded(6).cursor_pointer()
+    .child(h_flex().id('top-sidebar-btn').h(26).px(8).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(sidebarHidden ? t.selected : t.surface).border(1).border_color(sidebarHidden ? t.accent : t.border)
       .text_size(12).text_color(sidebarHidden ? t.accent : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_mouse_down('left', stopDrag)
       .on_click(() => run('layout.toggle', { id: 'sidebar' }))
       .child('◧'))
-    .child(div().text_size(14.5).font_semibold().child('herdr / team chat'))
-    .child(div().flex_1())
-    .child(h_flex().w(340).h(26).px(12).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
-      .on_mouse_down('left', stopDrag)
-      .on_click(() => run('app.palette'))
-      .child('Command palette (Ctrl+Shift+P)'))
-    .child(div().flex_1())
+    .when(Boolean(quickStrip), (el) => el
+      .child(quickStrip)
+      .child(h_flex().id('top-palette-mini').h(26).px(8).flex_shrink(0).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
+        .hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down('left', stopDrag)
+        .on_click(() => run('app.palette'))
+        .child('⌘P')))
+    .when(!quickStrip, (el) => el
+      .child(div().flex_shrink(0).text_size(14.5).font_semibold().child('herdr / team chat'))
+      .child(div().flex_1())
+      .child(h_flex().w(340).h(26).px(12).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
+        .on_mouse_down('left', stopDrag)
+        .on_click(() => run('app.palette'))
+        .child('Command palette (Ctrl+Shift+P)'))
+      .child(div().flex_1()))
     .child(h_flex().id('top-theme-btn').h(26).px(10).gap(6).items_center().rounded(6).cursor_pointer()
       .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_mouse_down('left', stopDrag)
@@ -123,6 +133,7 @@ export const renderSwitcher = (ctx) => {
       .child(badge(kbd, t, false));
 
   const toggleKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\');
+  const moveKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.move-to']?.[0] || 'alt-m');
   const body = view.switcherTab === 'keys'
     ? renderKeysSettings({ view, t })
     : view.switcherTab === 'theme'
@@ -156,6 +167,7 @@ export const renderSwitcher = (ctx) => {
         .child(div().px(6).pt(10).pb(2).text_size(10.5).font_semibold().text_color(t.muted).child('QUICK MODS & TOOLS'))
         .child(actionRow('sw-launch', 'Launch agent (멀티 머신)', '+', () => openLauncherOverlay(null)))
         .child(actionRow('sw-toggle-view', feedHidden ? '채팅 화면으로 전환' : '터미널 화면으로 전환', toggleKey, () => view.toggleChatTerminal()))
+        .child(actionRow('sw-move-to', 'Move tab / pane (이동)', moveKey, () => run('chat-layout.move-to')))
         .child(actionRow('sw-new-chat', 'New Chat (herdr-chat)', 'mod', () => run('mod.open', { name: 'new-chat' })))
         .child(actionRow('sw-settings', 'Herdr Settings (Look)', 'Ctrl+,', () => run('app.settings', { section: 'look' })))
         .child(actionRow('sw-palette', 'Command Palette', 'Ctrl+Shift+P', () => run('app.palette')));

@@ -2,11 +2,8 @@ import { div } from 'gpui-kit';
 import { Scrollbar, TextView, h_flex, v_flex } from 'gpui-base';
 import { alpha, baseName } from '../lib/format.js';
 import { IMG_EXT_RE, normalizeFilePath } from '../lib/media.js';
-import { codeBlockWidth, computeColumnWidths, splitMarkdownBlocks, tableTotalWidth, wrapLongTokens, wrapMarkdownProse } from '../lib/markdown-blocks.js';
+import { parseRenderedBlocks } from '../lib/markdown-blocks.js';
 import { copyTextToClipboard, handleTextSelectionChange, selectionHighlightColor } from '../lib/message-copy.js';
-
-const cleanCellText = (raw) =>
-  String(raw || '').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').trim();
 
 const handleMdLink = (url, cx, selCtx) => {
   const raw = String(url || '').trim();
@@ -49,24 +46,15 @@ const attachInteractive = (el, blockId, t, selCtx) => {
   return out;
 };
 
-export const renderSelectableText = (id, text, t, selCtx = null) => {
-  const raw = String(text || '');
-  if (raw.includes('```') || raw.includes('~~~') || raw.includes('|')) {
-    return renderMarkdownBlocks(id, raw, t, selCtx);
-  }
-  return div().w_full().max_w_full().min_w(0).overflow_hidden()
-    .child(attachInteractive(TextView.markdown(id, wrapMarkdownProse(raw)), id, t, selCtx));
-};
-
-const CODE_LINE_CAP = 400;
+export const renderSelectableText = (id, text, t, selCtx = null) =>
+  renderMarkdownBlocks(id, text, t, selCtx);
 
 export const renderCodeBlock = (idPrefix, block, t, selCtx = null) => {
   const code = String(block?.code || '');
   const lang = String(block?.lang || 'code');
-  const lines = code.split('\n');
-  const shown = lines.slice(0, CODE_LINE_CAP);
-  const truncated = lines.length > CODE_LINE_CAP;
-  const codeW = codeBlockWidth(code);
+  const shown = block?.shown || code.split('\n');
+  const omitted = block?.omittedLines || 0;
+  const codeW = block?.codeW || 240;
   const scrollId = `${idPrefix}-csc`;
   const copied = selCtx?.view?.copiedId === idPrefix;
 
@@ -84,21 +72,22 @@ export const renderCodeBlock = (idPrefix, block, t, selCtx = null) => {
     .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().px(10).pt(7).pb(14)
       .child(v_flex().w(codeW).min_w_full().flex_shrink(0).gap(1)
         .children(shown.map((line) => div().whitespace_nowrap().text_size(11.5).text_color(t.foreground).child(line || ' ')))
-        .when(truncated, (e) => e.child(div().pt(4).text_size(10).text_color(t.dim).child(`… ${lines.length - CODE_LINE_CAP} lines omitted (copy for full)`)))))
+        .when(omitted > 0, (e) => e.child(div().pt(4).text_size(10).text_color(t.dim).child(`… +${omitted}줄 생략 (복사로 전체 확인)`)))))
     .child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(scrollId).mode('always')));
 };
 
 export const renderGfmTable = (idPrefix, block, t) => {
-  const headers = block?.headers || [];
+  const headerCells = block?.headerCells || block?.headers || [];
   const aligns = block?.aligns || [];
-  const rows = block?.rows || [];
-  const widths = computeColumnWidths(headers, rows);
-  const totalW = tableTotalWidth(widths);
+  const bodyRows = block?.bodyRows || block?.rows || [];
+  const widths = block?.widths || [];
+  const totalW = block?.totalW || 240;
+  const omitted = block?.omittedRows || 0;
   const scrollId = `${idPrefix}-sc`;
 
   const cell = (text, ci, isHeader, ri) => {
     const align = aligns[ci] || 'left';
-    const el = h_flex().w(widths[ci]).min_w(0).flex_shrink(0).overflow_hidden().px(9).py(isHeader ? 7 : 6).items_start()
+    const el = h_flex().w(widths[ci] || 96).min_w(0).flex_shrink(0).overflow_hidden().px(9).py(isHeader ? 7 : 6).items_start()
       .when(ci > 0, (x) => x.border_l(1).border_color(alpha(t.border, 0.55)))
       .when(align === 'center', (x) => x.justify_center())
       .when(align === 'right', (x) => x.justify_end());
@@ -108,7 +97,7 @@ export const renderGfmTable = (idPrefix, block, t) => {
         .when(!isHeader, (x) => x.text_color(ri % 2 === 1 ? t.foreground : alpha(t.foreground, 0.92)))
         .when(align === 'center', (x) => x.text_center())
         .when(align === 'right', (x) => x.text_right())
-        .child(wrapLongTokens(cleanCellText(text)))
+        .child(text)
     );
   };
 
@@ -117,27 +106,31 @@ export const renderGfmTable = (idPrefix, block, t) => {
     .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().pb(10)
       .child(v_flex().w(totalW).flex_shrink(0)
         .child(h_flex().w(totalW).bg(t.raised).border_b(1).border_color(t.border)
-          .children(headers.map((h, ci) => cell(h, ci, true, 0))))
-        .children(rows.map((r, ri) =>
+          .children(headerCells.map((h, ci) => cell(h, ci, true, 0))))
+        .children(bodyRows.map((r, ri) =>
           h_flex().w(totalW).bg(ri % 2 === 1 ? alpha(t.surface, 0.5) : '#00000000')
             .when(ri > 0, (x) => x.border_t(1).border_color(alpha(t.border, 0.5)))
             .children(r.map((val, ci) => cell(val, ci, false, ri)))
+        ))
+        .when(omitted > 0, (e) => e.child(
+          div().px(9).py(5).border_t(1).border_color(alpha(t.border, 0.5)).text_size(10).text_color(t.dim)
+            .child(`… +${omitted}행 생략 (우클릭/복사로 전체 확인)`)
         ))))
     .child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(scrollId).mode('always')));
 };
 
 export const renderMarkdownBlocks = (idPrefix, text, t, selCtx = null) => {
-  const blocks = splitMarkdownBlocks(text);
+  const blocks = parseRenderedBlocks(text);
   if (blocks.length === 0) return div();
   if (blocks.length === 1 && blocks[0].type === 'markdown') {
-    return div().w_full().min_w(0).overflow_hidden()
-      .child(attachInteractive(TextView.markdown(idPrefix, wrapMarkdownProse(blocks[0].text)), idPrefix, t, selCtx));
+    return div().w_full().max_w_full().min_w(0).overflow_hidden()
+      .child(attachInteractive(TextView.markdown(idPrefix, blocks[0].wrapped), idPrefix, t, selCtx));
   }
   return v_flex().w_full().min_w(0).overflow_hidden().gap(8)
     .children(blocks.map((blk, i) => {
       if (blk.type === 'table') return renderGfmTable(`${idPrefix}-tbl-${i}`, blk, t);
       if (blk.type === 'code') return renderCodeBlock(`${idPrefix}-code-${i}`, blk, t, selCtx);
       return div().w_full().min_w(0).overflow_hidden()
-        .child(attachInteractive(TextView.markdown(`${idPrefix}-md-${i}`, wrapMarkdownProse(blk.text)), `${idPrefix}-md-${i}`, t, selCtx));
+        .child(attachInteractive(TextView.markdown(`${idPrefix}-md-${i}`, blk.wrapped), `${idPrefix}-md-${i}`, t, selCtx));
     }));
 };

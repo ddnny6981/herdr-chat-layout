@@ -56,7 +56,7 @@ export const renderSidebar = (ctx) => {
 
   const machineRows = [];
   for (const mg of machineGroups) {
-    const launchCtx = { machine: mg.name, spaceId: mg.spaces[0]?.space?.id || '' };
+    const launchCtx = { machine: mg.name, spaceId: '' };
     const mKey = `m:${mg.id}`;
     const mHidden = isCollapsed(col, mKey);
     const mStatus = mg.blockedCount > 0 ? 'blocked' : (mg.ready ? (mg.sessionCount > 0 ? 'done' : 'idle') : 'blocked');
@@ -94,7 +94,28 @@ export const renderSidebar = (ctx) => {
 
     const spIds = mg.spaces.map((x) => x.space.id);
     const spDrag = view.drag?.kind === 'space' ? view.drag : null;
-    for (const { space: s, summary } of mg.spaces) {
+    for (const { space: s, summary, workspaces } of mg.spaces) {
+      if (workspaces && workspaces.length >= 2) {
+        for (const ws of workspaces) {
+          const isWsActive = Boolean(s.active && !doriSelected && activeTarget
+            && (ws.tabItems.some((it) => it.address === activeTarget.address) || ws.subItems.some((it) => it.address === activeTarget.address)));
+          const wsPinItem = ws.summary?.primaryItem;
+          const wsPin = wsPinItem ? { ...makeItemPin(wsPinItem), label: ws.label } : null;
+          machineRows.push(
+            h_flex().id(`ws-${ws.key}`).h(32).ml(12).mr(8).px(8).gap(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+              .bg(isWsActive ? t.selected : '#00000000').border_l(2).border_color(isWsActive ? t.accent : '#00000000')
+              .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
+              .on_click((_e, cx) => { if (wsPinItem) { view.selectItem(wsPinItem, false, cx); return; } setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh'); })
+              .child(dot(ws.summary?.aggStatus || s.status || 'idle', t))
+              .child(div().text_color(isWsActive ? t.accent : t.muted).text_size(13).child('#'))
+              .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isWsActive ? t.foreground : t.muted).child(ws.label))
+              .when((ws.summary?.blockedCount || 0) > 0, (e) => e.child(div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.blocked, 0.2)).text_size(8.5).font_semibold().text_color(t.blocked).child(ws.summary.blockedCount > 1 ? `대기 ${ws.summary.blockedCount}` : '대기')))
+              .when((ws.summary?.workingCount || 0) > 0, (e) => e.child(div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.working || t.accent, 0.18)).text_size(8.5).font_semibold().text_color(t.working || t.accent).child(ws.summary.workingCount > 1 ? `작업중 ${ws.summary.workingCount}` : '작업중')))
+              .when(Boolean(wsPin), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
+          );
+        }
+        continue;
+      }
       const isSpActive = Boolean(s.active && !doriSelected);
       const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;
       const sameMach = Boolean(spDrag && (spDrag.meta?.machine ?? null) === (s.machine ?? null));
@@ -106,6 +127,7 @@ export const renderSidebar = (ctx) => {
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
           .hover((st) => st.bg(isSpActive ? t.selected : t.hover))
+          .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); view.openMenu('space', { id: s.id }, cx); })
           .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id, { machine: s.machine ?? null }); })
           .on_mouse_move((_e, cx) => hoverDrag(view, 'space', s.id, cx, (d) => (d.meta?.machine ?? null) === (s.machine ?? null)))
           .on_mouse_up('left', (_e, cx) => {
@@ -181,6 +203,20 @@ export const renderSidebar = (ctx) => {
         .on_click(() => run('layout.resize', { id: 'sidebar', px: 64 }))
         .child('«')))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_y_scrollbar().pb(12)
+      .when(showDori, (el) => el
+        .child(sectionToggle('sec-direct-hdr', 'sec:direct', String(doriTarget.name || 'Dori').toUpperCase(), 1, true))
+        .when(!directHidden, (x) => x.child(h_flex().id('dori-direct-row').h(44).mx(8).px(9).gap(7).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
+          .bg(doriSelected ? t.selected : alpha(t.accent, 0.1))
+          .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
+          .hover((st) => st.bg(doriSelected ? t.selected : alpha(t.accent, 0.18)))
+          .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
+          .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
+          .child(v_flex().flex_1().min_w(0).gap(1)
+            .child(h_flex().gap(5).items_center().min_w(0).overflow_hidden()
+              .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
+              .child(badge(doriTarget.machine || 'local', t, true).max_w(68).truncate()))
+            .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : '~/.dori')))
+          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
       .child(h_flex().id('sidebar-all-activity').px(14).mt(10).py(4).gap(8).items_center().min_w(0).overflow_hidden().text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => {
@@ -204,20 +240,6 @@ export const renderSidebar = (ctx) => {
             .child(badge('ANSWER', t, false));
         }))))
       .child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, activeTarget, doriSelected }) || div())
-      .when(showDori, (el) => el
-        .child(sectionToggle('sec-direct-hdr', 'sec:direct', String(doriTarget.name || 'Dori').toUpperCase(), 1, true))
-        .when(!directHidden, (x) => x.child(h_flex().id('dori-direct-row').h(44).mx(8).px(9).gap(7).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
-          .bg(doriSelected ? t.selected : alpha(t.accent, 0.1))
-          .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
-          .hover((st) => st.bg(doriSelected ? t.selected : alpha(t.accent, 0.18)))
-          .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
-          .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
-          .child(v_flex().flex_1().min_w(0).gap(1)
-            .child(h_flex().gap(5).items_center().min_w(0).overflow_hidden()
-              .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
-              .child(badge(doriTarget.machine || 'local', t, true).max_w(68).truncate()))
-            .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : '~/.dori')))
-          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
       .child(sectionToggle('sec-machines-hdr', 'sec:machines', 'MACHINES', machineGroups.length))
       .when(!machinesHidden, (x) => x.children(machineRows)))
     .child(h_flex().h(48).flex_shrink(0).px(12).gap(6).items_center().min_w(0).overflow_hidden().border_t(1).border_color(t.border)

@@ -36,15 +36,20 @@ const iconTile = (id, label, active, status, t, onClick) =>
 export const renderSidebarRail = (ctx) => {
   const {
     view, t, channel, allMachineGroups = [], blockedAgents = [],
-    doriTarget = null, doriSelected = false, chatAgents = [], paneMap,
+    doriTarget = null, doriSelected = false, chatAgents = [], paneMap, activeTarget = null,
   } = ctx;
 
-  const spacesList = [];
+  const tiles = [];
+  const spIds = [];
   for (const mg of allMachineGroups) {
-    for (const sp of mg.spaces || []) spacesList.push(sp);
+    for (const spEntry of mg.spaces || []) {
+      const s = spEntry.space;
+      const wsList = spEntry.workspaces?.length ? spEntry.workspaces : [{ key: s.id, isSingle: true, label: s.name, space: s, tabItems: spEntry.tabItems, subItems: spEntry.subItems, summary: spEntry.summary }];
+      if (wsList.length === 1) spIds.push(s.id);
+      for (const ws of wsList) tiles.push({ s, ws, multi: wsList.length >= 2 });
+    }
   }
   const spDrag = view.drag?.kind === 'space' ? view.drag : null;
-  const spIds = spacesList.map((x) => x.space.id);
   const aggStatus = chatAgents.some((a) => a.status === 'blocked')
     ? 'blocked'
     : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done');
@@ -72,6 +77,15 @@ export const renderSidebarRail = (ctx) => {
         .child('+')))
     .child(v_flex().id('sidebar-rail-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full()
       .overflow_y_scrollbar().items_center().gap(6).py(8)
+      .when(Boolean(doriTarget), (e) => e.child(
+        h_flex().id('rail-dori').size(34).flex_shrink(0).rounded(8).cursor_pointer()
+          .items_center().justify_center()
+          .bg(doriSelected ? t.selected : alpha(t.accent, 0.12))
+          .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
+          .hover((st) => st.border_color(t.accent))
+          .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
+          .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
+      ))
       .when(blockedAgents.length > 0, (e) => e.child(
         h_flex().id('rail-blocked').size(34).flex_shrink(0).rounded(8).cursor_pointer()
           .items_center().justify_center()
@@ -83,22 +97,23 @@ export const renderSidebarRail = (ctx) => {
           })
           .child(`!${blockedAgents.length}`)
       ))
-      .when(Boolean(doriTarget), (e) => e.child(
-        h_flex().id('rail-dori').size(34).flex_shrink(0).rounded(8).cursor_pointer()
-          .items_center().justify_center()
-          .bg(doriSelected ? t.selected : alpha(t.accent, 0.12))
-          .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
-          .hover((st) => st.border_color(t.accent))
-          .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
-          .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
-      ))
-      .children(spacesList.map(({ space: s, summary }) => {
-        const active = Boolean(s.active && !doriSelected);
+      .children(tiles.map(({ s, ws, multi }) => {
+        const active = multi
+          ? Boolean(s.active && !doriSelected && activeTarget && (ws.tabItems.some((it) => it.address === activeTarget.address) || ws.subItems.some((it) => it.address === activeTarget.address)))
+          : Boolean(s.active && !doriSelected);
+        if (multi) {
+          return iconTile(`rail-ws-${ws.key}`, monogram(ws.label), active, ws.summary?.aggStatus || s.status || 'idle', t, (_e, cx) => {
+            if (ws.summary?.primaryItem) { view.selectItem(ws.summary.primaryItem, false, cx); return; }
+            setShared(TARGET_KEY, null);
+            run('space.select', { id: s.id });
+            run('chat-layout.refresh');
+          });
+        }
         const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;
         const sameMach = Boolean(spDrag && (spDrag.meta?.machine ?? null) === (s.machine ?? null));
         const isDragged = Boolean(sameMach && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
         const showLine = Boolean(sameMach && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
-        return iconTile(`rail-sp-${s.id}`, monogram(s.name), active, summary?.aggStatus || s.status || 'idle', t, null)
+        return iconTile(`rail-sp-${s.id}`, monogram(s.name), active, ws.summary?.aggStatus || s.status || 'idle', t, null)
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showLine, (e) => e.child(div().absolute().left(2).right(2).h(2).rounded(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
           .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id, { machine: s.machine ?? null }); })
@@ -107,7 +122,7 @@ export const renderSidebarRail = (ctx) => {
             cx.stop_propagation();
             const res = finishDrag(view, 'space', s.id, cx);
             if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
-            if (summary?.primaryItem) { view.selectItem(summary.primaryItem, false, cx); return; }
+            if (ws.summary?.primaryItem) { view.selectItem(ws.summary.primaryItem, false, cx); return; }
             setShared(TARGET_KEY, null);
             run('space.select', { id: s.id });
             run('chat-layout.refresh');

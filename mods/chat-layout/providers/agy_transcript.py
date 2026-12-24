@@ -155,7 +155,7 @@ def reduce_transcript(brain_dir, model_fallback):
             need_full.add(si)
     full_map = {}
     if need_full and os.path.isfile(tp_full):
-        for raw in read_tail_lines(tp_full, 2097152):
+        for raw in read_tail_lines(tp_full, 4194304):
             try:
                 fobj = json.loads(raw.decode("utf-8", "replace"))
             except (ValueError, UnicodeDecodeError):
@@ -168,6 +168,8 @@ def reduce_transcript(brain_dir, model_fallback):
     def flush():
         nonlocal cur_asst
         if cur_asst and (cur_asst["text"] or cur_asst["work"] or cur_asst["media"]):
+            if len(cur_asst["work"]) > 32:
+                cur_asst["work"] = cur_asst["work"][-32:]
             turns.append(cur_asst)
         cur_asst = None
 
@@ -197,6 +199,9 @@ def reduce_transcript(brain_dir, model_fallback):
                 pending_art = None
         elif t == "PLANNER_RESPONSE":
             pending_ask = None
+            content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
+            if isinstance(content, str) and content.strip() and cur_asst is not None and cur_asst["text"]:
+                flush()
             if cur_asst is None:
                 cur_asst = {"role": "agent", "text": "", "model": str(obj.get("model") or model_fallback), "at": str(obj.get("created_at") or ""), "work": [], "media": []}
             for tc in (obj.get("tool_calls") or []):
@@ -231,7 +236,6 @@ def reduce_transcript(brain_dir, model_fallback):
                             "name": os.path.basename(ap),
                             "summary": str(meta.get("Summary") or "").strip()[:240],
                         }
-            content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
             if isinstance(content, str) and content.strip():
                 cur_asst["text"] = f"{cur_asst['text']}\n\n{content.strip()}".strip() if cur_asst["text"] else content.strip()
                 cur_asst["model"] = str(obj.get("model") or cur_asst["model"])
@@ -244,4 +248,4 @@ def reduce_transcript(brain_dir, model_fallback):
         pending = {"kind": "questions", "source": "agy_transcript", "questions": pending_ask}
     elif pending_art is not None:
         pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_art}
-    return turns[-12:], todos, subagents[-8:], art_paths, pending
+    return turns[-20:], todos, subagents[-8:], art_paths, pending

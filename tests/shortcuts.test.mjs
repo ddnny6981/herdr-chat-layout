@@ -41,10 +41,12 @@ test('applyChatShortcutsToDoc preserves other sections and reports duplicates', 
 
 test('buildComposerBindings includes paste chords and custom nav shortcuts', () => {
   const map = defaultShortcutMap();
+  assert.deepEqual(map['chat-layout.move-to'], ['alt-m']);
   map['chat-layout.toggle-thread'] = ['ctrl-alt-t'];
   const bindings = buildComposerBindings(map);
   assert.ok(bindings.some((b) => b.keystroke === 'ctrl-shift-v' && b.action === 'chat_layout_paste'));
   assert.ok(bindings.some((b) => b.keystroke === 'ctrl-alt-t' && b.action === 'chat_layout_toggle_thread'));
+  assert.ok(bindings.some((b) => b.keystroke === 'alt-m' && b.action === 'chat_layout_move_to'));
 });
 
 test('saveChatShortcutsCAS writes keys.json and publishes shared update', async () => {

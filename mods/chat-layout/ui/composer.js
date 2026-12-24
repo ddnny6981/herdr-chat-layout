@@ -114,6 +114,7 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_blur', () => view.ta?.blur())
             .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps()))
             .on_action('chat_layout_voice_toggle', (_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
+            .on_action('chat_layout_move_to', (_e, cx) => view.openMoveTo(cx))
             .on_action('chat_layout_slash_up', (_e, cx) => fileOpen ? moveFileSel(view, fileItems, -1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx)))
             .on_action('chat_layout_slash_down', (_e, cx) => fileOpen ? moveFileSel(view, fileItems, 1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx)))
             .on_action('chat_layout_slash_tab', (_e, cx) => fileOpen ? insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx) : (mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false)))

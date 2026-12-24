@@ -134,12 +134,15 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
       const isSel = live.isDori ? doriSelected : (!doriSelected && activeTarget?.address === live.address);
       const tag = live.isDori ? null : miniStatusTag(live.status, t);
       const shortAddr = live.isDori ? (live.machine || 'local') : (live.address.includes('/') ? live.address.split('/')[1] : live.address);
+      const itemLabel = live.folder && live.folder !== '~' && live.folder.toLowerCase() !== String(live.name || '').toLowerCase()
+        ? `${live.name} · ${live.folder}`
+        : (live.name || live.tabLabel);
       return dragBind(h_flex().id(`pin-it-${live.address}`).h(30).mx(8).px(8).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
         .bg(isSel ? t.selected : alpha(t.surface, 0.7))
         .border(1).border_color(isSel ? t.accent : alpha(t.border, 0.7))
         .hover((st) => st.bg(isSel ? t.selected : t.hover)))
         .child(live.isDori ? botAvatar(live.avatarRel, 16, '✦', t) : dot(live.status, t))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : t.muted).child(live.name || live.tabLabel))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : t.muted).child(itemLabel))
         .when(Boolean(tag), (e) => e.child(tag))
         .child(badge(shortAddr, t, isSel).max_w(64).truncate())
         .child(pinBtn(`unpin-it-${live.address}`, pin, true, t));

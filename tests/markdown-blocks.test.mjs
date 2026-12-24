@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  codeBlockWidth, computeColumnWidths, computeUserBubbleMaxWidth, displayWidth,
-  splitMarkdownBlocks, splitTableCells, tableTotalWidth, wrapLongTokens, wrapMarkdownProse,
+  MAX_CODE_LINES, MAX_TABLE_CELLS_PER_MSG, MAX_TABLE_ROWS, codeBlockWidth, computeColumnWidths, computeUserBubbleMaxWidth, displayWidth,
+  parseRenderedBlocks, splitMarkdownBlocks, splitTableCells, tableTotalWidth, wrapLongTokens, wrapMarkdownProse,
 } from '../mods/chat-layout/lib/markdown-blocks.js';
 
 test('splitTableCells handles escaped pipes and outer delimiters', () => {
@@ -90,4 +90,39 @@ test('wrapMarkdownProse preserves link URLs and wraps bare URLs and inline code'
   const inlineCode = wrapMarkdownProse('Run `packages/features/lib/src/very_long_filename_here.js`', 20);
   assert.ok(inlineCode.includes('\u200B'));
   assert.equal(inlineCode.replace(/\u200B/g, ''), 'Run `packages/features/lib/src/very_long_filename_here.js`');
+});
+
+test('parseRenderedBlocks memoizes output and caps large tables and code blocks', () => {
+  const rows = Array.from({ length: MAX_TABLE_ROWS + 5 }, (_, i) => `| r${i} | v${i} |`);
+  const codeLines = Array.from({ length: MAX_CODE_LINES + 10 }, (_, i) => `line_${i}`);
+  const md = `| ColA | ColB |\n| --- | --- |\n${rows.join('\n')}\n\n\`\`\`js\n${codeLines.join('\n')}\n\`\`\``;
+  const first = parseRenderedBlocks(md);
+  const second = parseRenderedBlocks(md);
+  assert.equal(first, second);
+  assert.equal(first[0].type, 'table');
+  assert.equal(first[0].bodyRows.length, MAX_TABLE_ROWS);
+  assert.equal(first[0].omittedRows, 5);
+  assert.equal(first[1].type, 'code');
+  assert.equal(first[1].shown.length, MAX_CODE_LINES);
+  assert.equal(first[1].omittedLines, 10);
+});
+
+test('parseRenderedBlocks enforces total cell budget across multiple tables and measures CJK', () => {
+  assert.ok(displayWidth('한글😀') > displayWidth('ab'));
+  const makeTable = (cols, rows) => {
+    const hdr = `| ${Array.from({ length: cols }, (_, c) => `H${c}`).join(' | ')} |`;
+    const sep = `| ${Array.from({ length: cols }, () => '---').join(' | ')} |`;
+    const body = Array.from({ length: rows }, (_, r) => `| ${Array.from({ length: cols }, (_, c) => `r${r}c${c}`).join(' | ')} |`);
+    return [hdr, sep, ...body].join('\n');
+  };
+  const doc = [makeTable(8, 14), makeTable(8, 14), makeTable(6, 12)].join('\n\n');
+  const blocks = parseRenderedBlocks(doc).filter((b) => b.type === 'table');
+  assert.equal(blocks.length, 3);
+  const totalShownCells = blocks.reduce((s, b) => s + b.headerCells.length * (b.bodyRows.length + 1), 0);
+  assert.equal(blocks[0].bodyRows.length, 14);
+  assert.equal(blocks[1].bodyRows.length, 2);
+  assert.equal(blocks[2].bodyRows.length, 2);
+  assert.equal(totalShownCells, 162);
+  assert.ok(totalShownCells <= MAX_TABLE_CELLS_PER_MSG + 42);
+  assert.ok(blocks.some((b) => b.omittedRows > 0));
 });

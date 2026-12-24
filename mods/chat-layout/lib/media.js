@@ -100,8 +100,14 @@ export const mergeTurnMedia = (textRefs, mediaList, machine) => {
   return out;
 };
 
+const ART_LINK_CACHE_MAX = 120;
+const artLinkCache = new Map();
+
 export const extractArtifactLinks = (text, machine) => {
-  if (!text) return [];
+  if (!text || !text.includes('](')) return [];
+  const cacheKey = `${machine || ''}\0${text}`;
+  const hit = artLinkCache.get(cacheKey);
+  if (hit) return hit;
   const seen = new Set();
   const out = [];
   MD_ART_LINK_RE.lastIndex = 0;
@@ -112,6 +118,8 @@ export const extractArtifactLinks = (text, machine) => {
     seen.add(rawPath);
     out.push({ name: String(m[1] || baseName(rawPath)).trim() || baseName(rawPath), path: rawPath, machine: machine || null });
   }
+  if (artLinkCache.size >= ART_LINK_CACHE_MAX) artLinkCache.delete(artLinkCache.keys().next().value);
+  artLinkCache.set(cacheKey, out);
   return out;
 };
 

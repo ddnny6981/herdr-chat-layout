@@ -1,4 +1,5 @@
 import { appHome, checking, exec, readTextFile } from 'herdr';
+import { resolveFileProbeCwd } from '../lib/file-mentions.js';
 import { parseAgyScreenFooter } from './agy-screen.js';
 
 const scriptCache = new Map();
@@ -172,7 +173,7 @@ export const probeSlashCommands = async (target, providerOverride) => {
 
 export const probeWorkspaceFiles = async (target, fallbackCwd = '') => {
   if (checking()) return [];
-  const cwd = String((target?.isDori ? '' : (target?.cwd || target?.folder)) || fallbackCwd || '').trim();
+  const cwd = resolveFileProbeCwd(target, fallbackCwd);
   const machine = target?.isDori ? null : (target?.machine || (target?.address?.includes('/') ? target.address.split('/')[0] : null));
   const dir = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
   let src = scriptCache.get('files');

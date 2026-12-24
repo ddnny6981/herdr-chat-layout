@@ -1,6 +1,7 @@
 import {
   buildChannelItems, collectLiveChildren, describeAgent, describeSubTerminal, isRealAgent,
 } from './channels.js';
+import { shortPath } from './format.js';
 import { buildMachineOptions, machineKey, normalizeMachine } from './launcher.js';
 
 export const COMPACT_SIDEBAR_PX = 155;
@@ -43,6 +44,56 @@ export const summarizeSpaceStatus = (space, tabItems = [], subItems = []) => {
     || tabItems[0]
     || null;
   return { workingCount, blockedCount, agentCount, aggStatus, primaryItem };
+};
+
+export const normWorkspacePath = (raw) => {
+  let s = String(raw || '').trim().replace(/\\/g, '/');
+  if (!s) return '';
+  if (s.length > 1 && !/^[A-Za-z]:\/$/.test(s)) s = s.replace(/\/+$/, '');
+  if (/^[A-Za-z]:\//.test(s)) s = `${s[0].toLowerCase()}${s.slice(1)}`;
+  return s;
+};
+
+const wsBaseLabel = (rawCwd, fallback) => {
+  const sp = shortPath(rawCwd);
+  if (sp) return sp;
+  const n = normWorkspacePath(rawCwd);
+  if (!n) return String(fallback || 'workspace');
+  const parts = n.split('/').filter(Boolean);
+  return parts[parts.length - 1] || n;
+};
+
+const wsParentTail = (rawCwd, fallback) => {
+  const n = normWorkspacePath(rawCwd).replace(/\/+$/, '');
+  const parts = n.split('/').filter(Boolean);
+  return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : wsBaseLabel(rawCwd, fallback);
+};
+
+export const splitSpaceWorkspaces = (space, tabItems = [], subItems = []) => {
+  const tabs = Array.isArray(tabItems) ? tabItems : [], subs = Array.isArray(subItems) ? subItems : [];
+  const distinct = new Set();
+  for (const it of tabs) { const k = normWorkspacePath(it?.cwd); if (k) distinct.add(k); }
+  if (distinct.size <= 1) {
+    return [{ key: space?.id || 'ws', isSingle: true, label: String(space?.name || ''), cwd: tabs[0]?.cwd || space?.folder || '', space, tabItems: tabs, subItems: subs, summary: summarizeSpaceStatus(space, tabs, subs) }];
+  }
+  const fbKey = normWorkspacePath(space?.folder) || '__default__', byKey = new Map(), { byParent, ungrouped } = partitionSubItems(tabs, subs);
+  for (const it of tabs) {
+    const rawCwd = String(it?.cwd || space?.folder || '').trim(), key = normWorkspacePath(it?.cwd) || fbKey;
+    if (!byKey.has(key)) byKey.set(key, { key, rawCwd, tabItems: [], subItems: [] });
+    const g = byKey.get(key);
+    g.tabItems.push(it);
+    for (const ch of (byParent.get(it.address) || [])) g.subItems.push(ch);
+  }
+  const groups = [...byKey.values()];
+  if (ungrouped.length > 0 && groups.length > 0) groups[0].subItems.push(...ungrouped);
+  const counts = new Map();
+  for (const g of groups) { g.label = wsBaseLabel(g.rawCwd, space?.name); counts.set(g.label, (counts.get(g.label) || 0) + 1); }
+  return groups.map((g) => ({
+    key: `${space?.id || 'sp'}::${g.key}`, isSingle: false,
+    label: (counts.get(g.label) || 0) > 1 ? wsParentTail(g.rawCwd, space?.name) : g.label,
+    cwd: g.rawCwd, space, tabItems: g.tabItems, subItems: g.subItems,
+    summary: summarizeSpaceStatus(space, g.tabItems, g.subItems),
+  }));
 };
 
 export const groupSessionsByMachine = ({
@@ -97,7 +148,8 @@ export const groupSessionsByMachine = ({
       coveredAddrs.add(sub.address);
       if (sub.status === 'blocked') mg.blockedCount += 1;
     }
-    mg.spaces.push({ space: sp, tabItems, subItems, summary: summarizeSpaceStatus(sp, tabItems, subItems) });
+    const workspaces = splitSpaceWorkspaces(sp, tabItems, subItems);
+    mg.spaces.push({ space: sp, tabItems, subItems, workspaces, summary: summarizeSpaceStatus(sp, tabItems, subItems) });
   }
 
   const paneMap = new Map((allPanes || []).map((p) => [p.pane, p]));

@@ -6,9 +6,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  FileCatalog,
   applyFileMentionInsert,
   detectFileMention,
   filterFileCandidates,
+  resolveFileProbeCwd,
 } from '../mods/chat-layout/lib/file-mentions.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,6 +22,7 @@ test('detectFileMention handles plain, mid-sentence, emails, dismissedAt, and ma
   assert.equal(detectFileMention('mail user@example.com').open, false);
   assert.equal(detectFileMention('see @src/app', false, 'see @src/app').open, false);
   assert.deepEqual(detectFileMention('hello', true), { open: true, query: '', startIndex: 5, endIndex: 5 });
+  assert.deepEqual(detectFileMention('hello @app', true), { open: true, query: 'app', startIndex: 6, endIndex: 10 });
 });
 
 test('filterFileCandidates ranks exact basename, prefixes, substring, fuzzy, and shallow empty query', () => {
@@ -68,4 +71,18 @@ test('file_probe.py respects gitignore in git repos and prunes junk dirs otherwi
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('resolveFileProbeCwd prefers absolute paths and FileCatalog.getFiltered memoizes results', async () => {
+  assert.equal(resolveFileProbeCwd({ cwd: '', folder: 'repo' }, '/Users/dev/repo'), '/Users/dev/repo');
+  assert.equal(resolveFileProbeCwd({ cwd: '/abs/work', folder: 'repo' }, '/Users/dev/repo'), '/abs/work');
+  assert.equal(resolveFileProbeCwd({ cwd: '', folder: 'repo' }, 'C:\\work\\repo'), 'C:\\work\\repo');
+  assert.equal(resolveFileProbeCwd({ isDori: true, cwd: '/x' }, '/y'), '');
+
+  const cat = new FileCatalog();
+  await cat.load('local|/abs/work', async () => ['src/a.js', 'docs/b.md', 'src/app.js']);
+  const r1 = cat.getFiltered('local|/abs/work', 'app');
+  const r2 = cat.getFiltered('local|/abs/work', 'app');
+  assert.equal(r1, r2);
+  assert.deepEqual(r1, ['src/app.js']);
 });

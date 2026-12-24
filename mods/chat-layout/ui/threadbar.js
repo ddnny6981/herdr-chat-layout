@@ -67,6 +67,14 @@ export const renderThreadBar = (ctx) => {
           })
           .child(killTermConfirm ? '종료?' : 'End')
       ))
+      .when(Boolean(activeTarget && !activeTarget.isSubAgent && (activeTarget.paneId || activeTarget.tabId)), (e) => e.child(
+        h_flex().id('th-move-tab').px(8).py(4).items_center().justify_center().rounded(6).cursor_pointer()
+          .border(1).border_color(t.border).bg(t.raised)
+          .text_size(11).font_medium().text_color(t.muted)
+          .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); view.openMoveTo(cx, activeTarget); })
+          .child('Move')
+      ))
       .when(Boolean(activeTarget && !activeTarget.isSubAgent && activeTarget.tabId), (e) => e.child(
         h_flex().id('th-close-tab').px(8).py(4).items_center().justify_center().rounded(6).cursor_pointer()
           .border(1).border_color(closeTabConfirm ? t.blocked : t.border)
@@ -100,6 +108,7 @@ export const renderThreadBar = (ctx) => {
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showBar, (e) => e.child(div().absolute().top(2).bottom(2).w(2).rounded(2).bg(t.accent).when(dir === 'before', (b) => b.left(0)).when(dir === 'after', (b) => b.right(0))))
           .hover((st) => st.bg(selected ? t.selected : t.hover))
+          .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); if (it.tabId) view.openMenu('tab', { id: it.tabId, space: channel?.id }, cx); })
           .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); if (it.tabId) startDrag(view, 'tab', it.tabId); })
           .on_mouse_move((_e, cx) => { if (it.tabId) hoverDrag(view, 'tab', it.tabId, cx); })
           .on_mouse_up('left', (_e, cx) => {

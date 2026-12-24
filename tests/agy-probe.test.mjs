@@ -113,3 +113,32 @@ test('agy_probe isolates sessions by foreground PID and refuses stale/foreign cw
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('agy_probe splits separate PLANNER_RESPONSE text replies into distinct turns and caps work bursts', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-split-test-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const cwd = path.join(tmp, 'repo');
+    const surface = path.join(tmp, 'surface');
+    const convId = 'conv-split';
+    const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+    const logs = path.join(agyDir, 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(surface, { recursive: true });
+    fs.writeFileSync(path.join(agyDir, 'statusline-last.json'), JSON.stringify({ conversation_id: convId, cwd, ts: Date.now() / 1000 }));
+    const recs = [
+      { step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'Go' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', content: 'First reply', tool_calls: Array.from({ length: 40 }, (_, i) => ({ name: 'read_file', args: { Path: `"/r/${i}.js"` } })) },
+      { step_index: 3, type: 'PLANNER_RESPONSE', content: 'Second reply' },
+    ];
+    fs.writeFileSync(path.join(logs, 'transcript.jsonl'), recs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const out = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env: { ...process.env, HOME: home, OMO_SURFACE_BASE: surface }, encoding: 'utf8' }));
+    assert.equal(out.turns.length, 3);
+    assert.equal(out.turns[1].text, 'First reply');
+    assert.equal(out.turns[1].work.length, 32);
+    assert.equal(out.turns[2].text, 'Second reply');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

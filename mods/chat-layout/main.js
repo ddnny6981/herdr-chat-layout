@@ -20,6 +20,7 @@ import { buildComposerMenuState, refreshFileCatalog } from './lib/file-mention-a
 import { syncMeasuredWidth } from './lib/sidebar-groups.js';
 import { FileCatalog, detectFileMention } from './lib/file-mentions.js';
 import { ImageCacheManager } from './lib/media.js';
+import { openContextMenu, openMoveDialog } from './lib/move-to.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, slashCacheKey } from './lib/slash.js';
@@ -130,29 +131,26 @@ export default class Chat extends View {
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
   refreshTranscript(cx, address, forceScroll = false) { runTranscriptRefresh(this, cx, address, forceScroll); }
   refreshSlash(cx, target, force = false) { runSlashRefresh(this, cx, target, force); }
-  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx); }
-  sendSlashCommand(name, cx) { runSlashSend(this, name, getCurrentTarget(), cx); }
-  toggleSlashMenu(cx) { toggleSlashMenu(this, getCurrentTarget(), cx); }
-  closeSlashMenu(cx) { this.slashManualOpen = false; cx.notify(); }
-  moveSlashSel(delta, cx) { moveSlashSel(this, getCurrentTarget(), delta, cx); }
-  confirmSlashSel(cx, runNow) { confirmSlashSel(this, getCurrentTarget(), cx, runNow); }
-  setViewMode(mode, cx) { setExplicitView(this, mode, cx); }
-  toggleChatTerminal(cx) { toggleExclusiveView(this, cx); }
-  stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); }
-  stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); }
-  stepTab(cx, delta) { stepTabTarget(this, cx, delta); }
+  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx); } sendSlashCommand(name, cx) { runSlashSend(this, name, getCurrentTarget(), cx); }
+  toggleSlashMenu(cx) { toggleSlashMenu(this, getCurrentTarget(), cx); } closeSlashMenu(cx) { this.slashManualOpen = false; cx.notify(); }
+  moveSlashSel(delta, cx) { moveSlashSel(this, getCurrentTarget(), delta, cx); } confirmSlashSel(cx, runNow) { confirmSlashSel(this, getCurrentTarget(), cx, runNow); }
+  setViewMode(mode, cx) { setExplicitView(this, mode, cx); } toggleChatTerminal(cx) { toggleExclusiveView(this, cx); }
+  stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); } stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); } stepTab(cx, delta) { stepTabTarget(this, cx, delta); }
+  openMoveTo(cx, target = null) { openMoveDialog(target || getCurrentTarget(), cx, { appHome, checking, openOverlay, readTextFile, notify }); }
+  openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
 
   selectItem(item, openTerminal, cx) {
     setShared(TARGET_KEY, item.address); if (item.isDori) { applyTargetView(this, item, cx); return; }
     if (openTerminal) { if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; } setOverride(item.address, item.isAgent ? 'terminal' : null); }
     if (item.spaceId) run('space.select', { id: item.spaceId }); if (item.tabId) run('tab.select', { id: item.tabId });
+    if (item.paneId && !openTerminal) run('pane.focus', { pane: item.paneId });
     applyTargetView(this, item, cx);
   }
   startNavLoop(cx) {
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
-        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx) };
+        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx), 'move-to': () => this.openMoveTo(cx) };
         if (nav[cmd]) nav[cmd](); else if (cmd === 'refresh' || cmd === 'focus-input' || cmd === 'focus') emitFeedPulse(getCurrentTarget()?.address || '', { focus: cmd !== 'refresh' });
         cx.notify();
       }
@@ -177,6 +175,7 @@ export default class Chat extends View {
         const cmd = await nextCommand(); if (!cmd) break;
         if (cmd === 'focus' || cmd === 'focus-input') this.focusComposer(cx);
         else if (cmd === 'voice-toggle') toggleVoiceInput(this, cx, { appHome, checking, exec, readTextFile, notify });
+        else if (cmd === 'move-to') this.openMoveTo(cx);
         else if (cmd === 'refresh') { const cur = getCurrentTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
         cx.notify();
       }
@@ -225,7 +224,7 @@ export default class Chat extends View {
     if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null });
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'launcher') return renderLauncherOverlay({ view: this, t });
-    if (role === 'top') return renderTopBar({ t, sidebarHidden: isHidden('sidebar'), artifactHidden: isHidden('artifact-pane') });
+    if (role === 'top') return renderTopBar({ view: this, t, sidebarHidden: isHidden('sidebar'), artifactHidden: isHidden('artifact-pane') });
     const allAgents = agents(), allPanes = panes(), paneCountByTab = new Map();
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
     const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();

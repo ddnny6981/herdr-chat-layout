@@ -4,7 +4,6 @@ import {
   applyFileMentionInsert,
   detectFileMention,
   fileCacheKey,
-  filterFileCandidates,
 } from './file-mentions.js';
 import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates } from './mentions.js';
 import { detectSlashQuery, filterSlashCommands, slashCacheKey } from './slash.js';
@@ -73,7 +72,7 @@ export const buildComposerMenuState = ({
   const fileDet = detectFileMention(view.draft, view.fileManualOpen, view.fileDismissedAt);
   const fileKey = fileCacheKey(activeTarget, channel?.folder || '');
   const fileOpen = Boolean(!slashOpen && !mentionOpen && fileDet.open);
-  const fileItems = fileOpen ? filterFileCandidates(view.fileCatalog?.getAny?.(fileKey), fileDet.query) : [];
+  const fileItems = fileOpen ? (view.fileCatalog?.getFiltered?.(fileKey, fileDet.query) || []) : [];
   return {
     slashOpen,
     slashLoading: Boolean(view.slashCatalog?.isLoading?.(slashKey)),

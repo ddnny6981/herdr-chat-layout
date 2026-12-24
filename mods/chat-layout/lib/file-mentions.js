@@ -4,26 +4,40 @@ const MAX_RESULTS = 40;
 
 export const detectFileMention = (draft, manualOpen = false, dismissedAt = null) => {
   const s = String(draft || '');
-  if (manualOpen) return { open: true, query: '', startIndex: s.length, endIndex: s.length };
-  if (dismissedAt !== null && dismissedAt === s) {
+  if (!manualOpen && dismissedAt !== null && dismissedAt === s) {
     return { open: false, query: '', startIndex: -1, endIndex: -1 };
   }
   const m = FILE_MENTION_RE.exec(s);
-  if (!m) return { open: false, query: '', startIndex: -1, endIndex: -1 };
-  const query = m[1] || '';
-  return { open: true, query, startIndex: s.length - query.length - 1, endIndex: s.length };
+  if (m) {
+    const query = m[1] || '';
+    return { open: true, query, startIndex: s.length - query.length - 1, endIndex: s.length };
+  }
+  if (manualOpen) return { open: true, query: '', startIndex: s.length, endIndex: s.length };
+  return { open: false, query: '', startIndex: -1, endIndex: -1 };
+};
+
+const isAbsPath = (p) => p.startsWith('/') || p.startsWith('~') || /^[A-Za-z]:[/\\]/.test(p);
+
+export const resolveFileProbeCwd = (target, fallbackCwd = '') => {
+  if (target?.isDori) return '';
+  const tCwd = String(target?.cwd || '').trim();
+  const fb = String(fallbackCwd || '').trim();
+  const tFolder = String(target?.folder || '').trim();
+  if (tCwd && isAbsPath(tCwd)) return tCwd;
+  if (fb && isAbsPath(fb)) return fb;
+  return tCwd || fb || tFolder || '';
 };
 
 export const fileCacheKey = (target, fallbackCwd = '') => {
   const machine = target?.isDori ? 'local' : (target?.machine || (target?.address?.includes('/') ? target.address.split('/')[0] : 'local'));
-  const cwd = String((target?.isDori ? '' : (target?.cwd || target?.folder)) || fallbackCwd || '').trim();
-  return `${machine || 'local'}|${cwd}`;
+  return `${machine || 'local'}|${resolveFileProbeCwd(target, fallbackCwd)}`;
 };
 
 export class FileCatalog {
   constructor() {
     this.cache = new Map();
     this.inFlight = new Map();
+    this.lastFilter = null;
   }
 
   getFresh(key) {
@@ -34,6 +48,16 @@ export class FileCatalog {
 
   getAny(key) {
     return this.cache.get(key)?.files || [];
+  }
+
+  getFiltered(key, query = '') {
+    const files = this.getAny(key);
+    const q = String(query || '');
+    const prev = this.lastFilter;
+    if (prev && prev.key === key && prev.query === q && prev.files === files) return prev.result;
+    const result = filterFileCandidates(files, q);
+    this.lastFilter = { key, query: q, files, result };
+    return result;
   }
 
   isLoading(key) {
@@ -77,9 +101,15 @@ export const filterFileCandidates = (files = [], query = '') => {
   const list = Array.isArray(files) ? files : [];
   const q = String(query || '').trim().toLowerCase().replace(/\\/g, '/');
   if (!q) {
-    return [...list]
-      .sort((a, b) => (a.split('/').length - b.split('/').length) || a.localeCompare(b))
-      .slice(0, MAX_RESULTS);
+    const depth = (s) => {
+      let n = 0;
+      for (let i = 0; i < s.length; i += 1) if (s.charCodeAt(i) === 47) n += 1;
+      return n;
+    };
+    return list.map((p) => ({ p, d: depth(p) }))
+      .sort((a, b) => (a.d - b.d) || (a.p < b.p ? -1 : (a.p > b.p ? 1 : 0)))
+      .slice(0, MAX_RESULTS)
+      .map((x) => x.p);
   }
   const scored = [];
   for (const fp of list) {

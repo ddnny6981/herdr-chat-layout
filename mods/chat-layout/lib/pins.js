@@ -102,6 +102,53 @@ export const resolvePinnedRows = (pins, { machineGroups = [] } = {}) => {
   return out;
 };
 
+export const buildTopQuickEntries = ({
+  doriTarget = null, pinnedRows = [], machineGroups = [], activeTarget = null, doriSelected = false,
+} = {}) => {
+  const out = [];
+  if (doriTarget) {
+    out.push({
+      id: 'top-quick-dori',
+      kind: 'dori',
+      label: String(doriTarget.name || 'Dori'),
+      avatarRel: doriTarget.avatarRel || '',
+      status: doriTarget.status || 'idle',
+      active: Boolean(doriSelected),
+      target: doriTarget,
+    });
+  }
+  const spList = (machineGroups || []).flatMap((mg) => mg.spaces || []);
+  for (const { kind, live } of pinnedRows || []) {
+    if (!live) continue;
+    if (kind === 'space') {
+      const spEntry = spList.find((x) => x.space?.id === live.id);
+      out.push({
+        id: `top-quick-sp-${live.id}`,
+        kind: 'space',
+        label: `#${live.name}`,
+        status: spEntry?.summary?.aggStatus || live.status || 'idle',
+        active: Boolean(live.active && !doriSelected),
+        live,
+        primaryItem: spEntry?.summary?.primaryItem || null,
+      });
+    } else {
+      const wsLbl = live.folder && live.folder !== '~' ? live.folder : (live.spaceName || '');
+      const label = wsLbl && wsLbl.toLowerCase() !== String(live.name || '').toLowerCase()
+        ? wsLbl
+        : String(live.name || live.tabLabel || live.address);
+      out.push({
+        id: `top-quick-it-${live.address}`,
+        kind: 'item',
+        label,
+        status: live.status || 'idle',
+        active: Boolean(!doriSelected && activeTarget?.address === live.address),
+        live,
+      });
+    }
+  }
+  return out;
+};
+
 const pinsFile = (appHome) => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/pinned.json`;
 
 export const hydratePins = async ({ appHome, readTextFile, setShared, checking }) => {
