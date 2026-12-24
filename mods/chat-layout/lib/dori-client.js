@@ -4,6 +4,7 @@ import { DORI_INFO_KEY, buildDoriReplyPayload, collectDoriSources, mergeDoriMess
 import { fmtQuotedPath, nowHHMM } from './format.js';
 import { normalizeMachine } from './launcher.js';
 import { extractImages } from './media.js';
+import { execPythonProbe } from './py-transport.js';
 
 const DEFAULT_INBOX = '~/.dori/inbox/gemini-mcp-inbound.jsonl';
 const DEFAULT_OUTBOX = '~/.dori/state/gemini-mcp-outbox.jsonl';
@@ -90,14 +91,8 @@ const APPEND_PY = [
   'sys.stdout.write("OK")',
 ].join('\n');
 
-const runPy = async (exec, machine, script, args = [], timeout = 6000) => {
-  const opts = machine ? { on: machine, timeout } : { timeout };
-  for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], opts).catch(() => null);
-    if (res?.code === 0) return res;
-  }
-  return null;
-};
+const runPy = (exec, machine, script, args = [], timeout = 6000) =>
+  execPythonProbe({ exec, source: script, args, machine, timeout });
 
 const parseDetectOutput = (stdout) => {
   const s = String(stdout || '').trim();
@@ -105,21 +100,12 @@ const parseDetectOutput = (stdout) => {
   if (s === 'YES') return { ok: true, label: 'Dori', avatarUrl: '', avatarPath: '' };
   try {
     const obj = JSON.parse(s);
-    if (obj && obj.ok) {
-      return {
-        ok: true,
-        label: String(obj.label || 'Dori').trim() || 'Dori',
-        avatarUrl: String(obj.avatarUrl || '').trim(),
-        avatarPath: String(obj.avatarPath || '').trim(),
-      };
-    }
-  } catch (err) {
-    if (!(err instanceof SyntaxError)) return null;
-  }
+    if (obj?.ok) return { ok: true, label: String(obj.label || 'Dori').trim() || 'Dori', avatarUrl: String(obj.avatarUrl || '').trim(), avatarPath: String(obj.avatarPath || '').trim() };
+  } catch (err) { if (!(err instanceof SyntaxError)) return null; }
   return null;
 };
 
-export const discoverDoriHost = async ({ machinesList, appHome, readTextFile, exec, hc, checking }) => {
+export const discoverDoriHost = async ({ machinesList, depsAddrList, appHome, readTextFile, exec, hc, checking }) => {
   if (checking?.()) return { detected: false };
   const cfgPath = `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/dori.json`;
   const rawCfg = await readTextFile(cfgPath).catch(() => null);
@@ -127,19 +113,9 @@ export const discoverDoriHost = async ({ machinesList, appHome, readTextFile, ex
     try {
       const cfg = JSON.parse(rawCfg);
       if (cfg && typeof cfg === 'object' && cfg.inbox && cfg.outbox) {
-        const info = {
-          detected: true,
-          machine: normalizeMachine(cfg.machine),
-          label: String(cfg.label || 'Dori'),
-          inbox: String(cfg.inbox),
-          outbox: String(cfg.outbox),
-          avatarUrl: String(cfg.avatarUrl || ''),
-          avatarPath: String(cfg.avatarPath || ''),
-          avatarRel: '',
-          waiting: false,
-        };
-        info.avatarRel = await cacheDoriAvatar(info, { exec, appHome }).catch(() => '');
-        return info;
+      const info = { detected: true, machine: normalizeMachine(cfg.machine), label: String(cfg.label || 'Dori'), inbox: String(cfg.inbox), outbox: String(cfg.outbox), avatarUrl: String(cfg.avatarUrl || ''), avatarPath: String(cfg.avatarPath || ''), avatarRel: '', waiting: false };
+      info.avatarRel = await cacheDoriAvatar(info, { exec, appHome }).catch(() => '');
+      return info;
       }
     } catch (err) {
       if (!(err instanceof SyntaxError)) return { detected: false };
@@ -148,15 +124,17 @@ export const discoverDoriHost = async ({ machinesList, appHome, readTextFile, ex
 
   const candidateSet = new Set();
   const candidates = [null];
-  for (const m of Array.isArray(machinesList) ? machinesList : []) {
-    const norm = normalizeMachine(m?.name);
+  const pushCand = (raw) => {
+    const norm = normalizeMachine(raw);
     if (norm && !candidateSet.has(norm)) { candidateSet.add(norm); candidates.push(norm); }
+  };
+  for (const m of Array.isArray(machinesList) ? machinesList : []) pushCand(m?.name || m?.host || m?.id);
+  for (const addr of Array.isArray(depsAddrList) ? depsAddrList : []) {
+    if (typeof addr === 'string' && addr.includes('/')) pushCand(addr.split('/')[0]);
   }
-  const lsRes = await hc(['machine', 'ls']).catch(() => null);
+  const lsRes = await hc(['machine', 'ls', '--json']).catch(() => null) || await hc(['machine', 'ls']).catch(() => null);
   if (lsRes?.code === 0) {
-    for (const name of parseHcMachineList(lsRes.stdout)) {
-      if (!candidateSet.has(name)) { candidateSet.add(name); candidates.push(name); }
-    }
+    for (const name of parseHcMachineList(lsRes.stdout)) pushCand(name);
   }
 
   const hits = await Promise.all(candidates.map(async (machine) => {
@@ -222,12 +200,19 @@ export const sendDoriMessage = async (info, text, files, { exec }, replyTarget =
   return { ok: false, error: '인박스 기록에 실패했습니다.' };
 };
 
-export const runInitDori = (cx, deps) => {
-  if (deps.checking?.()) return;
+export const runInitDori = (cx, deps, view = null) => {
+  if (deps.checking?.() || view?.doriProbing) return;
+  if (view) { view.doriProbing = true; view.lastDoriDiscoverAt = Date.now(); }
   cx.spawn(async (cx) => {
-    const info = await discoverDoriHost(deps).catch(() => ({ detected: false }));
-    deps.setShared(DORI_INFO_KEY, info);
-    cx.notify();
+    try {
+      const info = await discoverDoriHost(deps).catch(() => ({ detected: false }));
+      if (info?.detected || !deps.shared?.(DORI_INFO_KEY)?.detected) {
+        deps.setShared(DORI_INFO_KEY, info);
+        cx.notify();
+      }
+    } finally {
+      if (view) view.doriProbing = false;
+    }
   });
 };
 

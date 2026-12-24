@@ -1,30 +1,24 @@
 import { appHome, checking, exec, readTextFile } from 'herdr';
+import { execPythonProbe } from '../lib/py-transport.js';
 
 const cache = new Map();
-const pyCache = new Map();
 
 const providerDir = () => `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
 
-const runPy = async (src, args, machine, timeout = 10000) => {
-  if (!src) return null;
-  const mKey = machine || '__local__';
-  const opts = machine ? { on: machine, timeout } : { timeout };
-  const cachedPy = pyCache.get(mKey);
-  const preferPython = /^[A-Za-z]:/.test(appHome()) || String(machine || '').toLowerCase().includes('win');
-  const order = cachedPy ? [cachedPy, ...(cachedPy === 'python3' ? ['python'] : ['python3'])] : (preferPython ? ['python', 'python3'] : ['python3', 'python']);
-  for (const py of order) {
-    const res = await exec(py, ['-B', '-X', 'utf8', '-c', src, ...args], opts).catch(() => null);
-    if (res?.code === 0 && res.stdout?.trim()) {
-      pyCache.set(mKey, py);
-      const raw = res.stdout.trim();
-      if (raw === 'null') return null;
-      try {
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed : null;
-      } catch (err) {
-        if (err instanceof SyntaxError) return null;
-        throw err;
-      }
+const runPy = async (scriptName, loader, args, machine, timeout = 10000) => {
+  const scriptPath = !machine && scriptName ? `${providerDir()}/${scriptName}` : '';
+  const source = machine || !scriptPath ? await loader() : '';
+  if (!scriptPath && !source) return null;
+  const res = await execPythonProbe({ exec, scriptPath, source, args, machine, timeout, appHomePath: appHome() });
+  if (res?.code === 0 && res.stdout?.trim()) {
+    const raw = res.stdout.trim();
+    if (raw === 'null') return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (err) {
+      if (err instanceof SyntaxError) return null;
+      throw err;
     }
   }
   return null;
@@ -53,15 +47,24 @@ const loadDiffScript = async () => {
 
 const loadGitScript = async () => {
   if (cache.has('git')) return cache.get('git');
-  const src = await readTextFile(`${providerDir()}/git_probe.py`);
-  if (src) cache.set('git', src);
-  return src || null;
+  const dir = providerDir();
+  const manygit = await readTextFile(`${dir}/git_manygit.py`);
+  const probe = await readTextFile(`${dir}/git_probe.py`);
+  if (!manygit || !probe) return null;
+  const stripped = probe
+    .replace(/^from __future__ import annotations\s*$/m, '')
+    .replace(/^sys\.path\.insert\(.*$/m, '')
+    .replace(/^from git_manygit import .*$/m, '');
+  const full = `${manygit}\n${stripped}`;
+  cache.set('git', full);
+  return full;
 };
 
-export const probeWorkerTranscript = async (convId, machine = null) => {
-  if (checking() || !convId) return null;
-  const src = await loadWorkerScript();
-  return runPy(src, [String(convId)], machine || null, 10000);
+const loadDagScript = async () => {
+  if (cache.has('dag')) return cache.get('dag');
+  const src = await readTextFile(`${providerDir()}/dag_probe.py`);
+  if (src) cache.set('dag', src);
+  return src || null;
 };
 
 const loadConfigScript = async () => {
@@ -78,30 +81,38 @@ const loadConfigScript = async () => {
   return full;
 };
 
+export const probeWorkerTranscript = async (convId, machine = null) => {
+  if (checking() || !convId) return null;
+  return runPy('agy_worker_probe.py', loadWorkerScript, [String(convId)], machine || null, 10000);
+};
+
 export const probeWorkspaceDiff = async (cwd, machine = null, filePath = '') => {
   if (checking() || !cwd) return null;
-  const src = await loadDiffScript();
-  return runPy(src, [String(cwd), String(filePath || '')], machine || null, 10000);
+  return runPy('diff_probe.py', loadDiffScript, [String(cwd), String(filePath || '')], machine || null, 10000);
 };
 
 export const probeAgentConfig = async (provider, cwd = '', machine = null) => {
   if (checking() || !provider || provider === 'generic') return null;
-  const src = await loadConfigScript();
-  return runPy(src, ['read', String(provider), String(cwd || '')], machine || null, 10000);
+  return runPy('config_probe.py', loadConfigScript, ['read', String(provider), String(cwd || '')], machine || null, 10000);
 };
 
 export const updateAgentConfig = async (provider, patch, cwd = '', machine = null) => {
   if (checking() || !provider || provider === 'generic' || !patch || typeof patch !== 'object') return null;
-  const src = await loadConfigScript();
-  return runPy(src, ['set', String(provider), JSON.stringify(patch), String(cwd || '')], machine || null, 10000);
+  return runPy('config_probe.py', loadConfigScript, ['set', String(provider), JSON.stringify(patch), String(cwd || '')], machine || null, 10000);
 };
 
-export const probeWorkspaceGit = async (cwd, machine = null) => {
+export const probeWorkspaceGit = async (cwd, machine = null, opts = {}) => {
   if (checking() || !cwd) return null;
-  const src = await loadGitScript();
-  const data = await runPy(src, [String(cwd), 'overview'], machine || null, 12000);
+  const args = [
+    String(cwd), 'overview',
+    '--scope', opts.scope || 'all',
+    '--remotes', String(opts.remotes ?? '1'),
+    '--depth', String(opts.depth ?? 3),
+    '--tags', String(opts.tags ?? '1'),
+  ];
+  const data = await runPy('git_probe.py', loadGitScript, args, machine || null, 12000);
   if (data?.isRepo && machine && data.ghSource === 'none' && data.repoSlug) {
-    const localGh = await runPy(src, [String(data.repoSlug), 'gh'], null, 8000);
+    const localGh = await runPy('git_probe.py', loadGitScript, [String(data.repoSlug), 'gh'], null, 8000);
     if (localGh && localGh.ghSource !== 'none') {
       data.prs = Array.isArray(localGh.prs) ? localGh.prs : [];
       data.issues = Array.isArray(localGh.issues) ? localGh.issues : [];
@@ -113,6 +124,15 @@ export const probeWorkspaceGit = async (cwd, machine = null) => {
 
 export const probeGitCommitDetail = async (cwd, sha, machine = null) => {
   if (checking() || !cwd || !sha) return null;
-  const src = await loadGitScript();
-  return runPy(src, [String(cwd), 'commit', String(sha)], machine || null, 8000);
+  return runPy('git_probe.py', loadGitScript, [String(cwd), 'commit', String(sha)], machine || null, 8000);
+};
+
+export const probeWorkspaceDags = async (cwd, convId = '', machine = null) => {
+  if (checking() || (!cwd && !convId)) return null;
+  return runPy('dag_probe.py', loadDagScript, [String(cwd || ''), 'list', String(convId || '')], machine || null, 10000);
+};
+
+export const invalidateWorkspaceDag = async (cwd, runKey, target = 'failed', machine = null) => {
+  if (checking() || !cwd || !runKey) return null;
+  return runPy('dag_probe.py', loadDagScript, [String(cwd || ''), 'invalidate', String(runKey || ''), String(target || 'failed')], machine || null, 10000);
 };

@@ -30,13 +30,25 @@ export const makeDoriTarget = (info) => {
 export const parseHcMachineList = (stdout) => {
   const seen = new Set();
   const out = [];
-  for (const raw of String(stdout || '').split(/\r?\n/)) {
-    const m = /^\s*([^\s]+)\s+connected\b/i.exec(raw);
-    if (!m) continue;
-    const name = m[1].trim();
-    if (!name || seen.has(name)) continue;
-    seen.add(name);
-    out.push(name);
+  const add = (val) => {
+    const nm = String(val || '').trim();
+    if (nm && !seen.has(nm)) { seen.add(nm); out.push(nm); }
+  };
+  const trimmed = String(stdout || '').trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.machines) ? parsed.machines : []);
+      for (const item of list) {
+        const st = String(item?.state ?? item?.status ?? 'connected').toLowerCase();
+        if (st === 'connected' || st === 'ready' || st === 'online') add(item?.name || item?.host || item?.id);
+      }
+      return out;
+    } catch {}
+  }
+  for (const raw of trimmed.split(/\r?\n/)) {
+    const m = /^\s*([^\s]+)\s+(?:connected|ready|online)\b/i.exec(raw);
+    if (m) add(m[1]);
   }
   return out;
 };

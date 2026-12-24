@@ -7,7 +7,7 @@ import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, buildChannelItems, resolve
 import { pasteClipboardImage } from './lib/clipboard.js';
 import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { clearDrag } from './lib/drag-reorder.js';
-import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, syncExternalSpaceTab, toggleExclusiveView } from './lib/controller.js';
+import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, syncExternalSpaceTab, tickTopSync, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './lib/dori-state.js';
 import { updateActiveDraft } from './lib/draft-sync.js';
@@ -71,7 +71,7 @@ export default class Chat extends View {
     if (!role || role === 'feed') this.initFeed(cx);
   }
 
-  initDori(cx) { runInitDori(cx, { machinesList: machines(), appHome, readTextFile, exec, hc, checking, setShared }); }
+  initDori(cx) { runInitDori(cx, { machinesList: machines(), depsAddrList: [...agents().map((a) => a?.address), ...terminals().map((t) => t?.address)], appHome, readTextFile, exec, hc, checking, shared, setShared }, this); }
 
   initFeed(cx) {
     this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: getCurrentTarget });
@@ -152,24 +152,14 @@ export default class Chat extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
-        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx), 'move-to': () => this.openMoveTo(cx) };
+        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx), 'move-to': () => this.openMoveTo(cx), 'open-git': () => { setShared(SIDEBAR_PANEL_KEY, 'git'); run('layout.show', { id: 'artifact-pane' }); }, 'open-dag': () => { setShared(SIDEBAR_PANEL_KEY, 'dag'); run('layout.show', { id: 'artifact-pane' }); }, 'open-overview': () => { setShared(SIDEBAR_PANEL_KEY, 'overview'); run('layout.show', { id: 'artifact-pane' }); } };
         const tm = /^tab-([1-9])$/.exec(cmd); if (tm) this.selectTabNum(cx, Number(tm[1])); else if (nav[cmd]) nav[cmd](); else if (cmd === 'refresh' || cmd === 'focus-input' || cmd === 'focus') emitFeedPulse(getCurrentTarget()?.address || '', { focus: cmd !== 'refresh' });
         cx.notify();
       }
     });
   }
 
-  startSyncLoop(cx) {
-    cx.timer.every(1000, (cx) => {
-      if (checking() || appWindow()?.visible === false) return;
-      syncExternalSpaceTab(this, cx); const target = getCurrentTarget(); if (!target?.address) return;
-      const bothVisible = !isHidden('feed') && !isHidden('thread');
-      if (bothVisible || target.address !== this.lastAutoSyncAddr) {
-        this.lastAutoSyncAddr = target.address;
-        if (bothVisible || wantsTerminalView(target, getOverrides()) !== isHidden('feed')) applyTargetView(this, target, cx);
-      }
-    });
-  }
+  startSyncLoop(cx) { cx.timer.every(1000, (cx) => tickTopSync(this, cx, { visible: appWindow()?.visible })); }
 
   startFeedLoop(cx) {
     cx.spawn(async (cx) => {

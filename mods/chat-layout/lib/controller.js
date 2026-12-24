@@ -126,6 +126,26 @@ export const stepTabTarget = (view, cx, delta) => runStepTab(view, cx, delta, ap
 export const selectTabByIndex = (view, cx, index1Based) => runSelectTabByIndex(view, cx, index1Based, applyTargetView);
 export const syncExternalSpaceTab = (view, cx) => runSyncSpaceTab(view, cx, applyTargetView);
 
+export const tickTopSync = (view, cx, { visible }) => {
+  if (checking() || visible === false) return;
+  if (!shared(DORI_INFO_KEY)?.detected && (Date.now() - (view.lastDoriDiscoverAt || 0)) >= 4000) view.initDori(cx);
+  syncExternalSpaceTab(view, cx);
+  const target = getCurrentTarget();
+  if (!target?.address) return;
+  const bothVisible = !isHidden('feed') && !isHidden('thread');
+  const switched = target.address !== view.lastAutoSyncAddr;
+  if (bothVisible || switched) {
+    view.lastAutoSyncAddr = target.address;
+    if (bothVisible || wantsTerminalView(target, getOverrides()) !== isHidden('feed')) applyTargetView(view, target, cx);
+  }
+  if (isHidden('feed') && !target.isDori && detectProvider(target) !== 'generic') {
+    const gap = target.status === 'working' ? 3500 : 8000;
+    if (switched || (Date.now() - (view.lastProbeAt.get(target.address) || 0)) >= gap) {
+      view.refreshNative(cx, target, false, switched);
+    }
+  }
+};
+
 export const ensureTurnImages = (view, cx, turns, address) => {
   if (checking() || !turns?.length || !address) return;
   const cwd = panes().find((p) => p.terminal === address)?.cwd || terminals().find((tm) => tm.address === address)?.cwd || null;

@@ -7,24 +7,46 @@ import {
   filterGitCommits, filterGitIssues, filterGitPullRequests, filterGitWorktrees,
 } from '../lib/git-state.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
-import { probeGitCommitDetail, probeWorkspaceGit } from '../providers/tui-probes.js';
+import { probeWorkspaceGit } from '../providers/tui-probes.js';
+import { ensureGitGraphPrefs, renderVectorGitGraphView } from './git-graph-table.js';
 import { badge } from './primitives.js';
 
 export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
   const machine = insp?.machine || null;
-  const key = `${machine || 'local'}|${cwd}`;
-  const st = view.gitState || (view.gitState = { key: '', loading: false, data: null, error: null, commitSha: '', commitDetail: null, commitLoading: false });
-  if (!cwd) {
+  const prefs = ensureGitGraphPrefs(view);
+  const baseKey = `${machine || 'local'}|${cwd}`;
+  const st = view.gitState || (view.gitState = {
+    key: '', baseKey: '', openedSubRepo: '', targetCwd: '', loading: false, data: null, error: null,
+    commitSha: '', selectedCommit: null, fileDiff: null, commitDetail: null, commitLoading: false,
+  });
+  if (st.baseKey && st.baseKey !== baseKey) {
+    st.openedSubRepo = '';
+    st.commitSha = ''; st.selectedCommit = null; st.fileDiff = null; st.commitDetail = null;
+  }
+  st.baseKey = baseKey;
+  const openedSubRepo = st.openedSubRepo || '';
+  const targetCwd = openedSubRepo || cwd;
+  const key = `${baseKey}|${openedSubRepo}|${prefs.allBranches ? 1 : 0}|${prefs.showRemotes ? 1 : 0}|${prefs.scanDepth}|${prefs.showTags ? 1 : 0}`;
+  if (!targetCwd) {
     st.key = key; st.loading = false; st.data = null; st.error = '작업 디렉터리 정보가 없습니다.';
     return st;
   }
-  if (!force && st.key === key && (st.loading || st.data)) return st;
-  st.key = key; st.loading = true; st.error = null;
-  if (force) { st.commitSha = ''; st.commitDetail = null; }
+  if (!force && st.key === key && (st.loading || st.data || st.error)) return st;
+  const repoChanged = Boolean(st.targetCwd && st.targetCwd !== targetCwd);
+  st.key = key; st.targetCwd = targetCwd; st.loading = true; st.error = null;
+  if (force || repoChanged) {
+    st.commitSha = ''; st.selectedCommit = null; st.fileDiff = null; st.commitDetail = null;
+  }
+  const probeOpts = {
+    scope: prefs.allBranches ? 'all' : 'current',
+    remotes: prefs.showRemotes ? '1' : '0',
+    depth: prefs.scanDepth,
+    tags: prefs.showTags ? '1' : '0',
+  };
   cx.spawn(async (nextCx) => {
     try {
-      const data = await probeWorkspaceGit(cwd, machine);
+      const data = await probeWorkspaceGit(targetCwd, machine, probeOpts);
       if (view.gitState?.key !== key) return;
       view.gitState.loading = false;
       view.gitState.data = data;
@@ -38,24 +60,6 @@ export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
     }
   });
   return st;
-};
-
-const toggleCommitDetail = (view, insp, sha, cx) => {
-  const st = view.gitState;
-  if (!st || !sha) return;
-  if (st.commitSha === sha) { st.commitSha = ''; st.commitDetail = null; cx.notify(); return; }
-  const cwd = String(insp?.cwd || insp?.folder || '').trim();
-  const machine = insp?.machine || null;
-  const key = st.key;
-  st.commitSha = sha; st.commitDetail = null; st.commitLoading = true;
-  cx.notify();
-  cx.spawn(async (nextCx) => {
-    const detail = await probeGitCommitDetail(cwd, sha, machine).catch(() => null);
-    if (view.gitState?.key !== key || view.gitState?.commitSha !== sha) return;
-    view.gitState.commitLoading = false;
-    view.gitState.commitDetail = detail;
-    nextCx.notify();
-  });
 };
 
 const quoteToChat = (insp, text) => {
@@ -110,11 +114,9 @@ export const renderOverviewGitCard = (view, git, t) => {
 };
 
 export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
-  const cwd = String(insp?.cwd || insp?.folder || '').trim();
   const machine = insp?.machine || null;
-  const key = `${machine || 'local'}|${cwd}`;
-  if (cx && (!view.gitState || view.gitState.key !== key)) ensureWorkspaceGitLoaded(view, insp, cx, false);
-  const st = view.gitState || { loading: false, data: null, error: null, commitSha: '', commitDetail: null, commitLoading: false };
+  if (cx) ensureWorkspaceGitLoaded(view, insp, cx, false);
+  const st = view.gitState || { loading: false, data: null, error: null, openedSubRepo: '', commitSha: '', commitDetail: null, commitLoading: false };
   const data = st.data;
   const subTab = view.gitSubTab || 'graph';
   const stateFlt = view.gitStateFilter || 'open';
@@ -123,6 +125,8 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
   const worktrees = filterGitWorktrees(data?.worktrees || [], query);
   const prs = filterGitPullRequests(data?.prs || [], query, stateFlt);
   const issues = filterGitIssues(data?.issues || [], query, stateFlt);
+  const hasManygit = Boolean(data && !data.isRepo && Array.isArray(data.subRepos) && data.subRepos.length > 0);
+  const effInsp = st.openedSubRepo ? { ...insp, cwd: st.openedSubRepo } : insp;
 
   return v_flex().w_full().min_w(0).p(10).gap(7)
     .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
@@ -138,46 +142,16 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
       .child(chipBtn('git-st-iss', `이슈 ${(data?.issues || []).length}`, subTab === 'issues', t, (_e, nextCx) => { view.gitSubTab = 'issues'; nextCx.notify(); })))
     .when(st.loading && !data, (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('Git 히스토리 · 워크트리 · PR · 이슈를 불러오는 중…')))
     .when(Boolean(st.error), (e) => e.child(div().p(10).rounded(7).bg(alpha(t.blocked, 0.12)).border(1).border_color(t.blocked).text_size(11).text_color(t.blocked).child(st.error)))
-    .when(Boolean(data && !data.isRepo), (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('이 세션의 작업 폴더는 Git 저장소가 아닙니다.')))
+    .when(Boolean(data && !data.isRepo && !(hasManygit && subTab === 'graph')), (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('이 세션의 작업 폴더는 Git 저장소가 아닙니다.')))
     .when(Boolean(data?.isRepo && (subTab === 'prs' || subTab === 'issues')), (e) => e.child(
       h_flex().gap(4).items_center()
         .child(chipBtn('git-flt-open', '열림', stateFlt === 'open', t, (_ev, nextCx) => { view.gitStateFilter = 'open'; nextCx.notify(); }))
         .child(chipBtn('git-flt-closed', subTab === 'prs' ? '병합 · 닫힘' : '닫힘', stateFlt === 'closed', t, (_ev, nextCx) => { view.gitStateFilter = 'closed'; nextCx.notify(); }))
         .child(chipBtn('git-flt-all', '전체', stateFlt === 'all', t, (_ev, nextCx) => { view.gitStateFilter = 'all'; nextCx.notify(); }))
     ))
-    .when(Boolean(data?.isRepo && subTab === 'graph'), (e) => e
-      .when(commits.length === 0, (x) => x.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('표시할 커밋 히스토리가 없습니다.')))
-      .children(commits.map((c, idx) => {
-        if (c.graphOnly) {
-          return h_flex().px(6).py(1).child(div().text_size(10).font_semibold().text_color(t.accent).child(c.graph));
-        }
-        const open = st.commitSha === c.hash;
-        const cpKey = `git-c-${c.hash}`;
-        return v_flex().id(`git-cm-${idx}`).w_full().min_w(0).px(8).py(6).gap(4).rounded(7).cursor_pointer()
-          .bg(open ? t.selected : t.surface).border(1).border_color(open ? t.accent : t.border)
-          .hover((s) => s.border_color(t.accent))
-          .on_click((_ev, nextCx) => toggleCommitDetail(view, insp, c.hash, nextCx))
-          .child(h_flex().w_full().min_w(0).gap(5).items_center()
-            .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.accent).child(c.graph || '●'))
-            .child(badge(c.hash, t, open))
-            .children((c.refs || []).slice(0, 2).map((rf) => badge(rf, t, rf.includes('HEAD') || rf.startsWith('tag:'))))
-            .child(div().flex_1())
-            .child(div().text_size(9).text_color(t.dim).child(c.date))
-            .child(div().id(`git-cp-${idx}`).px(4).py(1).rounded(4).text_size(9).text_color(view.copiedId === cpKey ? (t.done || t.accent) : t.muted)
-              .hover((s) => s.bg(t.hover).text_color(t.foreground))
-              .on_click((_ev, nextCx) => { nextCx.stop_propagation(); copyTextToClipboard(view, cpKey, c.fullHash || c.hash, nextCx); })
-              .child(view.copiedId === cpKey ? '✓' : 'SHA')))
-          .child(div().w_full().min_w(0).text_size(11).font_medium().text_color(t.foreground).child(c.subject))
-          .child(h_flex().gap(6).items_center()
-            .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(c.author))
-            .child(chipBtn(`git-q-cm-${idx}`, '↩ 인용', false, t, (_ev, nextCx) => { nextCx.stop_propagation(); quoteToChat(insp, `commit ${c.hash} (${c.subject})`); nextCx.notify(); })))
-          .when(open, (x) => x.child(
-            v_flex().w_full().min_w(0).mt(2).p(7).gap(3).rounded(6).bg(t.background).border(1).border_color(alpha(t.border, 0.7))
-              .when(st.commitLoading, (l) => l.child(div().text_size(10).text_color(t.muted).child('커밋 변경 파일 내역을 불러오는 중…')))
-              .when(Boolean(st.commitDetail?.message), (m) => m.child(div().text_size(10.5).text_color(t.foreground).child(st.commitDetail.message)))
-              .children((st.commitDetail?.statLines || []).map((ln) => div().w_full().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(ln)))
-          ));
-      })))
+    .when(Boolean(subTab === 'graph' && (data?.isRepo || hasManygit)), (e) => e.child(
+      renderVectorGitGraphView(view, effInsp, data, query, t, (ncx) => ensureWorkspaceGitLoaded(view, insp, ncx, true))
+    ))
     .when(Boolean(data?.isRepo && subTab === 'worktrees'), (e) => e
       .when(worktrees.length === 0, (x) => x.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('등록된 워크트리가 없습니다.')))
       .children(worktrees.map((wt, idx) => {

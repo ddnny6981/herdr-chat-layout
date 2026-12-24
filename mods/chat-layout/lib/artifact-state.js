@@ -61,8 +61,8 @@ export const sameArtifactRef = (a, b) => {
 export const buildInspectorBundle = ({ target, nativeState, loading = false, provider = 'generic' } = {}) => {
   if (!target?.address) {
     return {
-      address: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', isDori: false, loading: false,
-      model: '', cycleMode: '', approvalPolicy: '', ctxPct: null, quotas: [], keywords: [], ulwArmed: false,
+      address: '', convId: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', isDori: false, loading: false,
+      model: '', cycleMode: '', approvalPolicy: '', ctxPct: null, quotas: [], statuslinePrefs: null, keywords: [], ulwArmed: false,
       mem: null, dags: [], activeTodoPreview: '',
       todos: [], todoDone: 0, todoTotal: 0, goal: null, plan: null,
       liveSubagents: [], hcLanes: [], recentSubagents: [], swarm: null,
@@ -74,6 +74,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
   const activeTodo = st.activeTodoPreview || todos.find((x) => x?.status === 'in_progress')?.title || '';
   return {
     address: target.address,
+    convId: st.convId || '',
     label: target.name || target.address,
     folder: target.folder || '',
     cwd: st.resolvedCwd || target.cwd || target.folder || '',
@@ -82,6 +83,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     approvalPolicy: st.approvalPolicy || '',
     ctxPct: st.ctxPct ?? null,
     quotas: Array.isArray(st.quotas) ? st.quotas : [],
+    statuslinePrefs: st.statuslinePrefs || null,
     keywords: Array.isArray(st.keywords) ? st.keywords : [],
     ulwArmed: Boolean(st.ulwArmed),
     mem: st.mem || null,

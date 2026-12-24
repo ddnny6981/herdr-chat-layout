@@ -1,26 +1,14 @@
 import { appHome, checking, exec, readTextFile } from 'herdr';
 import { resolveFileProbeCwd } from '../lib/file-mentions.js';
+import { execPythonProbe } from '../lib/py-transport.js';
 import { parseAgyScreenFooter } from './agy-screen.js';
 import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
 
 const scriptCache = new Map();
-const pyByMachine = new Map();
+const providerDir = () => `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
 
-export const runRemotePy = async (src, args, machine = null, timeout = 10000) => {
-  if (!src) return null;
-  const mk = machine || 'local';
-  const cached = pyByMachine.get(mk);
-  const bins = cached ? [cached, cached === 'python3' ? 'python' : 'python3'] : ['python3', 'python'];
-  const opts = machine ? { on: machine, timeout } : { timeout };
-  for (const py of bins) {
-    const res = await exec(py, ['-B', '-X', 'utf8', '-c', src, ...args], opts).catch(() => null);
-    if (res?.code === 0) {
-      pyByMachine.set(mk, py);
-      return res;
-    }
-  }
-  return null;
-};
+export const runRemotePy = async (src, args, machine = null, timeout = 10000, scriptPath = '') =>
+  execPythonProbe({ exec, scriptPath: !machine ? scriptPath : '', source: src, args, machine, timeout, appHomePath: appHome() });
 
 export const detectProvider = (target) => {
   if (!target) return 'generic';
@@ -85,15 +73,16 @@ const loadProbeScript = async (provider) => {
 const runProbeScript = async (provider, target) => {
   if (checking() || !target?.address) return null;
   if (provider !== 'agy' && provider !== 'codex' && provider !== 'omo') return null;
-  const src = await loadProbeScript(provider);
-  if (!src) return null;
-  const cwd = target.cwd || '';
   const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
+  const scriptPath = !machine ? `${providerDir()}/${provider}_probe.py` : '';
+  const src = machine ? await loadProbeScript(provider) : '';
+  if (!scriptPath && !src) return null;
+  const cwd = target.cwd || '';
   const bareAddr = target.address.includes('/') ? target.address.split('/').slice(1).join('/') : target.address;
   const fgPid = target.fgPid ? String(target.fgPid) : '';
   const createdMs = target.createdMs ? String(target.createdMs) : '';
   const spaceHint = String(target.spaceName || '').trim();
-  const res = await runRemotePy(src, [cwd, bareAddr, fgPid, createdMs, spaceHint], machine, 10000);
+  const res = await runRemotePy(src, [cwd, bareAddr, fgPid, createdMs, spaceHint], machine, 10000, scriptPath);
   if (res?.stdout?.trim()) {
     const raw = res.stdout.trim();
     if (raw === 'null') return null;
@@ -181,16 +170,16 @@ export const probeSlashCommands = async (target, providerOverride, nativeCwd = '
   if (checking() || !target?.address) return [];
   const provider = providerOverride || detectProvider(target);
   if (provider === 'generic') return [];
-  const dir = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
-  let src = scriptCache.get('slash');
-  if (!src) {
-    src = await readTextFile(`${dir}/slash_probe.py`);
-    if (src) scriptCache.set('slash', src);
-  }
-  if (!src) return [];
   const cwd = resolveFileProbeCwd(target, '', nativeCwd);
   const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
-  const res = await runRemotePy(src, [provider, cwd], machine, 10000);
+  const scriptPath = !machine ? `${providerDir()}/slash_probe.py` : '';
+  let src = machine ? scriptCache.get('slash') : '';
+  if (machine && !src) {
+    src = await readTextFile(`${providerDir()}/slash_probe.py`);
+    if (src) scriptCache.set('slash', src);
+  }
+  if (!scriptPath && !src) return [];
+  const res = await runRemotePy(src, [provider, cwd], machine, 10000, scriptPath);
   if (res?.stdout?.trim()) {
     try {
       const parsed = JSON.parse(res.stdout.trim());
@@ -207,14 +196,14 @@ export const probeWorkspaceFiles = async (target, fallbackCwd = '', nativeCwd = 
   if (checking()) return [];
   const cwd = resolveFileProbeCwd(target, fallbackCwd, nativeCwd);
   const machine = target?.isDori ? null : (target?.machine || (target?.address?.includes('/') ? target.address.split('/')[0] : null));
-  const dir = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
-  let src = scriptCache.get('files');
-  if (!src) {
-    src = await readTextFile(`${dir}/file_probe.py`);
+  const scriptPath = !machine ? `${providerDir()}/file_probe.py` : '';
+  let src = machine ? scriptCache.get('files') : '';
+  if (machine && !src) {
+    src = await readTextFile(`${providerDir()}/file_probe.py`);
     if (src) scriptCache.set('files', src);
   }
-  if (!src) return [];
-  const res = await runRemotePy(src, [cwd], machine, 8000);
+  if (!scriptPath && !src) return [];
+  const res = await runRemotePy(src, [cwd], machine, 8000, scriptPath);
   if (res?.stdout?.trim()) {
     try {
       const parsed = JSON.parse(res.stdout.trim());

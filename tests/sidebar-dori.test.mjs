@@ -49,7 +49,7 @@ test('groupSessionsByMachine separates local and remote sessions and keeps empty
   assert.equal(groups[3].sessionCount, 0);
 });
 
-test('parseHcMachineList parses connected machines and ignores disconnected entries', () => {
+test('parseHcMachineList parses connected machines from both table output and non-TTY JSON output', () => {
   const out = [
     'host-1   connected   exec /bin/connect',
     'host-2   offline     exec /bin/connect',
@@ -57,6 +57,14 @@ test('parseHcMachineList parses connected machines and ignores disconnected entr
     'host-1   connected   exec /bin/connect',
   ].join('\n');
   assert.deepEqual(parseHcMachineList(out), ['host-1', 'host-3']);
+  const jsonOut = JSON.stringify({
+    machines: [
+      { name: 'mesh-bot-host', state: 'connected' },
+      { name: 'mesh-down', state: 'offline' },
+      { name: 'mesh-worker', state: 'ready' },
+    ],
+  });
+  assert.deepEqual(parseHcMachineList(jsonOut), ['mesh-bot-host', 'mesh-worker']);
 });
 
 test('mergeDoriMessages pairs replies and tracks waiting state', () => {

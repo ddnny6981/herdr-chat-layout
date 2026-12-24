@@ -2,6 +2,28 @@
 
 All notable changes to `herdr-chat-layout` are documented in this file.
 
+## [0.0.2] - 2026-12-24
+
+Feature parity, vector visualization, and cross-OS stability release (`v0.0.2`) for **`herdr-app`** + **`herdr-core (hc)`** across Linux, macOS, and Windows 11.
+
+### Highlights
+
+- **Herdr Native Vector Cubic-Bezier `Git Graph` & `Manygit` (`lib/git-lanes.js`, `lib/git-graph-labels.js`, `ui/git-graph-table.js`, `ui/git-details-pane.js`, `providers/git_manygit.py`)**:
+  - Multi-lane topological lane router (`layoutGitLanes`) rendered natively with GPUI `PathBuilder.stroke` + `cubic_bezier_to` + `window.paint_path`.
+  - Default `All branches` + `Remotes` ON combining local and tracking-remote pills, double-click branch/remote checkout, top dashed `Uncommitted changes (N)` row, `Fetch`/`Pull`/`Push` quick actions, bottom `265px` split Commit Details & line-numbered File Diff pane, and `Manygit` multi-repo scanning (`Scan depth: 3`, `1..5`, `Show tags`), alongside `워크트리`, `PR`, and `이슈` sub-tabs.
+- **Live `Swarm × Dynamic Workflow` (`DAG`) Right-Sidebar Tab & Overview Card (`providers/dag_probe.py`, `lib/dag-layout.js`, `ui/dag-panel.js`)**:
+  - Dedicated `DAG` right-sidebar tab + `홈` (`Overview`) summary card + clickable bottom `dag N` pill (`chat-layout.open-dag`, `chat-layout.open-git`, `chat-layout.open-overview`).
+  - Live-renders `.omo/dags/runs/*.json` (`DagCache`), `omo-native-surface/<hash>/orchestration.json` superset mirror, `run_workflow` task logs, and `.omo/dags/library/*.json` reusable templates with wave-grouped node cards, cubic-bezier wave connectors, `↻ 실패 캐시 초기화`, and `↩ 채팅 인용`.
+- **Cross-OS Windows 11 Parity & Terminal-Mode Side-Panel Sync (`lib/py-transport.js`, `lib/dori-client.js`, `lib/controller.js`)**:
+  - Direct local `.py` execution when `machine == null` and pure-JS LZW+Base64 quote-free remote bootstrap (`< 32 KB`) when `machine != null`, eliminating Windows `CreateProcessW` 32,767-char truncation, `CommandLineToArgvW` quote mangling, and Microsoft Store `WindowsApps\python3.exe` stub failures (`python` → `py -3` → `python3`).
+  - Parses both JSON (`{"machines":[...]}`) and table output from `hc machine ls` with 4s cold-startup retry so Direct Bot auto-detection works reliably on Windows 11.
+  - Polls native agent state from the always-mounted `top` loop while in Terminal mode (`isHidden('feed')`) so Right-Sidebar panels (`Config`, `Todo`, `Sub`, `Swarm`, `DAG`, `Art`, `Git`) and the bottom statusbar stay 100% populated across Chat and Terminal modes on Windows, macOS, and Linux.
+- **Terminal-Matching Unwrapped Bottom Statusbar & Right-Sidebar Runtime Telemetry (`lib/statusline-prefs.js`, `ui/inspector.js`, `ui/overview-config-card.js`)**:
+  - Enforces a clean single-line unwrapped bottom bar in both Chat and Terminal modes honoring `~/.gemini/antigravity-cli/statusline-prefs.json` (`quota_window`, `show_ctx`, `show_gemini`, `show_3p`, `show_codex`, `show_claude`, `show_reset`, `show_omo`, `show_mem`).
+  - Moves verbose session telemetry (`Ctx %`, all quota windows, `mem`, `approvalPolicy`) into the Right-Sidebar `홈` (`Overview`) top card.
+- **False-Positive Question (`NEEDS ANSWER`) Guard (`lib/prompt-detect.js`)**:
+  - Eliminates false `NEEDS ANSWER` triggers on normal agent numbered lists (`1. … 2. …`), markdown checklists (`[ ]`/`[x]`), or prose mentions of `(y/n)` while `working` or `done`, requiring genuine bottom-anchored TUI cursors (`❯`/`›`/`▸`/`>`) + explicit menu navigation hints when not `blocked`.
+
 ## [0.0.1] - 2026-12-24
 
 Initial tagged release (`v0.0.1`) of `herdr-chat-layout` for **`herdr-app`** + **`herdr-core (hc)`** across Linux, macOS, and Windows.

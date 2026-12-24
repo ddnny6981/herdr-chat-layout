@@ -145,3 +145,51 @@ def collect_swarm(brain_dir):
         "boardTotal": board_total,
         "screenshots": screenshots,
     }
+
+
+def collect_dags_summary(roots):
+    cand_files, seen_real = [], set()
+    for r in roots or []:
+        runs_dir = os.path.join(r, ".omo", "dags", "runs")
+        if not os.path.isdir(runs_dir):
+            continue
+        try:
+            for fn in os.listdir(runs_dir):
+                if not fn.endswith(".json"):
+                    continue
+                fp = os.path.join(runs_dir, fn)
+                rp = os.path.realpath(fp)
+                if rp not in seen_real and os.path.isfile(fp):
+                    seen_real.add(rp)
+                    cand_files.append((os.path.getmtime(fp), fp))
+        except OSError:
+            continue
+    cand_files.sort(key=lambda it: it[0], reverse=True)
+    out, seen_keys = [], set()
+    for _, fp in cand_files:
+        doc = _read_swarm_json(fp)
+        nodes = doc.get("nodes") if isinstance(doc, dict) else None
+        if not isinstance(nodes, dict) or not nodes:
+            continue
+        vals = [v for v in nodes.values() if isinstance(v, dict)]
+        if not vals:
+            continue
+        key = str(doc.get("key") or os.path.splitext(os.path.basename(fp))[0]).strip()
+        if not key or key in seen_keys:
+            continue
+        seen_keys.add(key)
+        done = sum(1 for v in vals if str(v.get("status") or "").lower() in ("completed", "done"))
+        running = sum(1 for v in vals if str(v.get("status") or "").lower() == "running")
+        out.append({"key": key, "name": str(doc.get("name") or key).strip()[:160], "done": done, "total": len(vals), "running": running})
+        if len(out) >= 6:
+            break
+    return out
+
+
+def collect_statusline_prefs(agy_dir):
+    doc = _read_swarm_json(os.path.join(agy_dir, "statusline-prefs.json")) if agy_dir else None
+    if not isinstance(doc, dict):
+        return None
+    keys = ("quota_window", "show_gemini", "show_3p", "show_codex", "show_claude", "show_reset", "show_ctx", "show_omo", "show_mem", "show_state")
+    return {k: doc[k] for k in keys if k in doc}
+

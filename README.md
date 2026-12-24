@@ -1,19 +1,19 @@
-# herdr-chat-layout (`v0.0.1`)
+# herdr-chat-layout (`v0.0.2`)
 
 Neutral, portable team-chat + native terminal layout and mod for **`herdr-app`** powered by **`herdr-core (hc)`** across Linux, macOS, and Windows.
 
-See [`CHANGELOG.md`](CHANGELOG.md) for the full `v0.0.1` release notes.
+See [`CHANGELOG.md`](CHANGELOG.md) for the full `v0.0.2` release notes.
 
-## Feature Overview (`v0.0.1`)
+## Feature Overview (`v0.0.2`)
 
-- **Pixel-Locked `[ Chat | Term ]` Toggle + Unified Bottom Statusline Bar**:
+- **Pixel-Locked `[ Chat | Term ]` Toggle + Terminal-Parity Unwrapped Bottom Statusline Bar**:
   - Coding agents (`program.agent === true`) open in full-width native-enriched **Chat** view, while plain shells and non-agent programs open in full-width interactive **Terminal** view (`feed` XOR `thread`) with an identically positioned `[ Chat | Term ]` toggle (`46px` header).
-  - Both Chat and Terminal views render a unified **bottom statusline bar** (`AGY native` / `Codex` / `OmO`, active model, cycle/approval mode, `⚙ 설정`, context %, quotas, `⚡ ULW` & active keywords, `swarm`, `goal`, `plan`, `dag`, `mem`, and active todo preview) — automatically falling back to `settings.json`, quota caches, and surface state even when AGY's TUI `statusLine` is turned off.
-- **Right-Sidebar `Overview` (`홈`) Home + `Git` + `Config` + `Diff` + `Swarm` (`artifact-pane`)**:
-  - **`홈` (`Overview`, default tab)**: at-a-glance cards for every session surface except `Diff` (Model & TUI Config, Goal/Plan/Todos, Subagents & `hc` Lanes, Swarm, Git/Worktrees/PRs/Issues, and Artifacts & Images).
-  - **`Git` tab**: commit history with visual branch graph (`●`, `│`, `╱`, `╲`), Git worktrees (1-click open in tab/space), and GitHub Pull Requests & Issues (`gh`) with 1-click composer quote (`↩ 채팅 인용`).
-  - **`⚙` Config tab**: GUI inspection and atomic updates for local and remote `AGY`, `Codex`, `OmO`, and `Claude` configurations.
-  - **`Diff` / `Swarm` / `Sub` / `Todo` / `Art` tabs**: syntax-colored unified Git diff viewer, live `/swarm` roster, `hc` child lanes, `update_steps` checklist, and scrollable Markdown/JSON/Image viewer (`⤢ 모달` ↔ `◫ 사이드바`).
+  - Both Chat and Terminal views render a crisp **single-line unwrapped bottom statusline bar** synchronized with `~/.gemini/antigravity-cli/statusline-prefs.json` (`quota_window`, `show_ctx`, `show_reset`, `show_omo`, `show_mem`, provider toggles), while full multi-window quotas and context telemetry live cleanly in the right-sidebar `홈` (`Overview`) card.
+- **Right-Sidebar `Overview` (`홈`) + Vector Bezier `Git Graph` + Live `Swarm × DAG` + `Config` + `Diff` (`artifact-pane`)**:
+  - **`홈` (`Overview`, default tab)**: at-a-glance cards for every session surface except `Diff` (Runtime Telemetry + Model & TUI Config, Goal/Plan/Todos, Subagents & `hc` Lanes, Swarm, `Swarm × DAG` Dynamic Workflows, Git/Worktrees/PRs/Issues, and Artifacts & Images).
+  - **Vector Cubic-Bezier `Git` tab**: native GPUI `PathBuilder` multi-lane cubic-bezier commit graph (`All branches` & `Remotes` ON by default, combined local+remote pills, double-click checkout, dashed `Uncommitted changes (N)` top row, `Fetch`/`Pull`/`Push`, bottom `265px` Commit Details & line-numbered File Diff pane, `Manygit` multi-repo scanning `Scan depth 1..5` + `Show tags`), plus `워크트리`, `PR`, and `이슈` sub-tabs.
+  - **Live `DAG` (`Swarm × Dynamic Workflow`) tab**: renders active `.omo/dags/runs/*.json`, `orchestration.json`, `run_workflow` task logs, and `.omo/dags/library/*.json` templates with wave-ordered cards, cubic-bezier dependency connectors, `↻ 실패 캐시 초기화`, and `↩ 채팅 인용`.
+  - **`⚙` Config / `Diff` / `Swarm` / `Sub` / `Todo` / `Art` tabs**: atomic local & remote config editing (`AGY`, `Codex`, `OmO`, `Claude`), syntax-colored unified diff viewer, live `/swarm` roster, `hc` child lanes, `update_steps` checklist, and scrollable Markdown/JSON/Image viewer.
 - **Direct-Bot Slack & External Messenger Hub (Optional Auto-Detection)**:
   - Auto-detects an optional `~/.dori` direct-bot channel dynamically (never hardcoded) and pins it at the top of the sidebar and collapsed top-bar strip.
   - Isolates Slack/Discord threads away from pure Direct chat, resolves Slack channel/user IDs and `<@U...>` / `<#C...>` mentions to real `#channel` and `@user` names with thread timestamps and root thread topics, and provides a dedicated right-sidebar Slack Thread Hub when viewing the direct-bot channel.
@@ -32,7 +32,7 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the full `v0.0.1` release notes.
 
 ### Option 1: All-in-One (`herdr-app` + `herdr-core` + `herdr-chat-layout`)
 
-Installs the official **`herdr-app`** desktop app (which bundles **`herdr-core (hc)`**), clones this repository, installs `chat-layout` (`v0.0.1`) with backup, and switches to the `chat` layout:
+Installs the official **`herdr-app`** desktop app (which bundles **`herdr-core (hc)`**), clones this repository, installs `chat-layout` (`v0.0.2`) with backup, and switches to the `chat` layout:
 
 **macOS / Linux:**
 

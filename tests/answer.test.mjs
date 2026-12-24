@@ -323,3 +323,49 @@ test('detectPendingPrompt ignores stale native questions while actively working 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('detectPendingPrompt does not falsely trigger on normal numbered lists, checklists, or prose while working or done', () => {
+  const workingNumberedProse = [
+    '남았습니다:',
+    '1. #4 resume_id 재개 시 크로스하네스 재라우팅 차단',
+    '2. #2 단독 &, --config 옵션 거부',
+    '3. #1 Windows 공유 위반 구분',
+    '5건을 즉시 수정하겠습니다.',
+    '○ Thought for 1m 32s',
+    '● Ran (pytest -q)',
+    '⣾ Running command... 5s',
+    '>',
+    'esc to cancel                                          accept-edits · Gemini Neon · high',
+    '⠴ WORKING │ G7d 34% · codex 7d 79%',
+  ].join('\n');
+  assert.equal(detectPendingPrompt({ status: 'working', rawScreen: workingNumberedProse }), null);
+  assert.equal(detectPendingPrompt({ status: 'done', rawScreen: workingNumberedProse }), null);
+
+  const doneChecklistProse = [
+    '다음 단계 요약:',
+    '[x] 1단계 완료',
+    '[ ] 2단계 선택 항목 확인',
+    '>',
+    'shift+tab to switch mode',
+  ].join('\n');
+  assert.equal(detectPendingPrompt({ status: 'done', rawScreen: doneChecklistProse }), null);
+
+  const proseWithConfirmMention = [
+    'Use flag --yes to skip [Y/n] prompts in CI.',
+    'Finished writing config.',
+    '● Edited 1 file',
+    '>',
+  ].join('\n');
+  assert.equal(detectPendingPrompt({ status: 'done', rawScreen: proseWithConfirmMention }), null);
+
+  const realCursorMenu = [
+    'Choose target environment:',
+    '❯ 1. Staging',
+    '  2. Production',
+    'Use arrow keys, press Enter to select',
+  ].join('\n');
+  const detected = detectPendingPrompt({ status: 'idle', rawScreen: realCursorMenu });
+  assert.equal(detected?.kind, 'choice');
+  assert.equal(detected?.options?.length, 2);
+});
+

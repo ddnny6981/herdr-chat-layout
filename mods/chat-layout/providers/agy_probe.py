@@ -1,7 +1,7 @@
 import hashlib, json, os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agy_swarm import collect_swarm
+from agy_swarm import collect_dags_summary, collect_statusline_prefs, collect_swarm
 from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transcript
 
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
@@ -93,8 +93,7 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
                     continue
                 kw_cwd = str(kw.get("cwd") or "")
                 exact = bool(cwd_norm and real(kw_cwd) == cwd_norm)
-                sp_hit = bool(broad and not exact and base_eq(kw_cwd))
-                if not (exact or sp_hit):
+                if not (exact or (broad and base_eq(kw_cwd))):
                     continue
                 ts, cid = float(kw.get("ts") or 0), str(kw["convId"]).strip()
                 if fresh_ok(cid, ts) and ts > best_ts:
@@ -205,6 +204,7 @@ def collect_workspace(cwd_arg, conv_id, home, now):
             c, u = len(re.findall(r"^\s*[-*]\s+\[[xX]\]\s+", txt, re.M)), len(re.findall(r"^\s*[-*]\s+\[\s\]\s+", txt, re.M))
             if u > 0:
                 plan = {"name": str(bdoc.get("plan_name") or os.path.basename(ap)), "done": c, "total": c + u}
+    dags = collect_dags_summary(roots)
     return goal, plan, dags, mem
 
 
@@ -229,8 +229,7 @@ def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
 
 
 def main():
-    cwd_arg, bare_addr = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else "")
-    space_hint = (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
+    cwd_arg, bare_addr, space_hint = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else ""), (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
     try:
         fg_pid = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].strip() else 0
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
@@ -269,7 +268,7 @@ def main():
     goal, plan, dags, mem = collect_workspace(eff_cwd or cwd_arg, conv_id, home, now)
     tl = todos or []
     act_todo = next((str(x.get("title") or "") for x in tl if isinstance(x, dict) and x.get("status") == "in_progress" and x.get("title")), "")
-    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
+    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "statuslinePrefs": collect_statusline_prefs(agy_dir), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
 
 
 if __name__ == "__main__":
