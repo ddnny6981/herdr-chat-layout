@@ -75,7 +75,7 @@ const renderBoardPost = (view, b, byName, machine, t, expandedSet, compact = fal
     ));
 };
 
-export const renderSwarmDrawer = (st, t, fullHeight = false, query = '', view = null) => {
+export const renderSwarmDrawer = (st, t, fullHeight = false, query = '', view = null, opts = {}) => {
   if (view?.swarmSelectedWorker) {
     return renderSwarmWorkerView({
       view,
@@ -126,7 +126,7 @@ export const renderSwarmDrawer = (st, t, fullHeight = false, query = '', view = 
   const wrap = fullHeight ? root : root.max_h(280).overflow_y_scrollbar().border_t(1).border_color(alpha(t.border, 0.6));
 
   return wrap
-    .when(Boolean(view), (e) => e.child(renderSwarmSubTabs(view, subTab, sw.boardTotal || board.length, c, t)))
+    .when(Boolean(view) && !opts.hideSubTabs, (e) => e.child(renderSwarmSubTabs(view, subTab, sw.boardTotal || board.length, c, t)))
     .child(v_flex().w_full().min_w(0).p(8).gap(4).rounded(7).bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.35))
       .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
         .child(badge('SWARM GOAL', t, true))

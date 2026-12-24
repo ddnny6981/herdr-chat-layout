@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { run, setShared, shared } from 'herdr';
-import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterSwarmState, filterTodoItems } from '../lib/artifact-state.js';
+import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterTodoItems } from '../lib/artifact-state.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
@@ -14,7 +14,6 @@ import { renderDoriOverviewPanel, renderDoriSlackPanel } from './dori-sidebar-pa
 import { renderGitPanel } from './git-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
 import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
-import { renderSwarmDrawer } from './swarm-drawer.js';
 import { renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
 
@@ -28,7 +27,7 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
     cx.notify();
   });
   if (!checking()) {
-    setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
+    if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
     view.startArtifactSync(cx);
   }
 };
@@ -40,7 +39,7 @@ export const renderRightSidebar = (ctx) => {
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
   const activeTab = isDori
     ? (rawTab === 'slack' || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
-    : (rawTab === 'slack' ? DEFAULT_SIDEBAR_TAB : rawTab);
+    : (rawTab === 'slack' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : rawTab));
   if (view.rsLastAddr !== insp.address) {
     view.rsLastAddr = insp.address || '';
     view.swarmSelectedWorker = null;
@@ -67,12 +66,13 @@ export const renderRightSidebar = (ctx) => {
   const subTotal = allSubs.length;
   const subFiltered = filterSubagentItems(allSubs, q).length + filterSubagentItems(insp.recentSubagents || [], q).length;
   const swLive = insp.swarm?.counts?.live || 0;
-  const swMatch = insp.swarm ? filterSwarmState(insp.swarm, q).matchCount : 0;
-  const showSwarmTab = insp.provider === 'agy' || Boolean(insp.swarm);
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
-  const dagLabel = dagActiveCount > 0
-    ? `DAG ${dagActiveCount}`
-    : `DAG ${(view.dagState?.data?.runs?.length || insp.dags?.length || '')}`.trim();
+  const dagRunTotal = view.dagState?.data?.runs?.length || insp.dags?.length || 0;
+  const dagLabel = dagActiveCount > 0 && swLive > 0
+    ? `DAG ${dagActiveCount}·Sw`
+    : (dagActiveCount > 0
+      ? `DAG ${dagActiveCount}`
+      : (swLive > 0 ? `DAG·Sw ${swLive}` : (dagRunTotal > 0 ? `DAG ${dagRunTotal}` : 'DAG')));
 
   const tabBtn = (id, label) => {
     const on = activeTab === id;
@@ -108,7 +108,6 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}` : `Art ${artCount}`))
       .child(tabBtn('todos', searching ? `Todo ${todoFiltered}` : `Todo ${todoTotal > 0 ? `${todoDone}/${todoTotal}` : '0'}`))
       .child(tabBtn('subagents', searching ? `Sub ${subFiltered}` : `Sub ${subTotal}`))
-      .when(showSwarmTab, (s) => s.child(tabBtn('swarm', searching ? `Sw ${swMatch}` : (swLive > 0 ? `Sw ${swLive}` : 'Swarm'))))
       .child(tabBtn('dag', dagLabel))
       .child(tabBtn('diff', 'Diff'))
       .child(tabBtn('git', 'Git'))
@@ -159,8 +158,7 @@ export const renderRightSidebar = (ctx) => {
         : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
         : activeTab === 'diff' ? renderDiffPanel(view, insp, t, q, cx)
         : activeTab === 'git' ? renderGitPanel(view, insp, t, q, cx)
-        : activeTab === 'config' ? renderConfigPanel(view, insp, t, q, cx)
-        : renderSwarmDrawer(insp, t, true, q, view);
+        : renderConfigPanel(view, insp, t, q, cx);
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(tabBar)

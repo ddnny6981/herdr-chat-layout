@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { filterDagNodes, layoutDagWaves, summarizeDagOverview } from '../mods/chat-layout/lib/dag-layout.js';
+import { filterDagNodes, layoutDagGraph2D, layoutDagWaves, mergeSupersetRuns, partitionDagRuns, projectSwarmAsDagRun, summarizeDagOverview } from '../mods/chat-layout/lib/dag-layout.js';
 
 const PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/dag_probe.py');
 const AGY_PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/agy_probe.py');
@@ -201,4 +201,96 @@ test('dag_probe deduplicates mirrored orchestration.json by key and preserves Su
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+
+test('layoutDagGraph2D places parallel wave nodes side-by-side horizontally with exact centerX connectors and wraps wide waves', () => {
+  const g = layoutDagGraph2D([
+    { id: 'plan', status: 'completed', wave: 1, deps: [] },
+    { id: 'api', status: 'running', wave: 2, deps: ['plan'] },
+    { id: 'ui', status: 'completed', wave: 2, deps: ['plan'] },
+    { id: 'mobile', status: 'pending', wave: 2, deps: ['plan'] },
+    { id: 'qa', status: 'pending', wave: 2, deps: ['plan'] },
+    { id: 'gate', status: 'pending', wave: 3, deps: ['api', 'ui', 'qa'] },
+  ], 384);
+
+  // Wave 1 (1 node) -> Row 0; Wave 2 (4 nodes, perRow=3) -> Row 1 (3 horizontal) + Row 2 (1 continuation); Wave 3 -> Row 3
+  assert.equal(g.perRow, 3);
+  assert.equal(g.rows.length, 4);
+  assert.deepEqual(g.rows[0].nodes.map((n) => n.id), ['plan']);
+  assert.deepEqual(g.rows[1].nodes.map((n) => n.id), ['api', 'ui', 'mobile']);
+  assert.equal(g.rows[1].isContinuation, false);
+  assert.deepEqual(g.rows[2].nodes.map((n) => n.id), ['qa']);
+  assert.equal(g.rows[2].isContinuation, true);
+  assert.deepEqual(g.rows[3].nodes.map((n) => n.id), ['gate']);
+
+  // Parallel nodes sit horizontally at strictly increasing centerX positions
+  const xs = g.rows[1].nodes.map((n) => n.centerX);
+  assert.ok(xs[0] < xs[1] && xs[1] < xs[2], `expected increasing centerX, got ${xs}`);
+  // Row 1 edges all originate from plan.centerX and terminate at each child's exact centerX
+  const planX = g.rows[0].nodes[0].centerX;
+  assert.equal(g.rows[1].incomingEdges.length, 3);
+  assert.ok(g.rows[1].incomingEdges.every((e) => e.fromX === planX));
+  assert.deepEqual(g.rows[1].incomingEdges.map((e) => e.toX), xs);
+  // Gate receives edges from Row 1 (skipped=true) and Row 2 (skipped=false)
+  assert.equal(g.rows[3].incomingEdges.length, 3);
+  assert.equal(g.rows[3].incomingEdges.filter((e) => e.skipped).length, 2);
+});
+
+test('projectSwarmAsDagRun, mergeSupersetRuns, and partitionDagRuns unify Swarm into Superset DAG runs', () => {
+  const sw = {
+    swarmId: 'sw-1',
+    title: 'UI Overhaul',
+    goal: { title: 'Ship 2D Graph', line: 'Parallel workers' },
+    counts: { live: 2, working: 1 },
+    allMembers: [
+      { name: 'desktop-1', role: 'worker', phase: 'working', conversationId: 'c-d1' },
+      { name: 'mobile-1', role: 'worker', phase: 'waiting', conversationId: 'c-m1' },
+      { name: 'verifier-1', role: 'verifier', phase: 'waiting', conversationId: 'c-v1' },
+    ],
+    recentBoard: [{ seq: 1, agent: 'desktop-1', preview: '2D graph done' }],
+  };
+  const projected = projectSwarmAsDagRun(sw);
+  assert.equal(projected.kind, 'swarm');
+  assert.equal(projected.status, 'running');
+  assert.equal(projected.nodes.length, 4); // coordinator + 2 workers + 1 verifier
+  const ver = projected.nodes.find((n) => n.id === 'verifier-1');
+  assert.deepEqual(ver.deps, ['desktop-1', 'mobile-1']);
+  assert.equal(ver.wave, 3);
+
+  const mergedWithDag = mergeSupersetRuns([{ key: 'r1', name: 'Done DAG', kind: 'dag', status: 'completed', nodes: [] }], sw);
+  assert.equal(mergedWithDag.length, 2);
+  const { activeRuns, completedRuns } = partitionDagRuns(mergedWithDag);
+  assert.equal(activeRuns.length, 1);
+  assert.equal(completedRuns.length, 1);
+
+  // Deduplicates when a hybrid orchestration.json run already exists
+  const deduped = mergeSupersetRuns([{ key: 'hyb1', name: 'Hybrid', kind: 'hybrid', status: 'running', nodes: [] }], sw);
+  assert.equal(deduped.length, 1);
+});
+
+
+test('layoutDagWaves infers W0/W1/W2 stages and mergeSupersetRuns still projects live Swarm when only completed hybrid runs exist', () => {
+  const g = layoutDagGraph2D([
+    { id: 'W0-setup', status: 'completed', wave: 1, deps: [] },
+    { id: 'W1-api', status: 'completed', wave: 1, deps: [] },
+    { id: 'W1-ui', status: 'running', wave: 1, deps: [] },
+    { id: 'W2-gate', status: 'pending', wave: 1, deps: [] },
+  ], 384);
+  assert.equal(g.rows.length, 3);
+  assert.deepEqual(g.rows.map((r) => r.nodes.map((n) => n.id)), [['W0-setup'], ['W1-api', 'W1-ui'], ['W2-gate']]);
+  assert.equal(g.rows[1].incomingEdges.length, 2);
+  assert.equal(g.rows[2].incomingEdges.length, 2);
+
+  const liveSwarm = {
+    swarmId: 'sw-live-2',
+    title: 'Active Swarm',
+    counts: { live: 2, working: 2 },
+    members: [{ name: 'w1', phase: 'working' }, { name: 'w2', phase: 'working' }],
+  };
+  const merged = mergeSupersetRuns([
+    { key: 'old-hybrid', name: 'Old', kind: 'hybrid', status: 'completed', nodes: [] },
+  ], liveSwarm);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].kind, 'swarm');
 });

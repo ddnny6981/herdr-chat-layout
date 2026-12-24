@@ -38,7 +38,7 @@ export const buildOverviewSummary = ({
   const swFiltered = insp?.swarm ? filterSwarmState(insp.swarm, q) : null;
   const swBoardDesc = swFiltered ? [...(swFiltered.recentBoard || [])].reverse() : [];
   const artFiltered = filterArtifactItems(artItems, q, artFilter);
-  const dagSummary = summarizeDagOverview(dagData, insp?.dags || [], q);
+  const dagSummary = summarizeDagOverview(dagData, insp?.dags || [], q, insp?.swarm || null);
   const gitSummary = summarizeGitOverview(gitData, q);
 
   const hasConfigMatch = cfgFiltered.length > 0;

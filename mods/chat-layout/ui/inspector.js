@@ -79,7 +79,7 @@ export const renderStatusInspector = (ctx) => {
       chips.push(
         h_flex().id('insp-swarm-pill').px(5).py(1).rounded(4).flex_shrink(0).cursor_pointer()
           .bg(working ? alpha(t.accent, 0.2) : t.raised).hover((s) => s.bg(t.selected))
-          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'swarm', cx); })
+          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'dag', cx); })
           .child(div().text_size(9.5).font_medium().text_color(working ? t.accent : t.muted)
             .child(`swarm ${st.swarm.counts.working || 0}w/${st.swarm.counts.live || 0}a`))
       );

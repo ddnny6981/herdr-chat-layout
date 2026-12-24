@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run, setShared } from 'herdr';
+import { notify, run, setShared } from 'herdr';
 import { buildOverviewSummary } from '../lib/overview-state.js';
 import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, baseName, todoGlyph } from '../lib/format.js';
@@ -11,7 +11,7 @@ import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
 import { renderOverviewConfig } from './overview-config-card.js';
-import { badge, dot, miniBtn, phaseDot } from './primitives.js';
+import { badge, dot, miniBtn } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
 import { openImageModal } from './viewers.js';
 
@@ -118,51 +118,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
           moreLink('ov-more-subs', '전체 서브에이전트 보기 →', 'subagents', t)
         ))
     ))
-    .when(summary.swarm.visible, (e) => {
-      const sw = summary.swarm.state;
-      const c = sw?.counts || {};
-      return e.child(v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
-        .child(secHeader('ov-jump-swarm', '✦ SWARM', sw ? `live ${c.live || 0}` : '', 'swarm', 'Swarm 탭 →', t))
-        .when(!sw, (x) => x.child(
-          h_flex().gap(6).items_center()
-            .child(div().flex_1().text_size(10.5).text_color(t.dim).child('활성 Swarm이 없습니다.'))
-            .when(Boolean(insp?.address && provider === 'agy'), (b) => b.child(
-              h_flex().id('ov-sw-start').px(7).py(3).rounded(5).cursor_pointer()
-                .bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.5)).text_size(9.5).font_semibold().text_color(t.accent)
-                .on_click((_ev, nextCx) => {
-                  nextCx.spawn(async () => {
-                    const res = await hc(['send', '--force', insp.address, '/swarm']).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
-                    notify({ title: res.code === 0 ? '/swarm 시작 요청됨' : '요청 실패', body: res.code === 0 ? insp.address : String(res.stderr || ''), level: res.code === 0 ? 'info' : 'error' });
-                  });
-                }).child('⚡ /swarm')
-            ))
-        ))
-        .when(Boolean(sw), (x) => x
-          .child(div().px(7).py(5).rounded(6).bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.35))
-            .text_size(10.5).font_medium().text_color(t.foreground).truncate().child(sw.goal?.title || sw.title || 'Swarm'))
-          .when(summary.swarm.members.length > 0, (mEl) => mEl.child(
-            h_flex().gap(4).flex_wrap().children(summary.swarm.members.map((m) =>
-              h_flex().id(`ov-sw-m-${m.name}`).px(6).py(2).gap(4).items_center().rounded(5).bg(t.raised)
-                .when(Boolean(m.conversationId), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_ev, nextCx) => openWorkerInOverview(m, nextCx)))
-                .child(dot(phaseDot(m.phase), t))
-                .child(div().text_size(9.5).font_medium().text_color(t.foreground).child(m.name))
-            ))
-          ))
-          .children(summary.swarm.board.map((b) =>
-            h_flex().id(`ov-sw-b-${b.seq}`).px(7).py(4).gap(5).items_center().rounded(5).bg(t.raised).cursor_pointer()
-              .hover((s) => s.bg(t.hover))
-              .on_click((_ev, nextCx) => {
-                view.swarmSubTab = 'board';
-                (view.swarmExpandedBoard || (view.swarmExpandedBoard = new Set())).add(b.seq);
-                setShared(SIDEBAR_PANEL_KEY, 'swarm');
-                nextCx.notify();
-              })
-              .child(div().text_size(9).font_semibold().text_color(t.dim).child(`#${b.seq}`))
-              .child(badge(b.agent || 'worker', t, false))
-              .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(b.preview || b.text || ''))
-          ))));
-    })
-    .when(summary.dag.visible, (e) => e.child(renderOverviewDagCard(view, summary.dag, t)))
+    .when(summary.dag.visible || summary.swarm.visible, (e) => e.child(renderOverviewDagCard(view, summary.dag, summary.swarm, insp, t, openWorkerInOverview)))
     .when(summary.git.visible, (e) => e.child(renderOverviewGitCard(view, summary.git, t)))
     .when(summary.artifacts.visible, (e) => e.child(
       v_flex().w_full().min_w(0).p(9).gap(4).rounded(8).bg(t.surface).border(1).border_color(t.border)
