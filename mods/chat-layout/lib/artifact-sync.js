@@ -5,9 +5,11 @@ import {
   buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
 } from './artifact-state.js';
 import {
-  ARTIFACT_KEY, ARTIFACT_LIST_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, buildChannelItems, collectLiveChildren,
-  describeSubTerminal, findNode,
+  ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, buildChannelItems,
+  collectLiveChildren, describeSubTerminal, findNode,
 } from './channels.js';
+import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
+import { extractDoriMediaArtifacts } from './dori-threads.js';
 import { baseName } from './format.js';
 import { IMG_EXT_RE, normalizeFilePath } from './media.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
@@ -18,16 +20,11 @@ const getTerminalMode = () => {
 };
 
 export const getFocusedSessionTarget = () => {
+  const savedAddr = shared(TARGET_KEY), doriInfo = shared(DORI_INFO_KEY), terminalMode = getTerminalMode();
+  if (!terminalMode && isDoriAddress(savedAddr) && doriInfo?.detected) return makeDoriTarget(doriInfo);
   const channel = spaces().find((s) => s.active);
-  const live = terminals().filter((tm) => tm.state === 'live');
-  const { allItems } = buildChannelItems(channel, panes(), agents(), live);
-  return resolveFocusedTarget({
-    channel,
-    allItems,
-    savedAddr: shared(TARGET_KEY),
-    focusedTerm: focused()?.terminal,
-    terminalMode: getTerminalMode(),
-  });
+  const { allItems } = buildChannelItems(channel, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
+  return resolveFocusedTarget({ channel, allItems, savedAddr, focusedTerm: focused()?.terminal, terminalMode });
 };
 
 export const publishSessionArtifacts = (
@@ -46,7 +43,8 @@ export const publishSessionArtifacts = (
     if (cur?.address && cur.address !== target.address) return;
   }
   const provider = detectProvider(target);
-  const items = nativeState?.artifacts || [];
+  const doriItems = target.isDori ? extractDoriMediaArtifacts(shared(DORI_FEED_KEY)?.turns || []) : [];
+  const items = target.isDori ? doriItems : (nativeState?.artifacts || []);
   setShared(ARTIFACT_LIST_KEY, buildArtifactListBundle({ target, items, loading, provider }));
   if (nativeState || loading || shared(INSPECTOR_DATA_KEY)?.address !== target.address) {
     setShared(INSPECTOR_DATA_KEY, buildInspectorBundle({ target, nativeState, loading, provider }));
@@ -215,9 +213,10 @@ export const runStartArtifactSync = (view, cx) => {
         cx.notify();
       } else {
         if (terminalMode && detectProvider(cur) !== 'generic') probeSidebarSession(cur, false);
+        const doriChanged = cur.isDori && extractDoriMediaArtifacts(shared(DORI_FEED_KEY)?.turns || []).length !== (bundle.items || []).length;
         const curArt = shared(ARTIFACT_KEY);
-        if ((curArt?.session && curArt.session !== cur.address) || (!curArt && (bundle.items || []).length > 0)) {
-          publishSessionArtifacts(cur, { artifacts: bundle.items || [] }, {
+        if (doriChanged || (curArt?.session && curArt.session !== cur.address) || (!curArt && (bundle.items || []).length > 0)) {
+          publishSessionArtifacts(cur, cur.isDori ? null : { artifacts: bundle.items || [] }, {
             loading: Boolean(bundle.loading),
             rememberedPath: remembered,
             guardCurrent: false,

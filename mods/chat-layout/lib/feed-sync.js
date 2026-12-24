@@ -1,6 +1,7 @@
 import { checking, setShared, shared } from 'herdr';
 import { publishSessionArtifacts } from './artifact-sync.js';
-import { REFRESH_PULSE_KEY, shouldTriggerTargetSync } from './channels.js';
+import { DORI_ACTION_KEY, REFRESH_PULSE_KEY, shouldTriggerTargetSync } from './channels.js';
+import { applyPendingDoriAction } from './dori-threads.js';
 import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear } from './draft-sync.js';
 import { detectProvider } from '../providers/index.js';
 
@@ -14,6 +15,7 @@ export const emitFeedPulse = (addr = '', { focus = false } = {}) => {
 
 export const syncFeedOnRender = (view, cx, activeTarget) => {
   if (checking() || !activeTarget?.address) return;
+  applyPendingDoriAction(view, cx, activeTarget, shared(DORI_ACTION_KEY));
   const prevAddr = view.lastRenderedAddr;
   const d = shouldTriggerTargetSync({
     activeAddr: activeTarget.address,

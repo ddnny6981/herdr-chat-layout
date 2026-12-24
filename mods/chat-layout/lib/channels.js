@@ -10,6 +10,8 @@ export const INSPECTOR_DATA_KEY = 'chat-layout:inspector-data';
 export const REFRESH_PULSE_KEY = 'chat-layout:refresh-pulse';
 export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
 export const VERBOSE_KEY = 'chat-layout.verbose';
+export const DORI_FEED_KEY = 'chat-layout.dori-feed';
+export const DORI_ACTION_KEY = 'chat-layout.dori-action';
 
 export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
 

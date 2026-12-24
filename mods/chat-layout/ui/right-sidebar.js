@@ -1,12 +1,16 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { run, setShared, shared } from 'herdr';
-import { filterArtifactItems, filterSubagentItems, filterSwarmState, filterTodoItems } from '../lib/artifact-state.js';
-import { ARTIFACT_LIST_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterSwarmState, filterTodoItems } from '../lib/artifact-state.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
+import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha, todoGlyph } from '../lib/format.js';
 import { badge, dot } from './primitives.js';
 import { renderConfigPanel } from './config-panel.js';
 import { renderDiffPanel } from './diff-panel.js';
+import { renderDoriOverviewPanel, renderDoriSlackPanel } from './dori-sidebar-panel.js';
+import { renderOverviewPanel } from './overview-panel.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
@@ -101,24 +105,34 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
   view.artifactListScroll = ScrollHandle.new();
   view.artifactQuery = '';
   view.artifactKindFilter = 'all';
-  view.artifactSearchInput = InputState.new({ placeholder: '검색… (아티팩트·Todo·Sub·Swarm·Diff)' });
+  view.artifactSearchInput = InputState.new({ placeholder: '검색… (홈 · 메시지 · 아티팩트 · 설정)' });
   view.artifactSearchInput.on('change', (_e, cx) => {
     view.artifactQuery = view.artifactSearchInput.value();
     cx.notify();
   });
-  if (!checking()) view.startArtifactSync(cx);
+  if (!checking()) {
+    setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
+    view.startArtifactSync(cx);
+  }
 };
 
 export const renderRightSidebar = (ctx) => {
   const { view, t, cx } = ctx;
-  const activeTab = shared(SIDEBAR_PANEL_KEY) || 'artifacts';
+  const rawTab = shared(SIDEBAR_PANEL_KEY) || DEFAULT_SIDEBAR_TAB;
   const insp = shared(INSPECTOR_DATA_KEY) || {};
+  const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
+  const activeTab = isDori
+    ? (rawTab === 'slack' || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
+    : (rawTab === 'slack' ? DEFAULT_SIDEBAR_TAB : rawTab);
   if (view.rsLastAddr !== insp.address) {
     view.rsLastAddr = insp.address || '';
     view.swarmSelectedWorker = null;
     view.subSelectedWorker = null;
     view.diffState = null;
     view.configState = null;
+    view.overviewModelsOpen = false;
+    view.overviewCfgOpen = false;
+    view.doriSbThreadKey = '';
   }
   const artList = shared(ARTIFACT_LIST_KEY) || {};
   const artItems = Array.isArray(artList.items) ? artList.items : [];
@@ -158,13 +172,22 @@ export const renderRightSidebar = (ctx) => {
       .child(label);
   };
 
+  const doriState = isDori
+    ? buildDoriSlackPanelState({ turns: shared(DORI_FEED_KEY)?.turns || [], query: q, labelFn: formatDoriSourceLabel })
+    : null;
+  const hasArtFilter = activeTab === 'artifacts' || (!isDori && activeTab === 'overview');
   const tabBar = h_flex().w_full().min_w(0).overflow_hidden().h(36).flex_shrink(0).px(6).gap(2).items_center().bg(t.chrome).border_b(1).border_color(t.border)
-    .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}` : `Art ${artCount}`))
-    .child(tabBtn('todos', searching ? `Todo ${todoFiltered}` : `Todo ${todoTotal > 0 ? `${todoDone}/${todoTotal}` : '0'}`))
-    .child(tabBtn('subagents', searching ? `Sub ${subFiltered}` : `Sub ${subTotal}`))
-    .when(showSwarmTab, (e) => e.child(tabBtn('swarm', searching ? `Sw ${swMatch}` : `Swarm${swLive > 0 ? ` ${swLive}` : ''}`)))
-    .child(tabBtn('diff', 'Diff'))
-    .child(tabBtn('config', '⚙'))
+    .child(tabBtn('overview', '홈'))
+    .when(isDori, (e) => e
+      .child(tabBtn('slack', searching ? `Slack ${doriState.messages.length}` : `Slack ${doriState.allThreadCount}`))
+      .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}` : `Art ${artCount}`)))
+    .when(!isDori, (e) => e
+      .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}` : `Art ${artCount}`))
+      .child(tabBtn('todos', searching ? `Todo ${todoFiltered}` : `Todo ${todoTotal > 0 ? `${todoDone}/${todoTotal}` : '0'}`))
+      .child(tabBtn('subagents', searching ? `Sub ${subFiltered}` : `Sub ${subTotal}`))
+      .when(showSwarmTab, (s) => s.child(tabBtn('swarm', searching ? `Sw ${swMatch}` : (swLive > 0 ? `Sw ${swLive}` : 'Swarm'))))
+      .child(tabBtn('diff', 'Diff'))
+      .child(tabBtn('config', '⚙')))
     .child(div().flex_1())
     .child(h_flex().id('rs-close').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .text_size(10.5).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -174,7 +197,7 @@ export const renderRightSidebar = (ctx) => {
   const searchBar = view.artifactSearchInput
     ? h_flex().flex_shrink(0).px(10).py(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
         .child(h_flex().flex_1().min_w(0).h(26).px(7).gap(5).items_center().rounded(6)
-          .bg(t.surface).border(1).border_color(searching || (activeTab === 'artifacts' && artFilter !== 'all') ? t.accent : t.border)
+          .bg(t.surface).border(1).border_color(searching || (hasArtFilter && artFilter !== 'all') ? t.accent : t.border)
           .child(div().text_size(10.5).text_color(t.dim).child('⌕'))
           .child(Input.new(view.artifactSearchInput).flex_1().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000'))
           .when(searching, (x) => x.child(
@@ -183,7 +206,7 @@ export const renderRightSidebar = (ctx) => {
               .on_click((_ev, cx) => { view.artifactQuery = ''; view.artifactSearchInput?.set_value?.(''); cx.notify(); })
               .child('✕')
           )))
-        .when(activeTab === 'artifacts', (x) => x
+        .when(hasArtFilter, (x) => x
           .child(fPill('av-flt-all', '전체', 'all'))
           .child(fPill('av-flt-doc', '📄', 'doc'))
           .child(fPill('av-flt-img', '🖼', 'image')))
@@ -196,8 +219,16 @@ export const renderRightSidebar = (ctx) => {
       .child(div().flex_1().min_h(0).w_full().child(renderArtifactViewer(ctx, true)));
   }
 
-  const scrollId = activeTab === 'todos' ? 'sb-todos-scroll' : (activeTab === 'subagents' ? 'sb-subs-scroll' : (activeTab === 'diff' ? 'sb-diff-scroll' : (activeTab === 'config' ? 'sb-config-scroll' : 'sb-swarm-scroll')));
-  const body = activeTab === 'todos'
+  const scrollId = activeTab === 'slack' ? 'sb-dori-slack-scroll' : (activeTab === 'overview' ? 'sb-overview-scroll' : (activeTab === 'todos' ? 'sb-todos-scroll' : (activeTab === 'subagents' ? 'sb-subs-scroll' : (activeTab === 'diff' ? 'sb-diff-scroll' : (activeTab === 'config' ? 'sb-config-scroll' : 'sb-swarm-scroll')))));
+  const body = isDori
+    ? (activeTab === 'slack'
+      ? renderDoriSlackPanel(view, insp, t, q, cx)
+      : renderDoriOverviewPanel(view, insp, artItems, t, q, cx))
+    : activeTab === 'overview'
+    ? (view.subSelectedWorker
+      ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
+      : renderOverviewPanel(view, insp, artItems, artFilter, t, q, cx))
+    : activeTab === 'todos'
     ? renderTodoPanel(insp, t, q)
     : activeTab === 'subagents'
       ? (view.subSelectedWorker

@@ -3,7 +3,7 @@ import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
 import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, settings, spaces, terminals, theme, window as appWindow, writeTextFile } from 'herdr';
 import { isInteractionLocked, resolveActivePrompt } from './lib/answer-state.js';
-import { ARTIFACT_KEY, TARGET_KEY, buildChannelItems, resolveActiveTarget, wantsTerminalView } from './lib/channels.js';
+import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, buildChannelItems, resolveActiveTarget, wantsTerminalView } from './lib/channels.js';
 import { pasteClipboardImage } from './lib/clipboard.js';
 import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { clearDrag } from './lib/drag-reorder.js';
@@ -209,10 +209,9 @@ export default class Chat extends View {
   openImageViewer(entry, ref) {
     const p = entry?.src || ref?.src || ''; if (!p && !entry?.rel) return;
     if (entry?.rel) { openImageModal({ rel: entry.rel, label: entry?.label || ref?.label || 'Image', src: p || entry.rel, machine: ref?.machine || null }); return; }
-    setShared(ARTIFACT_KEY, { path: p, name: entry?.label || ref?.label || 'Image', kind: 'image', session: getCurrentTarget()?.address || '', machine: ref?.machine || null, rel: '', pinned: true });
-    run('layout.show', { id: 'artifact-pane' });
+    setShared(ARTIFACT_KEY, { path: p, name: entry?.label || ref?.label || 'Image', kind: 'image', session: getCurrentTarget()?.address || '', machine: ref?.machine || null, rel: '', pinned: true }); setShared(SIDEBAR_PANEL_KEY, 'artifacts'); run('layout.show', { id: 'artifact-pane' });
   }
-  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: getCurrentTarget()?.address || '', machine: art.machine || null, pinned: true }); run('layout.show', { id: 'artifact-pane' }); } }
+  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: getCurrentTarget()?.address || '', machine: art.machine || null, pinned: true }); setShared(SIDEBAR_PANEL_KEY, 'artifacts'); run('layout.show', { id: 'artifact-pane' }); } }
   openArtifactModal(art) {
     if (!art?.path) return; run('layout.hide', { id: 'artifact-pane' });
     openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });

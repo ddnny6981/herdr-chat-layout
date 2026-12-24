@@ -1,3 +1,4 @@
+import { DORI_FEED_KEY } from './channels.js';
 import { cacheDoriAvatar, uploadFileToDoriHost } from './dori-media.js';
 import { DORI_INFO_KEY, buildDoriReplyPayload, collectDoriSources, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
 import { fmtQuotedPath, nowHHMM } from './format.js';
@@ -238,6 +239,7 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, ap
       const info = shared(DORI_INFO_KEY);
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
       view.transcripts.set(address, res);
+      setShared(DORI_FEED_KEY, { address, turns: res.turns || [], sources: res.sources || [], waiting: Boolean(res.waiting), updatedAt: res.updatedAt || '', error: res.error || null });
       for (const tn of res.turns || []) {
         for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
       }

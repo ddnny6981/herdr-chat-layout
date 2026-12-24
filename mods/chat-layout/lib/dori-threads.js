@@ -122,3 +122,93 @@ export const resolveEffectiveDoriReplyTarget = (view, turns = [], labelFn = null
   if (!th) return null;
   return { ...th.replyRef, mode: view?.doriThreadReplyMode || 'discuss', lockedToThread: true };
 };
+
+export const extractDoriMediaArtifacts = (turns = []) => {
+  const seen = new Set();
+  const out = [];
+  for (const tn of Array.isArray(turns) ? turns : []) {
+    for (const img of Array.isArray(tn?.images) ? tn.images : []) {
+      const path = String(img?.src || '').trim();
+      if (!path || seen.has(path)) continue;
+      seen.add(path);
+      out.push({ path, name: img?.label || path.split(/[\\/]/).pop() || 'image', kind: 'image', source: tn?.source || 'direct' });
+    }
+  }
+  return out;
+};
+
+export const buildDoriSlackPanelState = ({
+  turns = [], query = '', sourceFilter = 'external', selectedThreadKey = '', labelFn = null,
+} = {}) => {
+  const list = Array.isArray(turns) ? turns : [];
+  const q = String(query || '').trim().toLowerCase();
+  const allThreads = collectDoriThreads(list, labelFn);
+  const srcSet = new Map();
+  for (const th of allThreads) {
+    srcSet.set(th.source, {
+      id: th.source,
+      label: th.sourceLabel || th.source,
+      threadCount: (srcSet.get(th.source)?.threadCount || 0) + 1,
+    });
+  }
+  const matchesTurn = (tn) => {
+    if (!q) return true;
+    const srcLabel = labelFn ? labelFn(tn?.source, tn?.sourceKind) : (tn?.source || '');
+    return [tn?.text, tn?.channel, tn?.sender, tn?.model, tn?.thread, srcLabel]
+      .filter(Boolean).join(' ').toLowerCase().includes(q);
+  };
+  const threadMatches = new Set();
+  if (q) {
+    for (const tn of list) {
+      const tk = doriTurnThreadKey(tn);
+      if (tk && matchesTurn(tn)) threadMatches.add(tk);
+    }
+  }
+  const threads = allThreads.filter((th) => {
+    if (sourceFilter && sourceFilter !== 'external' && th.source !== sourceFilter) return false;
+    if (!q) return true;
+    if (threadMatches.has(th.key)) return true;
+    return [th.topic, th.channel, th.sender, th.sourceLabel, th.thread].filter(Boolean).join(' ').toLowerCase().includes(q);
+  });
+  const activeThread = selectedThreadKey ? (allThreads.find((th) => th.key === selectedThreadKey) || null) : null;
+  const extTurns = list.filter((tn) => {
+    const tk = doriTurnThreadKey(tn);
+    const isExt = Boolean(tk || (tn?.source && tn.source !== 'direct'));
+    if (!isExt) return false;
+    if (activeThread) return tk === activeThread.key && matchesTurn(tn);
+    const turnSrc = tn?.source && tn.source !== 'direct' ? tn.source : (tk.split('|')[0] || '');
+    if (sourceFilter && sourceFilter !== 'external' && turnSrc !== sourceFilter) return false;
+    return matchesTurn(tn);
+  });
+  const directTurns = list.filter((tn) => (!tn?.source || tn.source === 'direct') && !tn?.boundThreadKey && matchesTurn(tn));
+  return {
+    searching: Boolean(q),
+    sources: [...srcSet.values()],
+    threads,
+    allThreadCount: allThreads.length,
+    activeThread,
+    messages: extTurns,
+    recentMessages: [...extTurns].slice(-12).reverse(),
+    directCount: directTurns.length,
+    artifacts: extractDoriMediaArtifacts(list),
+  };
+};
+
+export const applyPendingDoriAction = (view, cx, activeTarget, action) => {
+  if (!activeTarget?.isDori || !action?.seq || action.seq === view.lastDoriActionSeq) return false;
+  view.lastDoriActionSeq = action.seq;
+  if (action.kind === 'open-thread') {
+    view.doriSourceFilter = action.source || 'all';
+    view.doriThreadKey = action.threadKey || '';
+    view.doriReplyTarget = null;
+  } else if (action.kind === 'open-direct') {
+    view.doriSourceFilter = 'direct';
+    view.doriThreadKey = '';
+    view.doriReplyTarget = null;
+  } else if (action.kind === 'reply' && action.replyTarget) {
+    view.doriReplyTarget = { ...action.replyTarget };
+    if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
+    else view.focusComposer?.(cx, true);
+  }
+  return true;
+};

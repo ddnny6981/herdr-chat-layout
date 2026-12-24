@@ -1,5 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { run, setShared } from 'herdr';
+import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { collectDoriSources, formatDoriSourceLabel } from '../lib/dori-state.js';
 import { collectDoriThreads, doriTurnThreadKey, resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
@@ -28,7 +30,10 @@ export const renderDoriSourceBar = (ctx) => {
     return h_flex().w_full().min_w(0).px(16).py(5).gap(6).items_center()
       .border_b(1).border_color(alpha(t.border, 0.55)).bg(alpha(t.surface, 0.5))
       .child(badge('💬 다이렉트', t, true))
-      .child(div().text_size(10.5).text_color(t.dim).child('외부 메신저 동기화됨 (새 스레드 없음)'));
+      .child(div().flex_1().text_size(10.5).text_color(t.dim).child('외부 메신저 동기화됨 (새 스레드 없음)'))
+      .child(pill('dori-open-sb-empty', '◨ 슬랙 패널', '', false, t, (_e, cx) => {
+        cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, 'slack'); run('layout.show', { id: 'artifact-pane' }); cx.notify();
+      }));
   }
 
   const shownThreads = activeFilter === 'direct'
@@ -60,6 +65,13 @@ export const renderDoriSourceBar = (ctx) => {
       view.doriThreadKey = '';
       view.doriReplyTarget = null;
       cx.notify();
+    }))
+    .child(div().flex_1())
+    .child(pill('dori-open-sb', '◨ 슬랙 패널', `${threads.length}`, false, t, (_e, cx) => {
+      cx.stop_propagation();
+      setShared(SIDEBAR_PANEL_KEY, 'slack');
+      run('layout.show', { id: 'artifact-pane' });
+      cx.notify();
     }));
 
   const row2 = shownThreads.length > 0
@@ -68,7 +80,7 @@ export const renderDoriSourceBar = (ctx) => {
         .child(div().flex_shrink(0).text_size(9.5).text_color(t.dim).child(activeFilter === 'direct' ? '외부 스레드:' : '스레드:'))
         .children(shownThreads.map((th, ti) => {
           const isSel = activeThreadKey === th.key;
-          return pill(`dori-th-${ti}`, `🧵 ${th.topic}`, String(th.count), isSel, t, (_e, cx) => {
+          return pill(`dori-th-${ti}`, `# ${th.topic}`, String(th.count), isSel, t, (_e, cx) => {
             cx.stop_propagation();
             view.doriSourceFilter = th.source;
             view.doriThreadKey = th.key;
@@ -112,7 +124,7 @@ export const renderDoriTurnHeaderMeta = (turn, idx, view, t) => {
         view.focusComposer(cx, true);
         cx.notify();
       })
-      .child(inThread ? '↩ 답장' : '🧵 스레드 열기'));
+      .child(inThread ? '↩ 답장' : '# 스레드 열기'));
 };
 
 export const renderDoriReplyBanner = (ctx) => {
@@ -125,7 +137,7 @@ export const renderDoriReplyBanner = (ctx) => {
   return v_flex().id('dori-reply-banner').mx(18).mt(4).mb(2).px(10).py(6).gap(4).rounded(8)
     .bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.5))
     .child(h_flex().w_full().min_w(0).gap(6).items_center()
-      .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.accent).child(`🧵 ${srcLabel}${rt.channel ? ` (${rt.channel})` : ''}`))
+      .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.accent).child(`💬 ${srcLabel}${rt.channel ? ` (${rt.channel})` : ''}`))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(rt.preview || ''))
       .child(h_flex().id('dori-reply-mode').px(7).py(2).rounded(5).cursor_pointer().flex_shrink(0)
         .bg(isExt ? alpha(t.working || t.accent, 0.22) : t.surface)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DEFAULT_SIDEBAR_TAB,
   buildInspectorBundle,
   filterArtifactItems,
   filterSubagentItems,
@@ -8,6 +9,7 @@ import {
   filterTodoItems,
   nextSidebarToggle,
 } from '../mods/chat-layout/lib/artifact-state.js';
+import { buildOverviewSummary, computeTopBarChrome } from '../mods/chat-layout/lib/overview-state.js';
 import { effectiveSidebarWidth, filterSidebarGroups, isCompactSidebar, matchesDoriSearch } from '../mods/chat-layout/lib/sidebar-groups.js';
 
 test('nextSidebarToggle opens, switches tabs, and toggles closed cleanly', () => {
@@ -112,4 +114,106 @@ test('filterTodoItems, filterSubagentItems, and filterSwarmState filter right-si
   assert.equal(hit.recentBoard.length, 1);
   assert.equal(hit.matchCount, 3);
   assert.equal(filterSwarmState(null, 'x'), null);
+});
+
+test('DEFAULT_SIDEBAR_TAB is overview and buildOverviewSummary covers all non-Diff panels', () => {
+  assert.equal(DEFAULT_SIDEBAR_TAB, 'overview');
+  assert.deepEqual(nextSidebarToggle({ hidden: true, currentTab: '', clickedTab: '' }), { show: true, tab: 'overview' });
+  assert.deepEqual(nextSidebarToggle({ hidden: false, currentTab: '', clickedTab: 'overview' }), { show: false, tab: 'overview' });
+
+  const summary = buildOverviewSummary({
+    artItems: [
+      { name: 'spec.md', path: '/tmp/spec.md', kind: 'markdown' },
+      { name: 'preview.png', path: '/tmp/preview.png', kind: 'image' },
+    ],
+    insp: {
+      provider: 'agy',
+      goal: { id: 'G1', title: 'Ship dashboard', done: 1, total: 2 },
+      plan: { name: 'overview-plan', done: 1, total: 2 },
+      todos: [{ title: 'Add overview home tab', status: 'in_progress' }, { title: 'Run tests', status: 'pending' }],
+      todoDone: 0,
+      todoTotal: 2,
+      liveSubagents: [{ name: 'worker-a', status: 'working', address: 't11' }],
+      hcLanes: [{ name: 'reviewer-b', kind: 'hc', status: 'idle', address: 'host-b/t12' }],
+      recentSubagents: [{ name: 'explore-1', role: 'explore', conversationId: 'conv-1' }],
+      swarm: {
+        title: 'Team Run',
+        counts: { live: 1, working: 1 },
+        members: [{ name: 'ui-1', phase: 'working' }],
+        recentBoard: [{ seq: 1, agent: 'ui-1', preview: 'started' }, { seq: 2, agent: 'ui-1', preview: 'finished card' }],
+      },
+    },
+    configFields: [
+      { section: 'Model', key: 'model', label: 'Model', type: 'select', value: 'pro', options: ['pro', 'fast'] },
+      { section: 'Mode', key: 'effort', label: 'Effort', type: 'select', value: 'high', options: ['low', 'high'] },
+    ],
+    limits: { todos: 1, artifacts: 1 },
+  });
+
+  assert.deepEqual(summary.excludedTabs, ['diff']);
+  assert.equal(summary.hasAnyMatch, true);
+  assert.equal(summary.config.visible, true);
+  assert.equal(summary.config.total, 2);
+  assert.equal(summary.todos.items.length, 1);
+  assert.equal(summary.todos.total, 2);
+  assert.equal(summary.subagents.live.length, 2);
+  assert.equal(summary.swarm.visible, true);
+  assert.equal(summary.swarm.board[0].seq, 2);
+  assert.equal(summary.artifacts.items.length, 1);
+  assert.equal(summary.artifacts.total, 2);
+
+  const filtered = buildOverviewSummary({
+    artItems: [{ name: 'spec.md', path: '/tmp/spec.md', kind: 'markdown' }],
+    insp: { provider: 'codex', todos: [{ title: 'Unrelated', status: 'done' }] },
+    configFields: [{ section: 'Mode', key: 'effort', label: 'Reasoning Effort', value: 'high', options: ['high'] }],
+    query: 'reasoning',
+  });
+  assert.equal(filtered.hasAnyMatch, true);
+  assert.equal(filtered.config.visible, true);
+  assert.equal(filtered.todos.visible, false);
+  assert.equal(filtered.artifacts.visible, false);
+});
+
+test('computeTopBarChrome reserves macOS traffic-light clearance across zoom levels and draws Windows/Linux buttons safely', () => {
+  const macDefault = computeTopBarChrome({
+    win: { platform: 'macos', titlebar: 'none', fullscreen: false, buttons: false },
+    trafficLights: [12, 13],
+    zoom: 1,
+  });
+  assert.equal(macDefault.hasTrafficLights, true);
+  assert.equal(macDefault.padLeft, 80);
+  assert.equal(macDefault.showWindowButtons, false);
+  assert.equal(macDefault.paletteHint, '⌘⇧P');
+
+  const macZoomed = computeTopBarChrome({
+    win: { platform: 'macos', titlebar: 'none', fullscreen: false, buttons: false },
+    trafficLights: [12, 13],
+    zoom: 1.3,
+  });
+  assert.equal(macZoomed.padLeft >= 62, true);
+  assert.equal(Math.round(macZoomed.padLeft * 1.3) >= 80, true);
+
+  const macFullscreen = computeTopBarChrome({
+    win: { platform: 'macos', titlebar: 'none', fullscreen: true, buttons: false },
+    trafficLights: [12, 13],
+    zoom: 1,
+  });
+  assert.equal(macFullscreen.hasTrafficLights, false);
+  assert.equal(macFullscreen.padLeft, 12);
+
+  const winClient = computeTopBarChrome({
+    win: { platform: 'windows', titlebar: 'none', fullscreen: false, buttons: true, maximized: true },
+    zoom: 1,
+  });
+  assert.equal(winClient.hasTrafficLights, false);
+  assert.equal(winClient.padLeft, 12);
+  assert.equal(winClient.showWindowButtons, true);
+  assert.equal(winClient.maximized, true);
+
+  const linuxTiling = computeTopBarChrome({
+    win: { platform: 'linux', titlebar: 'none', fullscreen: false, buttons: false },
+    zoom: 1.2,
+  });
+  assert.equal(linuxTiling.padLeft, 12);
+  assert.equal(linuxTiling.showWindowButtons, false);
 });

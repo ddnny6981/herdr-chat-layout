@@ -61,7 +61,7 @@ export const sameArtifactRef = (a, b) => {
 export const buildInspectorBundle = ({ target, nativeState, loading = false, provider = 'generic' } = {}) => {
   if (!target?.address) {
     return {
-      address: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', loading: false,
+      address: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', isDori: false, loading: false,
       todos: [], todoDone: 0, todoTotal: 0, goal: null, plan: null,
       liveSubagents: [], hcLanes: [], recentSubagents: [], swarm: null,
     };
@@ -79,6 +79,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     approvalPolicy: st.approvalPolicy || '',
     machine,
     provider,
+    isDori: Boolean(target.isDori),
     loading: Boolean(loading),
     todos,
     todoDone: st.todoDone ?? todos.filter((x) => x?.status === 'done').length,
@@ -92,10 +93,12 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
   };
 };
 
+export const DEFAULT_SIDEBAR_TAB = 'overview';
+
 export const nextSidebarToggle = ({ hidden, currentTab, clickedTab }) => {
-  const tab = clickedTab || 'artifacts';
+  const tab = clickedTab || DEFAULT_SIDEBAR_TAB;
   if (hidden) return { show: true, tab };
-  if ((currentTab || 'artifacts') === tab) return { show: false, tab };
+  if ((currentTab || DEFAULT_SIDEBAR_TAB) === tab) return { show: false, tab };
   return { show: true, tab };
 };
 

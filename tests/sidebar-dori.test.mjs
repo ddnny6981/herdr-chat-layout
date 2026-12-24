@@ -8,8 +8,9 @@ import {
   groupSessionsByMachine, isCollapsed, normWorkspacePath, partitionSubItems, splitSpaceWorkspaces, summarizeSpaceStatus, toggleCollapsed,
 } from '../mods/chat-layout/lib/sidebar-groups.js';
 import {
-  isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList, pickNextAgentTarget,
+  formatDoriSourceLabel, isDoriAddress, makeDoriTarget, mergeDoriMessages, parseHcMachineList, pickNextAgentTarget,
 } from '../mods/chat-layout/lib/dori-state.js';
+import { applyPendingDoriAction, buildDoriSlackPanelState, extractDoriMediaArtifacts } from '../mods/chat-layout/lib/dori-threads.js';
 import { sanitizeUploadName } from '../mods/chat-layout/lib/dori-media.js';
 import { fetchDoriThread, sendDoriMessage } from '../mods/chat-layout/lib/dori-client.js';
 
@@ -331,4 +332,56 @@ test('groupSessionsByMachine folds cross-space sub-lanes into parent space witho
   assert.deepEqual(hostA.spaces[0].subItems.map((s) => s.address).sort(), ['host-a/t2', 'host-a/t3']);
   assert.deepEqual(hostA.orphanAgents.map((o) => o.info.address), ['host-a/t8']);
   assert.deepEqual(hostA.orphanAgents[0].children.map((c) => c.address), ['host-a/t9']);
+});
+
+test('buildDoriSlackPanelState and applyPendingDoriAction power Dori right-sidebar Slack viewer', () => {
+  const turns = [
+    { role: 'user', text: 'Direct hello', source: 'direct', at: '2026-01-01T01:00:00Z', images: [{ src: '/tmp/direct.png', label: 'direct.png' }] },
+    { role: 'user', text: 'Deploy status check?', source: 'slack', channel: '#ops', thread: '1700.10', sender: 'alice', external: true, at: '2026-01-01T01:01:00Z', images: [{ src: '/tmp/ops.png', label: 'ops.png' }] },
+    { role: 'agent', text: 'All services healthy.', source: 'slack', channel: '#ops', thread: '1700.10', model: 'HelperBot', external: true, at: '2026-01-01T01:02:00Z' },
+    { role: 'user', text: 'Design review ready', source: 'discord', channel: '#design', thread: '9900', sender: 'bob', external: true, at: '2026-01-01T01:03:00Z' },
+  ];
+  assert.equal(extractDoriMediaArtifacts(turns).length, 2);
+
+  const allExt = buildDoriSlackPanelState({ turns, labelFn: formatDoriSourceLabel });
+  assert.equal(allExt.allThreadCount, 2);
+  assert.equal(allExt.directCount, 1);
+  assert.equal(allExt.messages.length, 3);
+  assert.equal(allExt.sources.length, 2);
+
+  const slackOnly = buildDoriSlackPanelState({
+    turns,
+    sourceFilter: 'slack',
+    selectedThreadKey: 'slack|#ops|1700.10',
+    labelFn: formatDoriSourceLabel,
+  });
+  assert.equal(slackOnly.activeThread?.channel, '#ops');
+  assert.equal(slackOnly.messages.length, 2);
+
+  const searched = buildDoriSlackPanelState({ turns, query: 'healthy', labelFn: formatDoriSourceLabel });
+  assert.equal(searched.threads.length, 1);
+  assert.equal(searched.threads[0].key, 'slack|#ops|1700.10');
+
+  let focused = false;
+  const view = { doriSourceFilter: 'direct', doriThreadKey: '', doriReplyTarget: null, focusComposer: () => { focused = true; } };
+  const target = { address: 'dori://host-a', isDori: true };
+  assert.equal(applyPendingDoriAction(view, null, target, {
+    seq: 101,
+    kind: 'reply',
+    replyTarget: { source: 'slack', channel: '#ops', thread: '1700.10', mode: 'external' },
+  }), true);
+  assert.equal(view.doriSourceFilter, 'direct');
+  assert.equal(view.doriReplyTarget?.mode, 'external');
+  assert.equal(focused, true);
+  assert.equal(applyPendingDoriAction(view, null, target, { seq: 101, kind: 'open-direct' }), false);
+
+  assert.equal(applyPendingDoriAction(view, null, target, {
+    seq: 102,
+    kind: 'open-thread',
+    source: 'slack',
+    threadKey: 'slack|#ops|1700.10',
+  }), true);
+  assert.equal(view.doriSourceFilter, 'slack');
+  assert.equal(view.doriThreadKey, 'slack|#ops|1700.10');
+  assert.equal(view.doriReplyTarget, null);
 });

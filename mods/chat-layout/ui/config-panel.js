@@ -17,7 +17,7 @@ export const openConfigPanel = (cx = null) => {
   cx?.notify?.();
 };
 
-const loadConfig = (view, insp, cx, force = false) => {
+export const ensureAgentConfigLoaded = (view, insp, cx, force = false) => {
   const provider = String(insp?.provider || 'generic');
   const machine = insp?.machine || null;
   const cwd = String(insp?.cwd || insp?.folder || '');
@@ -47,7 +47,7 @@ const loadConfig = (view, insp, cx, force = false) => {
   return st;
 };
 
-const applyPatch = (view, insp, fieldKey, nextVal, cx) => {
+export const applyAgentConfigPatch = (view, insp, fieldKey, nextVal, cx) => {
   const st = view.configState;
   if (!st || st.saving) return;
   const key = st.key;
@@ -80,7 +80,7 @@ const applyPatch = (view, insp, fieldKey, nextVal, cx) => {
   });
 };
 
-const openRawPicker = (insp, cx) => {
+export const openRawConfigPicker = (insp, cx) => {
   if (!insp?.address) return;
   run('layout.hide', { id: 'feed' });
   run('layout.show', { id: 'thread' });
@@ -96,7 +96,7 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
   const provider = String(insp?.provider || 'generic');
   const machine = insp?.machine || null;
   const key = `${machine || 'local'}|${provider}|${insp?.address || ''}`;
-  if (cx && (!view.configState || view.configState.key !== key)) loadConfig(view, insp, cx, false);
+  if (cx && (!view.configState || view.configState.key !== key)) ensureAgentConfigLoaded(view, insp, cx, false);
   const st = view.configState || { loading: false, saving: '', data: null, error: null, notice: '' };
   const q = String(query || '').trim().toLowerCase();
   const fields = (st.data?.fields || []).filter((f) => {
@@ -119,12 +119,12 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
         h_flex().id('cfg-tui-picker').px(6).py(2).rounded(5).cursor_pointer()
           .bg(t.surface).border(1).border_color(t.border).text_size(9.5).font_medium().text_color(t.muted)
           .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-          .on_click((_e, nextCx) => openRawPicker(insp, nextCx)).child('↗ TUI 피커')
+          .on_click((_e, nextCx) => openRawConfigPicker(insp, nextCx)).child('↗ TUI 피커')
       ))
       .child(h_flex().id('cfg-reload').px(6).py(2).rounded(5).cursor_pointer()
         .bg(t.surface).border(1).border_color(t.border).text_size(10).text_color(t.muted)
         .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-        .on_click((_e, nextCx) => loadConfig(view, insp, nextCx, true)).child(st.loading ? '…' : '↻')))
+        .on_click((_e, nextCx) => ensureAgentConfigLoaded(view, insp, nextCx, true)).child(st.loading ? '…' : '↻')))
     .when(Boolean(st.data?.configPath), (e) => e.child(div().text_size(9.5).text_color(t.dim).truncate().child(st.data.configPath)));
 
   return v_flex().w_full().min_w(0).p(10).gap(8)
@@ -141,7 +141,7 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
           if (f.type === 'toggle') {
             const on = Boolean(f.value);
             return h_flex().id(`cfg-tg-${f.key}`).gap(6).items_center().cursor_pointer().py(2)
-              .on_click((_e, nextCx) => applyPatch(view, insp, f.key, !on, nextCx))
+              .on_click((_e, nextCx) => applyAgentConfigPatch(view, insp, f.key, !on, nextCx))
               .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(f.label))
               .child(div().px(7).py(2).rounded(99).text_size(9.5).font_semibold()
                 .bg(on ? alpha(t.accent, 0.24) : t.raised).border(1).border_color(on ? t.accent : t.border)
@@ -159,7 +159,7 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
                     .bg(sel ? alpha(t.accent, 0.2) : t.raised)
                     .border(1).border_color(sel ? t.accent : alpha(t.border, 0.6))
                     .hover((s) => s.bg(sel ? alpha(t.accent, 0.26) : t.hover).border_color(t.accent))
-                    .on_click((_e, nextCx) => { if (!sel) applyPatch(view, insp, f.key, opt, nextCx); })
+                    .on_click((_e, nextCx) => { if (!sel) applyAgentConfigPatch(view, insp, f.key, opt, nextCx); })
                     .child(div().w(10).text_size(10).text_color(t.accent).child(sel ? '✓' : ''))
                     .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(sel ? t.foreground : t.muted).child(String(opt)));
                 }))
@@ -170,7 +170,7 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
                     .border(1).border_color(sel ? t.accent : alpha(t.border, 0.7))
                     .text_size(10).font_medium().text_color(sel ? t.accent : t.muted)
                     .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-                    .on_click((_e, nextCx) => { if (!sel) applyPatch(view, insp, f.key, opt, nextCx); })
+                    .on_click((_e, nextCx) => { if (!sel) applyAgentConfigPatch(view, insp, f.key, opt, nextCx); })
                     .child(String(opt));
                 })));
         }))

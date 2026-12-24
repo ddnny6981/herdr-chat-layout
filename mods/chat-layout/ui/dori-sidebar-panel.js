@@ -1,0 +1,153 @@
+import { div } from 'gpui-kit';
+import { h_flex, v_flex } from 'gpui-base';
+import { setShared, shared } from 'herdr';
+import { ARTIFACT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { formatDoriSourceLabel } from '../lib/dori-state.js';
+import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
+import { alpha } from '../lib/format.js';
+import {
+  ensureDoriSidebarFeed, miniAct, renderSlackMsgCard, renderThreadRow, sendDoriFeedAction,
+} from './dori-slack-cards.js';
+import { badge } from './primitives.js';
+import { openImageModal } from './viewers.js';
+
+export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx = null) => {
+  ensureDoriSidebarFeed(view, insp, cx, false);
+  const feed = shared(DORI_FEED_KEY) || {};
+  const state = buildDoriSlackPanelState({
+    turns: feed.turns || [],
+    query,
+    sourceFilter: 'external',
+    labelFn: formatDoriSourceLabel,
+  });
+  const mediaList = artItems?.length ? artItems : state.artifacts;
+  return v_flex().w_full().min_w(0).p(10).gap(9)
+    .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      .child(h_flex().w_full().min_w(0).gap(5).items_center()
+        .child(div().text_size(10.5).font_semibold().text_color(t.foreground).child(`✦ ${insp?.label || 'Dori'} 메신저 허브`))
+        .child(badge(insp?.machine || 'local', t, false))
+        .when(Boolean(feed.waiting), (e) => e.child(badge('응답 대기', t, true)))
+        .child(div().flex_1())
+        .when(Boolean(feed.updatedAt), (e) => e.child(div().text_size(9).text_color(t.dim).child(feed.updatedAt)))
+        .child(miniAct('dori-ov-reload', view.doriSbLoading ? '…' : '↻', false, t, (_ev, nextCx) => ensureDoriSidebarFeed(view, insp, nextCx, true))))
+      .child(h_flex().gap(5).flex_wrap().items_center()
+        .child(miniAct('dori-ov-direct', `💬 다이렉트 ${state.directCount}`, false, t, (_ev, nextCx) => {
+          sendDoriFeedAction({ kind: 'open-direct' }); nextCx.notify();
+        }))
+        .children(state.sources.map((src) =>
+          miniAct(`dori-ov-src-${src.id}`, `${src.label} · ${src.threadCount}스레드`, true, t, (_ev, nextCx) => {
+            view.doriSbSource = src.id; view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
+          })
+        ))))
+    .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      .child(h_flex().w_full().min_w(0).gap(6).items_center()
+        .child(div().text_size(10).font_semibold().text_color(t.muted).child('💬 SLACK · 외부 메신저 스레드'))
+        .child(badge(`${state.threads.length}`, t, state.threads.length > 0))
+        .child(div().flex_1())
+        .child(miniAct('dori-ov-go-slack', 'Slack 탭 →', true, t, (_ev, nextCx) => {
+          view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
+        })))
+      .when(state.threads.length === 0, (e) => e.child(
+        div().text_size(10.5).text_color(t.dim).child(state.searching ? '일치하는 Slack 스레드가 없습니다.' : '수신된 Slack / 외부 메신저 스레드가 없습니다.')
+      ))
+      .children(state.threads.slice(0, 5).map((th, idx) => renderThreadRow(view, th, idx, t))))
+    .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      .child(h_flex().w_full().min_w(0).gap(6).items_center()
+        .child(div().text_size(10).font_semibold().text_color(t.muted).child('◈ 최근 SLACK 채팅 메시지'))
+        .child(badge(`${state.messages.length}`, t, false))
+        .child(div().flex_1())
+        .when(state.messages.length > 0, (e) => e.child(miniAct('dori-ov-all-msgs', '전체 메시지 →', false, t, (_ev, nextCx) => {
+          view.doriSbMode = 'messages'; view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
+        }))))
+      .when(state.recentMessages.length === 0, (e) => e.child(
+        div().text_size(10.5).text_color(t.dim).child(state.searching ? '일치하는 Slack 메시지가 없습니다.' : '표시할 최근 Slack 메시지가 없습니다.')
+      ))
+      .children(state.recentMessages.slice(0, 6).map((tn, idx) => renderSlackMsgCard(view, tn, idx, t, false))))
+    .when(mediaList.length > 0, (e) => e.child(
+      v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
+        .child(h_flex().gap(6).items_center()
+          .child(div().text_size(10).font_semibold().text_color(t.muted).child('🖼 공유 미디어'))
+          .child(badge(`${mediaList.length}`, t, false))
+          .child(div().flex_1())
+          .child(miniAct('dori-ov-art', 'Art 탭 →', false, t, (_ev, nextCx) => { setShared(SIDEBAR_PANEL_KEY, 'artifacts'); nextCx.notify(); })))
+        .children(mediaList.slice(0, 6).map((item, idx) =>
+          h_flex().id(`dori-ov-med-${idx}`).px(7).py(4).gap(6).items_center().rounded(6).cursor_pointer().bg(t.raised)
+            .hover((s) => s.bg(t.hover).border_color(t.accent))
+            .on_click((_ev, nextCx) => {
+              const cached = view.imgCache?.get?.(`${insp?.machine ? 'remote' : 'local'}|${insp?.machine || ''}|${item.path}`);
+              if (cached?.status === 'ready' && cached.rel) { openImageModal({ rel: cached.rel, label: item.name, src: item.path, machine: insp?.machine || null }); return; }
+              setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: 'image', session: insp?.address || '', machine: insp?.machine || null, pinned: true });
+              setShared(SIDEBAR_PANEL_KEY, 'artifacts');
+              nextCx.notify();
+            })
+            .child(div().text_size(10.5).child('🖼'))
+            .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(item.name))
+        ))
+    ));
+};
+
+export const renderDoriSlackPanel = (view, insp, t, query = '', cx = null) => {
+  ensureDoriSidebarFeed(view, insp, cx, false);
+  const feed = shared(DORI_FEED_KEY) || {};
+  const srcFilter = view.doriSbSource || 'external';
+  const mode = view.doriSbMode || 'threads';
+  const state = buildDoriSlackPanelState({
+    turns: feed.turns || [],
+    query,
+    sourceFilter: srcFilter,
+    selectedThreadKey: view.doriSbThreadKey || '',
+    labelFn: formatDoriSourceLabel,
+  });
+  const activeTh = state.activeThread;
+  return v_flex().w_full().min_w(0).p(10).gap(8)
+    .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
+      .child(miniAct('dori-sl-src-all', '전체 메신저', srcFilter === 'external', t, (_ev, nextCx) => {
+        view.doriSbSource = 'external'; view.doriSbThreadKey = ''; nextCx.notify();
+      }))
+      .children(state.sources.map((src) =>
+        miniAct(`dori-sl-src-${src.id}`, `${src.label} (${src.threadCount})`, srcFilter === src.id, t, (_ev, nextCx) => {
+          view.doriSbSource = src.id; view.doriSbThreadKey = ''; nextCx.notify();
+        })
+      ))
+      .child(div().flex_1())
+      .child(miniAct('dori-sl-reload', view.doriSbLoading ? '…' : '↻', false, t, (_ev, nextCx) => ensureDoriSidebarFeed(view, insp, nextCx, true))))
+    .when(!activeTh, (e) => e.child(
+      h_flex().gap(4).items_center()
+        .child(miniAct('dori-sl-mode-th', `# 스레드 (${state.threads.length})`, mode === 'threads', t, (_ev, nextCx) => { view.doriSbMode = 'threads'; nextCx.notify(); }))
+        .child(miniAct('dori-sl-mode-msg', `💬 전체 메시지 (${state.messages.length})`, mode === 'messages', t, (_ev, nextCx) => { view.doriSbMode = 'messages'; nextCx.notify(); }))
+    ))
+    .when(Boolean(activeTh), (e) => e
+      .child(v_flex().w_full().min_w(0).p(8).gap(5).rounded(8).bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.45))
+        .child(h_flex().w_full().min_w(0).gap(5).items_center()
+          .child(miniAct('dori-sl-back', '← 목록', false, t, (_ev, nextCx) => { view.doriSbThreadKey = ''; nextCx.notify(); }))
+          .child(badge(activeTh.sourceLabel || activeTh.source, t, true))
+          .when(Boolean(activeTh.channel), (x) => x.child(badge(activeTh.channel, t, false)))
+          .child(div().flex_1()))
+        .child(div().w_full().min_w(0).text_size(11.5).font_semibold().text_color(t.foreground).child(`# ${activeTh.topic}`))
+        .child(h_flex().gap(5).items_center().flex_wrap()
+          .child(miniAct('dori-th-act-disc', '↩ 다이렉트 논의', false, t, (_ev, nextCx) => {
+            sendDoriFeedAction({ kind: 'reply', replyTarget: { ...activeTh.replyRef, mode: 'discuss' } }); nextCx.notify();
+          }))
+          .child(miniAct('dori-th-act-ext', '↗ 슬랙으로 회신', true, t, (_ev, nextCx) => {
+            sendDoriFeedAction({ kind: 'reply', replyTarget: { ...activeTh.replyRef, mode: 'external' } }); nextCx.notify();
+          }))
+          .child(miniAct('dori-th-act-main', '◧ 메인 채팅에서 열기', false, t, (_ev, nextCx) => {
+            sendDoriFeedAction({ kind: 'open-thread', source: activeTh.source, threadKey: activeTh.key }); nextCx.notify();
+          }))))
+      .children(state.messages.map((tn, idx) => renderSlackMsgCard(view, tn, idx, t, true))))
+    .when(!activeTh && mode === 'threads', (e) => e
+      .when(state.threads.length === 0, (x) => x.child(
+        div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim)
+          .child(state.searching ? '검색 결과가 없습니다.' : '수신된 Slack / 외부 메신저 스레드가 없습니다.')
+      ))
+      .children(state.threads.map((th, idx) => renderThreadRow(view, th, idx, t)))
+      .when(state.recentMessages.length > 0, (x) => x
+        .child(div().pt(4).text_size(9.5).font_semibold().text_color(t.dim).child('최근 메시지 미리보기'))
+        .children(state.recentMessages.slice(0, 8).map((tn, idx) => renderSlackMsgCard(view, tn, idx, t, false)))))
+    .when(!activeTh && mode === 'messages', (e) => e
+      .when(state.messages.length === 0, (x) => x.child(
+        div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim)
+          .child(state.searching ? '검색 결과가 없습니다.' : '수신된 Slack / 외부 메신저 메시지가 없습니다.')
+      ))
+      .children(state.messages.slice(-25).map((tn, idx) => renderSlackMsgCard(view, tn, idx, t, true))));
+};

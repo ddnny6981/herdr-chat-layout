@@ -2,7 +2,7 @@ import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, openOverlay, props, run, setShared, settings, shared } from 'herdr';
 import { filterArtifactItems } from '../lib/artifact-state.js';
-import { ARTIFACT_KEY, ARTIFACT_LIST_KEY } from '../lib/channels.js';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash } from '../lib/format.js';
 import {
   ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin,
@@ -165,6 +165,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       })))
       .when(!isSidebar && Boolean(path), (e) => e.child(actionBtn('av-dock', '◫ 사이드바', t, () => {
         setShared(ARTIFACT_KEY, { path, name, kind: art.kind || '', machine: art.machine || null, rel: rel || '' });
+        setShared(SIDEBAR_PANEL_KEY, 'artifacts');
         run('layout.show', { id: 'artifact-pane' });
         if (overlayId) closeOverlay(overlayId);
       })))
