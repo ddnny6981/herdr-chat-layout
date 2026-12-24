@@ -51,6 +51,18 @@ export const handleTextSelectionChange = (view, msgKey, blockId, sel, cx) => {
   }
 };
 
+export const resolveArtifactAddress = (art) => {
+  const raw = typeof art === 'string' ? art : (art?.path || art?.src || '');
+  return stripSoftBreaks(raw).trim();
+};
+
+export const copyArtifactAddress = (view, copyId, art, cx, notifyFn) => {
+  const addr = resolveArtifactAddress(art);
+  if (!addr) return false;
+  copyTextToClipboard(view, copyId, addr, cx, { notify: notifyFn, toastTitle: '아티팩트 주소 복사됨' });
+  return true;
+};
+
 export const resolveRightClickCopyText = (view, msgKey, fullText) => {
   if (view?.activeSel?.msgKey === msgKey && view.activeSel.text) {
     return { text: view.activeSel.text, partial: true };

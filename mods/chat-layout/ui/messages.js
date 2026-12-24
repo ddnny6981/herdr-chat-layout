@@ -9,7 +9,7 @@ import { alpha, shortTimeHHMM } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
 import { extractArtifactLinks } from '../lib/media.js';
-import { copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
+import { copyArtifactAddress, copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
 import { isVerboseOn } from '../lib/settings-store.js';
 import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
@@ -89,6 +89,11 @@ const renderArtStrip = (view, text, idx, targetMachine, t) => {
       .on_click(() => view.openArtifactViewer(a))
       .child(div().flex_shrink(0).text_size(10.5).child('📄'))
       .child(div().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(a.name))
+      .child(div().id(`turn-art-cp-${idx}-${ai}`).flex_shrink(0).px(4).py(1).rounded(4).text_size(9.5)
+        .text_color(view.copiedId === `turn-art-cp-${idx}-${ai}` ? (t.done || t.accent) : t.muted)
+        .hover((s) => s.bg(t.selected).text_color(t.accent))
+        .on_click((_e, cx) => { cx.stop_propagation(); copyArtifactAddress(view, `turn-art-cp-${idx}-${ai}`, a.path, cx, notify); })
+        .child(view.copiedId === `turn-art-cp-${idx}-${ai}` ? '✓' : '⧉'))
   ));
 };
 

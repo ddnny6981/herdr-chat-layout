@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  copyArtifactAddress,
   copyTextToClipboard,
   handleTextSelectionChange,
   isDarkColor,
+  resolveArtifactAddress,
   resolveRightClickCopyText,
   selectionHighlightColor,
   stripSoftBreaks,
@@ -64,4 +66,23 @@ test('stripSoftBreaks removes zero-width spaces from selection and clipboard cop
   assert.equal(view.activeSel.text, 'a/b/c');
   copyTextToClipboard(view, 'm1', 'path/\u200Bto/\u200Bfile', cx);
   assert.equal(clipboard, 'path/to/file');
+});
+
+test('resolveArtifactAddress and copyArtifactAddress handle path, src, strings, and empty values', () => {
+  assert.equal(resolveArtifactAddress('/tmp/demo/\u200Bplan.md '), '/tmp/demo/plan.md');
+  assert.equal(resolveArtifactAddress({ path: '/work/artifacts/report.md' }), '/work/artifacts/report.md');
+  assert.equal(resolveArtifactAddress({ src: '/work/images/shot.png' }), '/work/images/shot.png');
+  assert.equal(resolveArtifactAddress({}), '');
+
+  const view = { copiedId: null };
+  let clip = '';
+  let toast = null;
+  const cx = { write_to_clipboard: (t) => { clip = t; }, notify: () => {}, timer: { after: () => {} } };
+  assert.equal(copyArtifactAddress(view, 'av-copy', { path: '' }, cx, (n) => { toast = n; }), false);
+  assert.equal(clip, '');
+  assert.equal(copyArtifactAddress(view, 'av-copy', { path: '/work/artifacts/plan.md' }, cx, (n) => { toast = n; }), true);
+  assert.equal(clip, '/work/artifacts/plan.md');
+  assert.equal(view.copiedId, 'av-copy');
+  assert.equal(toast?.title, '아티팩트 주소 복사됨');
+  assert.equal(toast?.body, '/work/artifacts/plan.md');
 });

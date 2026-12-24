@@ -1,10 +1,11 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { setShared, shared } from 'herdr';
+import { notify, setShared, shared } from 'herdr';
 import { ARTIFACT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
+import { copyArtifactAddress } from '../lib/message-copy.js';
 import {
   ensureDoriSidebarFeed, miniAct, renderSlackMsgCard, renderThreadRow, sendDoriFeedAction,
 } from './dori-slack-cards.js';
@@ -82,6 +83,11 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
             })
             .child(div().text_size(10.5).child('🖼'))
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(item.name))
+            .child(div().id(`dori-ov-med-cp-${idx}`).px(4).py(1).rounded(4).text_size(9.5)
+              .text_color(view.copiedId === `dori-ov-med-cp-${idx}` ? (t.done || t.accent) : t.muted)
+              .hover((s) => s.bg(t.selected).text_color(t.accent))
+              .on_click((_ev, nextCx) => { nextCx.stop_propagation(); copyArtifactAddress(view, `dori-ov-med-cp-${idx}`, item.path, nextCx, notify); })
+              .child(view.copiedId === `dori-ov-med-cp-${idx}` ? '✓' : '⧉'))
         ))
     ));
 };

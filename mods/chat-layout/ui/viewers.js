@@ -1,6 +1,6 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, openOverlay, props, run, setShared, settings, shared } from 'herdr';
+import { closeOverlay, notify, openOverlay, props, run, setShared, settings, shared } from 'herdr';
 import { filterArtifactItems } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash } from '../lib/format.js';
@@ -8,6 +8,7 @@ import {
   ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin,
 } from '../lib/image-zoom.js';
 import { IMG_EXT_RE } from '../lib/media.js';
+import { copyArtifactAddress } from '../lib/message-copy.js';
 import { badge } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
@@ -108,7 +109,11 @@ export const renderImageViewer = (ctx) => {
     .child(h_flex().h(46).flex_shrink(0).px(14).gap(6).items_center().border_b(1).border_color(t.border)
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(13).font_semibold().truncate().child(label))
-        .child(div().text_size(10).text_color(t.dim).truncate().child(src)))
+        .child(div().id('iv-src-cp').text_size(10).text_color(t.dim).truncate().cursor_pointer()
+          .hover((st) => st.text_color(t.accent))
+          .on_click((_e, cx) => copyArtifactAddress(view, 'iv-copy-path', src, cx, notify))
+          .child(src)))
+      .when(Boolean(src), (e) => e.child(actionBtn('iv-copy-path', view.copiedId === 'iv-copy-path' ? '✓ 복사됨' : '주소 복사', t, (_e, cx) => copyArtifactAddress(view, 'iv-copy-path', src, cx, notify))))
       .child(actionBtn('iv-minus', '−', t, (_e, cx) => { zoom.zoomTo(zoom.z / ZOOM_STEP); cx.notify(); }))
       .child(actionBtn('iv-pct', `${rect.pct}%`, t, (_e, cx) => { zoom.refit(); cx.notify(); }).min_w(52))
       .child(actionBtn('iv-plus', '+', t, (_e, cx) => { zoom.zoomTo(zoom.z * ZOOM_STEP); cx.notify(); }))
@@ -148,6 +153,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       ? '이 세션에 저장된 아티팩트나 이미지가 없습니다.'
       : '목록이나 채팅의 아티팩트/이미지를 클릭하면 여기서 바로 볼 수 있습니다.');
 
+  const cpHdrId = isSidebar ? 'av-sb-copy-path' : 'av-md-copy-path';
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(h_flex().h(46).flex_shrink(0).px(12).gap(6).items_center().border_b(1).border_color(t.border)
       .child(div().text_size(13).child(imgMode ? '🖼' : '📄'))
@@ -155,7 +161,11 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
         .child(h_flex().gap(6).items_center().min_w(0)
           .child(div().min_w(0).truncate().text_size(12.5).font_semibold().child(name))
           .when(isSidebar && Boolean(listBundle.address), (e) => e.child(badge(listBundle.label || listBundle.address, t, true))))
-        .child(div().text_size(10).text_color(t.dim).truncate().child(path || (listBundle.folder || '사이드바 아티팩트'))))
+        .child(div().id(`${cpHdrId}-sub`).text_size(10).text_color(t.dim).truncate()
+          .when(Boolean(path), (el) => el.cursor_pointer().hover((st) => st.text_color(t.accent))
+            .on_click((_e, cx) => copyArtifactAddress(view, cpHdrId, path, cx, notify)))
+          .child(path || (listBundle.folder || '사이드바 아티팩트'))))
+      .when(Boolean(path), (e) => e.child(actionBtn(cpHdrId, view.copiedId === cpHdrId ? '✓' : '주소 복사', t, (_e, cx) => copyArtifactAddress(view, cpHdrId, path, cx, notify))))
       .when(imgMode, (e) => e
         .child(actionBtn('av-zm', '−', t, (_e, cx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); cx.notify(); }))
         .child(actionBtn('av-zp', '+', t, (_e, cx) => { view.viewerZoom = Math.min(4, Math.round((zoom + 0.25) * 100) / 100); cx.notify(); })))
@@ -197,6 +207,11 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
             })
             .child(div().text_size(10.5).child(img ? '🖼' : '📄'))
             .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(active ? t.foreground : t.muted).child(item.name))
+            .child(div().id(`av-li-cp-${idx}`).px(4).py(1).rounded(4).cursor_pointer().text_size(9.5)
+              .text_color(view.copiedId === `av-li-cp-${idx}` ? (t.done || t.accent) : t.dim)
+              .hover((st) => st.bg(t.selected).text_color(t.accent))
+              .on_click((_ev, cx) => { cx.stop_propagation(); copyArtifactAddress(view, `av-li-cp-${idx}`, item.path, cx, notify); })
+              .child(view.copiedId === `av-li-cp-${idx}` ? '✓' : '⧉'))
             .child(badge(img ? 'img' : 'doc', t, active));
         })));
     })

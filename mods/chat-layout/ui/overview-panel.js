@@ -5,6 +5,7 @@ import { buildOverviewSummary } from '../lib/overview-state.js';
 import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, baseName, todoGlyph } from '../lib/format.js';
 import { IMG_EXT_RE } from '../lib/media.js';
+import { copyArtifactAddress } from '../lib/message-copy.js';
 import { probeWorkspaceDags } from '../providers/tui-probes.js';
 import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
@@ -191,6 +192,11 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
             })
             .child(div().text_size(10.5).child(img ? '🖼' : '📄'))
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(item.name || baseName(item.path)))
+            .child(div().id(`ov-art-cp-${idx}`).px(4).py(1).rounded(4).text_size(9.5)
+              .text_color(view.copiedId === `ov-art-cp-${idx}` ? (t.done || t.accent) : t.muted)
+              .hover((s) => s.bg(t.selected).text_color(t.accent))
+              .on_click((_ev, nextCx) => { nextCx.stop_propagation(); copyArtifactAddress(view, `ov-art-cp-${idx}`, item.path, nextCx, notify); })
+              .child(view.copiedId === `ov-art-cp-${idx}` ? '✓' : '⧉'))
             .child(div().id(`ov-art-pop-${idx}`).px(4).py(1).rounded(4).text_size(9.5).text_color(t.muted)
               .hover((s) => s.bg(t.selected).text_color(t.accent))
               .on_click((_ev, nextCx) => {
