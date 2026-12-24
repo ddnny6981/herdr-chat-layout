@@ -1,6 +1,7 @@
 import { checking, setShared, shared } from 'herdr';
 import { publishSessionArtifacts } from './artifact-sync.js';
 import { REFRESH_PULSE_KEY, shouldTriggerTargetSync } from './channels.js';
+import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear } from './draft-sync.js';
 import { detectProvider } from '../providers/index.js';
 
 export const emitFeedPulse = (addr = '', { focus = false } = {}) => {
@@ -13,13 +14,20 @@ export const emitFeedPulse = (addr = '', { focus = false } = {}) => {
 
 export const syncFeedOnRender = (view, cx, activeTarget) => {
   if (checking() || !activeTarget?.address) return;
+  const prevAddr = view.lastRenderedAddr;
   const d = shouldTriggerTargetSync({
     activeAddr: activeTarget.address,
-    lastRenderedAddr: view.lastRenderedAddr,
+    lastRenderedAddr: prevAddr,
     pulse: shared(REFRESH_PULSE_KEY),
     lastPulseSeq: view.lastPulseSeq,
   });
-  if (!d.switched && !d.pulsed) return;
+  if (!d.switched && !d.pulsed) {
+    syncExternalDraftClear(view, activeTarget.address, shared(DRAFTS_KEY));
+    return;
+  }
+  if (d.switched) {
+    switchViewDraftState(view, prevAddr, activeTarget.address, { setShared, shared });
+  }
   view.lastRenderedAddr = activeTarget.address;
   view.lastAddr = activeTarget.address;
   view.lastPulseSeq = d.nextPulseSeq;

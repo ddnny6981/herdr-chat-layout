@@ -247,6 +247,38 @@ test('splitSpaceWorkspaces keeps distinct workspaces separate on the same machin
     { address: 't2', tabId: 'tb2', cwd: '/b/service', isAgent: true, status: 'idle' },
   ], []);
   assert.deepEqual(collide.map((w) => w.label), ['a/service', 'b/service']);
+
+  const mixedWithShell = splitSpaceWorkspaces(sp, [
+    { address: 't1', tabId: 'tb1', cwd: '/home/dev/alpha', isAgent: true, status: 'working' },
+    { address: 't2', tabId: 'tb2', cwd: '/tmp/other-shell', isAgent: false, status: 'idle' },
+  ], []);
+  assert.equal(mixedWithShell.length, 1);
+  assert.equal(mixedWithShell[0].isSingle, true);
+
+  const grouped = groupSessionsByMachine({
+    machineList: [{ name: 'host-a', layout: 'ready' }],
+    spaceList: [
+      { id: 'sp-agent', name: 'agent-ws', machine: 'host-a', tabs: [{ id: 'tb-a', name: 'AGY', active: true }] },
+      { id: 'sp-shell', name: 'cli-only', machine: 'host-a', tabs: [{ id: 'tb-s', name: 'mo', active: false }] },
+    ],
+    allPanes: [
+      { pane: 'pa', tab: 'tb-a', terminal: 'host-a/t1', cwd: '/work/a', program: { key: 'agy', name: 'AGY', agent: true }, status: 'idle' },
+      { pane: 'ps', tab: 'tb-s', terminal: 'host-a/t2', cwd: '/work/s', program: { key: 'mole', name: 'mo', agent: false }, status: 'idle' },
+    ],
+    allAgents: [
+      { address: 'host-a/t1', pane: 'pa', tab: 'tb-a', space: 'sp-agent', program: { key: 'agy', name: 'AGY', agent: true }, status: 'idle' },
+      { address: 'host-a/t2', pane: 'ps', tab: 'tb-s', space: 'sp-shell', program: { key: 'mole', name: 'mo', agent: false }, status: 'idle' },
+    ],
+    liveTerminals: [
+      { address: 'host-a/t1', state: 'live' },
+      { address: 'host-a/t2', state: 'live' },
+    ],
+  });
+  const hostA = grouped.find((g) => g.name === 'host-a');
+  assert.deepEqual(hostA.spaces.map((s) => s.space.id), ['sp-agent']);
+  assert.deepEqual(hostA.shellSpaces.map((s) => s.space.id), ['sp-shell']);
+  assert.equal(hostA.sessionCount, 1);
+  assert.equal(resolvePinnedRows([makeSpacePin({ id: 'sp-shell', name: 'cli-only', machine: 'host-a' })], { machineGroups: grouped }).length, 1);
 });
 
 test('buildTopQuickEntries orders direct bot first then pinned spaces and items', () => {

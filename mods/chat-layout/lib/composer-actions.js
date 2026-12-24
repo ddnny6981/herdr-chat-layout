@@ -2,6 +2,7 @@ import { checking, exec, hc, notify, pickFiles, run, setShared, shared } from 'h
 import { TARGET_KEY } from './channels.js';
 import { sendDoriMessage } from './dori-client.js';
 import { DORI_INFO_KEY } from './dori-state.js';
+import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveAttachments } from './draft-sync.js';
 import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
 import { IMG_EXT_RE } from './media.js';
 
@@ -36,7 +37,10 @@ export const appendAttachments = (view, paths, cx) => {
     }
     added = true;
   }
-  if (added) cx.notify();
+  if (added) {
+    updateActiveAttachments(view, shared(TARGET_KEY));
+    cx.notify();
+  }
 };
 
 export const pickAndAttachFiles = (view, cx) => {
@@ -109,13 +113,15 @@ export const runSendMessage = (view, target, cx) => {
     notify({ title: '전송할 대상 없음', body: '현재 채널에 열려 있는 에이전트가 없습니다.', level: 'warning' });
     return;
   }
-  view.ta.set_value('');
+  view.syncingDraft = true;
+  try { view.ta.set_value(''); } finally { view.syncingDraft = false; }
   view.draft = '';
   view.slashManualOpen = false;
   view.mentionManualOpen = false;
   view.fileManualOpen = false;
   view.fileDismissedAt = null;
   view.attachments = [];
+  clearSessionDraft(view, target.address, { setShared });
   view.sending = true;
   view.forceRefreshUntil = Date.now() + 8000;
   setShared(TARGET_KEY, target.address);
@@ -134,7 +140,19 @@ export const runSendMessage = (view, target, cx) => {
         entry.error = res.error || null;
         if (!res.ok) notify({ title: `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
       }
-      if (res.restore) { view.ta?.set_value(text); view.draft = text; view.attachments = files; }
+      if (res.restore) {
+        if (shared(TARGET_KEY) === target.address) {
+          view.syncingDraft = true;
+          try { view.ta?.set_value(text); } finally { view.syncingDraft = false; }
+          view.draft = text;
+          view.attachments = files;
+        }
+        if (!(view.draftsByAddr instanceof Map)) view.draftsByAddr = new Map();
+        if (!(view.attachmentsByAddr instanceof Map)) view.attachmentsByAddr = new Map();
+        saveSessionDraft(view.draftsByAddr, target.address, text);
+        saveSessionAttachments(view.attachmentsByAddr, target.address, files);
+        publishDraftMap(view.draftsByAddr, setShared);
+      }
       if (res.ok) {
         cx.timer.after(target.isDori ? 700 : 450, (cx) => {
           view.refreshTranscript(cx, target.address, true);

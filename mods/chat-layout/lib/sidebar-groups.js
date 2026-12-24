@@ -71,13 +71,14 @@ const wsParentTail = (rawCwd, fallback) => {
 
 export const splitSpaceWorkspaces = (space, tabItems = [], subItems = []) => {
   const tabs = Array.isArray(tabItems) ? tabItems : [], subs = Array.isArray(subItems) ? subItems : [];
+  const agentTabs = tabs.filter((it) => it?.isAgent);
   const distinct = new Set();
-  for (const it of tabs) { const k = normWorkspacePath(it?.cwd); if (k) distinct.add(k); }
+  for (const it of agentTabs) { const k = normWorkspacePath(it?.cwd); if (k) distinct.add(k); }
   if (distinct.size <= 1) {
-    return [{ key: space?.id || 'ws', isSingle: true, label: String(space?.name || ''), cwd: tabs[0]?.cwd || space?.folder || '', space, tabItems: tabs, subItems: subs, summary: summarizeSpaceStatus(space, tabs, subs) }];
+    return [{ key: space?.id || 'ws', isSingle: true, label: String(space?.name || ''), cwd: agentTabs[0]?.cwd || tabs[0]?.cwd || space?.folder || '', space, tabItems: tabs, subItems: subs, summary: summarizeSpaceStatus(space, tabs, subs) }];
   }
-  const fbKey = normWorkspacePath(space?.folder) || '__default__', byKey = new Map(), { byParent, ungrouped } = partitionSubItems(tabs, subs);
-  for (const it of tabs) {
+  const fbKey = normWorkspacePath(space?.folder) || '__default__', byKey = new Map(), { byParent, ungrouped } = partitionSubItems(agentTabs, subs);
+  for (const it of agentTabs) {
     const rawCwd = String(it?.cwd || space?.folder || '').trim(), key = normWorkspacePath(it?.cwd) || fbKey;
     if (!byKey.has(key)) byKey.set(key, { key, rawCwd, tabItems: [], subItems: [] });
     const g = byKey.get(key);
@@ -109,6 +110,7 @@ export const groupSessionsByMachine = ({
       ready: m.ready,
       status: m.status,
       spaces: [],
+      shellSpaces: [],
       orphanAgents: [],
       sessionCount: 0,
       blockedCount: 0,
@@ -126,6 +128,7 @@ export const groupSessionsByMachine = ({
         ready: true,
         status: 'ready',
         spaces: [],
+        shellSpaces: [],
         orphanAgents: [],
         sessionCount: 0,
         blockedCount: 0,
@@ -141,15 +144,20 @@ export const groupSessionsByMachine = ({
     const { tabItems, subItems } = buildChannelItems(sp, allPanes, allAgents, liveTerminals);
     for (const it of tabItems) {
       coveredAddrs.add(it.address);
-      mg.sessionCount += 1;
+      if (it.isAgent) mg.sessionCount += 1;
       if (it.status === 'blocked') mg.blockedCount += 1;
     }
     for (const sub of subItems) {
       coveredAddrs.add(sub.address);
       if (sub.status === 'blocked') mg.blockedCount += 1;
     }
-    const workspaces = splitSpaceWorkspaces(sp, tabItems, subItems);
-    mg.spaces.push({ space: sp, tabItems, subItems, workspaces, summary: summarizeSpaceStatus(sp, tabItems, subItems) });
+    const summary = summarizeSpaceStatus(sp, tabItems, subItems);
+    if (summary.agentCount > 0) {
+      const workspaces = splitSpaceWorkspaces(sp, tabItems, subItems);
+      mg.spaces.push({ space: sp, tabItems, subItems, workspaces, summary });
+    } else {
+      mg.shellSpaces.push({ space: sp, tabItems, subItems, workspaces: [], summary });
+    }
   }
 
   const paneMap = new Map((allPanes || []).map((p) => [p.pane, p]));

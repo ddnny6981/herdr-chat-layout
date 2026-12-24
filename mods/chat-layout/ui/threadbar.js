@@ -1,8 +1,9 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { openOverlay, props, run } from 'herdr';
+import { hc, notify, openOverlay, props, run, setShared, shared } from 'herdr';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
+import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
 import { alpha } from '../lib/format.js';
 import { detectProvider } from '../providers/index.js';
 import { badge, dot, headerDivider, icon, miniStatusTag, statusPill, viewModeToggle } from './primitives.js';
@@ -23,6 +24,8 @@ export const renderThreadBar = (ctx) => {
   const orderedTabIds = tabItems.map((x) => x.tabId).filter(Boolean);
   const activeDrag = view.drag?.kind === 'tab' ? view.drag : null;
   const stop = (_e, cx) => cx.stop_propagation();
+  const liveDraft = activeTarget?.address ? String(shared(DRAFTS_KEY)?.[activeTarget.address] || '').trim() : '';
+  const draftPreview = liveDraft.replace(/\s+/g, ' ').slice(0, 42) + (liveDraft.length > 42 ? '…' : '');
 
   return v_flex().size_full().bg(t.surface).border_b(1).border_color(t.border).text_color(t.foreground).overflow_hidden()
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
@@ -156,7 +159,18 @@ export const renderThreadBar = (ctx) => {
               view.requestClose(subKey, () => run('terminal.kill', { terminal: sub.address }), cx);
             })
             .child(subKilling ? '종료?' : '✕'));
-      })));
+      }))
+      .when(Boolean(liveDraft && activeTarget?.address), (e) => e.child(
+        h_flex().id('th-live-draft').flex_shrink(0).ml(6).px(7).py(3).gap(5).items_center().rounded(6)
+          .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.5))
+          .child(div().max_w(200).truncate().text_size(10.5).text_color(t.foreground).child(`✎ ${draftPreview}`))
+          .child(div().id('th-draft-paste').px(5).py(1).rounded(4).cursor_pointer().bg(alpha(t.accent, 0.24)).text_size(9.5).font_semibold().text_color(t.foreground)
+            .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(liveDraft); run('pane.focus', { terminal: activeTarget.address }); run('terminal.paste'); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); }).child('입력'))
+          .child(div().id('th-draft-send').px(5).py(1).rounded(4).cursor_pointer().bg(t.solid).text_size(9.5).font_semibold().text_color(t.solid_foreground)
+            .on_click((_e, cx) => { cx.stop_propagation(); const txt = liveDraft; removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); cx.spawn(async () => { const r = await hc(['send', activeTarget.address, txt]); if (r.code !== 0) notify({ title: '전송 실패', body: (r.stderr || r.stdout || '').trim(), level: 'error' }); }); }).child('전송'))
+          .child(div().id('th-draft-clear').px(4).py(1).rounded(4).cursor_pointer().text_size(9.5).text_color(t.muted).hover((st) => st.text_color(t.blocked))
+            .on_click((_e, cx) => { cx.stop_propagation(); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); }).child('✕'))
+      )));
 };
 
 export const renderPaneHeader = (ctx) => {

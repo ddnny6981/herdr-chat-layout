@@ -10,6 +10,7 @@ import { clearDrag } from './lib/drag-reorder.js';
 import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './lib/dori-state.js';
+import { updateActiveDraft } from './lib/draft-sync.js';
 import { emitFeedPulse, syncFeedOnRender } from './lib/feed-sync.js';
 import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
 import { baseName } from './lib/format.js';
@@ -75,7 +76,8 @@ export default class Chat extends View {
     this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
-      this.draft = this.ta.value(); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
+      if (this.syncingDraft) return;
+      updateActiveDraft(this, getCurrentTarget()?.address, this.ta.value(), { setShared }); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
       if (this.fileDismissedAt && this.fileDismissedAt !== this.draft) this.fileDismissedAt = null;
       if (this.draft.startsWith('/')) this.refreshSlash(cx, getCurrentTarget(), false);
       else if (detectFileMention(this.draft).open) refreshFileCatalog(this, cx, getCurrentTarget(), activeSpace()?.folder || '', false);

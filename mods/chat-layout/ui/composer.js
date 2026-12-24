@@ -1,9 +1,10 @@
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, notify, readTextFile, shared } from 'herdr';
+import { appHome, checking, exec, notify, readTextFile, setShared, shared } from 'herdr';
 import { handlePasteAction } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
+import { extractTerminalDraft, updateActiveAttachments, updateActiveDraft } from '../lib/draft-sync.js';
 import { insertFileMention, moveFileSel, toggleFileMenu } from '../lib/file-mention-actions.js';
 import { alpha, statusColor } from '../lib/format.js';
 import { insertMention, moveMentionSel } from '../lib/mentions.js';
@@ -25,6 +26,8 @@ export const renderComposer = (ctx) => {
     fileOpen, fileItems = [], fileDet,
   } = ctx;
   const anyMenu = Boolean(slashOpen || mentionOpen || fileOpen);
+  const lastUserText = [...(ctx.turns || [])].reverse().find((tn) => tn.role === 'user')?.text || '';
+  const termDraft = (!target?.isDori && !view.draft.trim()) ? extractTerminalDraft(ctx.transcript?.raw || '', lastUserText) : '';
   const toggleRaw = shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\';
   const toggleHint = formatKeystroke(toggleRaw);
   const attachmentChips = view.attachments.length > 0
@@ -36,6 +39,7 @@ export const renderComposer = (ctx) => {
             .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
             .on_click((_e, cx) => {
               view.attachments = view.attachments.filter((x) => x.id !== att.id);
+              updateActiveAttachments(view, target?.address);
               cx.notify();
             })
             .child('✕');
@@ -83,6 +87,23 @@ export const renderComposer = (ctx) => {
     .when(slashOpen, (e) => e.child(renderSlashMenu(ctx)))
     .when(Boolean(mentionOpen), (e) => e.child(renderMentionMenu(ctx)))
     .when(Boolean(fileOpen), (e) => e.child(renderFileMentionMenu(ctx)))
+    .when(Boolean(termDraft), (e) => e.child(
+      h_flex().id('term-draft-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
+        .bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.45))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(`터미널 입력 감지: ${termDraft.slice(0, 60)}`))
+        .child(h_flex().id('term-draft-pull').px(8).py(2).rounded(5).cursor_pointer().flex_shrink(0)
+          .bg(alpha(t.accent, 0.24)).border(1).border_color(t.accent).text_size(10.5).font_semibold().text_color(t.foreground)
+          .hover((st) => st.bg(alpha(t.accent, 0.36)))
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            view.syncingDraft = true;
+            try { view.ta?.set_value?.(termDraft); } finally { view.syncingDraft = false; }
+            updateActiveDraft(view, target?.address, termDraft, { setShared });
+            view.ta?.focus?.();
+            cx.notify();
+          })
+          .child('가져오기'))
+    ))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(10)
         .border(1).border_color(view.inputFocused ? t.accent : t.input)

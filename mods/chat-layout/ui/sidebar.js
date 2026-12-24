@@ -87,7 +87,7 @@ export const renderSidebar = (ctx) => {
         h_flex().id(`m-empty-${mg.id}`).h(26).ml(16).mr(8).px(8).items_center().min_w(0).overflow_hidden().rounded(5).cursor_pointer()
           .text_size(10.5).text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.muted))
           .on_click(() => openLauncherOverlay({ machine: mg.name, spaceId: '' }))
-          .child(div().flex_1().min_w(0).truncate().child('세션 없음 · 클릭하여 열기'))
+          .child(div().flex_1().min_w(0).truncate().child('에이전트 없음 · 클릭하여 열기'))
       );
       continue;
     }

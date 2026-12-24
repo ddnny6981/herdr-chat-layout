@@ -73,7 +73,7 @@ export const resolvePinnedRows = (pins, { machineGroups = [] } = {}) => {
   if (norm.length === 0) return [];
   const liveByKey = new Map();
   for (const mg of machineGroups) {
-    for (const { space, tabItems, subItems } of mg.spaces || []) {
+    for (const { space, tabItems, subItems } of [...(mg.spaces || []), ...(mg.shellSpaces || [])]) {
       const spKey = pinKeyForSpace(space);
       if (spKey) liveByKey.set(spKey, { kind: 'space', live: space });
       for (const it of tabItems || []) {
@@ -117,7 +117,7 @@ export const buildTopQuickEntries = ({
       target: doriTarget,
     });
   }
-  const spList = (machineGroups || []).flatMap((mg) => mg.spaces || []);
+  const spList = (machineGroups || []).flatMap((mg) => [...(mg.spaces || []), ...(mg.shellSpaces || [])]);
   for (const { kind, live } of pinnedRows || []) {
     if (!live) continue;
     if (kind === 'space') {
