@@ -4,6 +4,8 @@ import { Textarea, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, notify, readTextFile, setShared, shared } from 'herdr';
 import { handlePasteAction } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
+import { formatDoriSourceLabel } from '../lib/dori-state.js';
+import { resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
 import { extractTerminalDraft, updateActiveAttachments, updateActiveDraft } from '../lib/draft-sync.js';
 import { insertFileMention, moveFileSel, toggleFileMenu } from '../lib/file-mention-actions.js';
 import { alpha, statusColor } from '../lib/format.js';
@@ -105,7 +107,7 @@ export const renderComposer = (ctx) => {
           })
           .child('가져오기'))
     ))
-    .when(Boolean(target?.isDori && view.doriReplyTarget), (e) => e.child(renderDoriReplyBanner(ctx)))
+    .when(Boolean(target?.isDori && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(10)
         .border(1).border_color(view.inputFocused ? t.accent : t.input)

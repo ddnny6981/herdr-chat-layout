@@ -1,3 +1,5 @@
+import { doriThreadKey, parseBoundThreadFromPrefix } from './dori-threads.js';
+
 export const DORI_PREFIX = 'dori://';
 export const DORI_INFO_KEY = 'chat-layout.dori';
 
@@ -78,9 +80,11 @@ export const collectDoriSources = (turns = []) => {
   const lastSeen = new Map();
   let directCount = 0;
   for (let i = 0; i < (turns || []).length; i += 1) {
-    const src = String(turns[i]?.source || 'direct').trim() || 'direct';
-    if (src === 'direct') directCount += 1;
-    else {
+    const tn = turns[i];
+    const src = String(tn?.source || 'direct').trim() || 'direct';
+    if (src === 'direct') {
+      if (!tn?.boundThreadKey) directCount += 1;
+    } else {
       counts.set(src, (counts.get(src) || 0) + 1);
       lastSeen.set(src, i);
     }
@@ -166,9 +170,13 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', 
   const directTurns = [];
   let pendingCount = 0;
   for (const msg of inbound) {
+    const rc = msg.replyContext && typeof msg.replyContext === 'object'
+      ? msg.replyContext
+      : parseBoundThreadFromPrefix(msg.text);
+    const bKey = rc ? doriThreadKey(rc) : '';
     directTurns.push({
       role: 'user', text: String(msg.text || ''), model: 'owner',
-      at: String(msg.at || ''), source: 'direct', work: [], media: [],
+      at: String(msg.at || ''), source: 'direct', boundThreadKey: bKey, work: [], media: [],
     });
     const matched = repliesById.get(String(msg.id)) || [];
     if (matched.length === 0) pendingCount += 1;
@@ -176,7 +184,7 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', 
       for (const rep of matched) {
         directTurns.push({
           role: 'agent', text: String(rep.text || ''), model: botLabel,
-          at: String(rep.at || ''), source: 'direct', work: [], media: [],
+          at: String(rep.at || ''), source: 'direct', boundThreadKey: bKey, work: [], media: [],
         });
       }
     }

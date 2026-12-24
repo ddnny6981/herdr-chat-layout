@@ -2,7 +2,8 @@ import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
-import { filterDoriTurns, parseDoriReplyPrefix } from '../lib/dori-state.js';
+import { parseDoriReplyPrefix } from '../lib/dori-state.js';
+import { filterDoriChannelView } from '../lib/dori-threads.js';
 import { MEGA_MSG_CHARS, TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveTurnLimit, sliceVisibleTurns, toggleMsgExpanded } from '../lib/feed-window.js';
 import { alpha, shortTimeHHMM } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
@@ -115,7 +116,7 @@ export const buildFeedChildren = (ctx) => {
     children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name} (${target.address})의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
 
-  const feedTurns = target?.isDori ? filterDoriTurns(turns, view.doriSourceFilter || 'all') : turns;
+  const feedTurns = target?.isDori ? filterDoriChannelView(turns, view) : turns;
   const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveTurnLimit(view, addr));
   if (hiddenCount > 0) {
     children.push(

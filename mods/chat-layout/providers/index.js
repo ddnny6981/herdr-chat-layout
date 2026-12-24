@@ -4,16 +4,37 @@ import { parseAgyScreenFooter } from './agy-screen.js';
 import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
 
 const scriptCache = new Map();
+const pyByMachine = new Map();
+
+export const runRemotePy = async (src, args, machine = null, timeout = 10000) => {
+  if (!src) return null;
+  const mk = machine || 'local';
+  const cached = pyByMachine.get(mk);
+  const bins = cached ? [cached, cached === 'python3' ? 'python' : 'python3'] : ['python3', 'python'];
+  const opts = machine ? { on: machine, timeout } : { timeout };
+  for (const py of bins) {
+    const res = await exec(py, ['-B', '-X', 'utf8', '-c', src, ...args], opts).catch(() => null);
+    if (res?.code === 0) {
+      pyByMachine.set(mk, py);
+      return res;
+    }
+  }
+  return null;
+};
 
 export const detectProvider = (target) => {
   if (!target) return 'generic';
   const key = String(target.program?.key || '').toLowerCase();
   const name = String(target.program?.name || target.name || '').toLowerCase();
   const title = String(target.title || '').toLowerCase();
-  if (key === 'agy' || key === 'antigravity' || name.includes('antigravity') || title.includes('antigravity cli')) return 'agy';
-  if (key === 'codex' || name.includes('codex') || title.includes('codex')) return 'codex';
-  if (key === 'omo' || key === 'omp' || key === 'senpi' || name === 'omo' || name.includes('omo-ai') || title.includes('omo')) return 'omo';
-  if (key === 'claude' || key === 'claude-code' || name.includes('claude')) return 'claude';
+  const app = String(target.app || '').toLowerCase();
+  const agent = String(target.tmAgent || '').toLowerCase();
+  const tmpl = String(target.tmTemplate || '').toLowerCase();
+  const hay = `${key} ${app} ${agent} ${tmpl} ${name} ${title}`;
+  if (key === 'agy' || key === 'antigravity' || app === 'antigravity' || agent === 'antigravity' || tmpl.startsWith('agy') || hay.includes('antigravity')) return 'agy';
+  if (key === 'codex' || app === 'codex' || agent === 'codex' || tmpl.startsWith('codex') || hay.includes('codex')) return 'codex';
+  if (key === 'omo' || key === 'omp' || key === 'senpi' || app === 'omo' || app === 'omp' || app === 'senpi' || app === 'pi' || agent === 'omo' || agent === 'omp' || tmpl.startsWith('omo') || name === 'omo' || hay.includes('omo-ai')) return 'omo';
+  if (key === 'claude' || key === 'claude-code' || app === 'claude' || app === 'claude-code' || agent === 'claude' || tmpl.startsWith('claude') || name.includes('claude')) return 'claude';
   return 'generic';
 };
 
@@ -69,21 +90,19 @@ const runProbeScript = async (provider, target) => {
   const cwd = target.cwd || '';
   const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
   const bareAddr = target.address.includes('/') ? target.address.split('/').slice(1).join('/') : target.address;
-  const opts = machine ? { on: machine, timeout: 10000 } : { timeout: 10000 };
   const fgPid = target.fgPid ? String(target.fgPid) : '';
   const createdMs = target.createdMs ? String(target.createdMs) : '';
-  for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-c', src, cwd, bareAddr, fgPid, createdMs], opts).catch(() => null);
-    if (res?.code === 0 && res.stdout?.trim()) {
-      const raw = res.stdout.trim();
-      if (raw === 'null') return null;
-      try {
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed : null;
-      } catch (err) {
-        if (err instanceof SyntaxError) return null;
-        throw err;
-      }
+  const spaceHint = String(target.spaceName || '').trim();
+  const res = await runRemotePy(src, [cwd, bareAddr, fgPid, createdMs, spaceHint], machine, 10000);
+  if (res?.stdout?.trim()) {
+    const raw = res.stdout.trim();
+    if (raw === 'null') return null;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (err) {
+      if (err instanceof SyntaxError) return null;
+      throw err;
     }
   }
   return null;
@@ -134,6 +153,7 @@ export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildre
   return {
     ...base,
     provider,
+    resolvedCwd: base.resolvedCwd || '',
     model: base.model || screen.modeLine || '',
     cycleMode: base.cycleMode || screen.cycleMode || '',
     approvalPolicy: base.approvalPolicy || '',
@@ -157,7 +177,7 @@ export const probeProvider = async (target, rawScreenText, liveHcChildren) => {
   return mergeProviderState(provider, probe, rawScreenText, liveHcChildren);
 };
 
-export const probeSlashCommands = async (target, providerOverride) => {
+export const probeSlashCommands = async (target, providerOverride, nativeCwd = '') => {
   if (checking() || !target?.address) return [];
   const provider = providerOverride || detectProvider(target);
   if (provider === 'generic') return [];
@@ -168,27 +188,24 @@ export const probeSlashCommands = async (target, providerOverride) => {
     if (src) scriptCache.set('slash', src);
   }
   if (!src) return [];
-  const cwd = target.cwd || '';
+  const cwd = resolveFileProbeCwd(target, '', nativeCwd);
   const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
-  const opts = machine ? { on: machine, timeout: 10000 } : { timeout: 10000 };
-  for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-c', src, provider, cwd], opts).catch(() => null);
-    if (res?.code === 0 && res.stdout?.trim()) {
-      try {
-        const parsed = JSON.parse(res.stdout.trim());
-        return Array.isArray(parsed?.commands) ? parsed.commands : [];
-      } catch (err) {
-        if (err instanceof SyntaxError) return [];
-        throw err;
-      }
+  const res = await runRemotePy(src, [provider, cwd], machine, 10000);
+  if (res?.stdout?.trim()) {
+    try {
+      const parsed = JSON.parse(res.stdout.trim());
+      return Array.isArray(parsed?.commands) ? parsed.commands : [];
+    } catch (err) {
+      if (err instanceof SyntaxError) return [];
+      throw err;
     }
   }
   return [];
 };
 
-export const probeWorkspaceFiles = async (target, fallbackCwd = '') => {
+export const probeWorkspaceFiles = async (target, fallbackCwd = '', nativeCwd = '') => {
   if (checking()) return [];
-  const cwd = resolveFileProbeCwd(target, fallbackCwd);
+  const cwd = resolveFileProbeCwd(target, fallbackCwd, nativeCwd);
   const machine = target?.isDori ? null : (target?.machine || (target?.address?.includes('/') ? target.address.split('/')[0] : null));
   const dir = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
   let src = scriptCache.get('files');
@@ -197,17 +214,14 @@ export const probeWorkspaceFiles = async (target, fallbackCwd = '') => {
     if (src) scriptCache.set('files', src);
   }
   if (!src) return [];
-  const opts = machine ? { on: machine, timeout: 8000 } : { timeout: 8000 };
-  for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-c', src, cwd], opts).catch(() => null);
-    if (res?.code === 0 && res.stdout?.trim()) {
-      try {
-        const parsed = JSON.parse(res.stdout.trim());
-        return Array.isArray(parsed?.files) ? parsed.files : [];
-      } catch (err) {
-        if (err instanceof SyntaxError) return [];
-        throw err;
-      }
+  const res = await runRemotePy(src, [cwd], machine, 8000);
+  if (res?.stdout?.trim()) {
+    try {
+      const parsed = JSON.parse(res.stdout.trim());
+      return Array.isArray(parsed?.files) ? parsed.files : [];
+    } catch (err) {
+      if (err instanceof SyntaxError) return [];
+      throw err;
     }
   }
   return [];

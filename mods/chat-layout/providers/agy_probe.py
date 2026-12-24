@@ -16,8 +16,7 @@ MD_EXTS = (".md", ".txt", ".json")
 
 def read_json(p):
     try:
-        with open(p, "r", encoding="utf-8", errors="replace") as f:
-            v = json.load(f)
+        v = json.load(open(p, "r", encoding="utf-8", errors="replace"))
         return v if isinstance(v, dict) else None
     except IO_ERR:
         return None
@@ -25,8 +24,7 @@ def read_json(p):
 
 def read_text(p):
     try:
-        with open(p, "r", encoding="utf-8", errors="replace") as f:
-            return f.read()
+        return open(p, "r", encoding="utf-8", errors="replace").read()
     except OSError:
         return ""
 
@@ -43,19 +41,12 @@ def fmt_dur(sec):
         s = int(max(0, float(sec)))
     except (ValueError, TypeError):
         return ""
-    if s >= 86400:
-        return f"{s // 86400}d{(s % 86400) // 3600}h"
-    if s >= 3600:
-        return f"{s // 3600}h{(s % 3600) // 60}m"
-    return f"{max(1, (s + 59) // 60)}m"
+    return f"{s // 86400}d{(s % 86400) // 3600}h" if s >= 86400 else (f"{s // 3600}h{(s % 3600) // 60}m" if s >= 3600 else f"{max(1, (s + 59) // 60)}m")
 
 
 def conv_mtime(agy_dir, cid, fallback_ts=0.0):
     best = float(fallback_ts or 0.0)
-    for fp in (
-        os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"),
-        os.path.join(agy_dir, "presence", f"{cid}.lock"),
-    ):
+    for fp in (os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), os.path.join(agy_dir, "presence", f"{cid}.lock")):
         try:
             if os.path.isfile(fp):
                 best = max(best, os.path.getmtime(fp))
@@ -64,10 +55,11 @@ def conv_mtime(agy_dir, cid, fallback_ts=0.0):
     return best
 
 
-def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0):
+def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0, home_norm="", space_hint=""):
     def fresh_ok(cid, ts=0.0):
         return created_s <= 0 or conv_mtime(agy_dir, cid, ts) >= (created_s - 30.0)
-
+    def base_eq(p):
+        return bool(space_hint and os.path.basename(str(p or "").rstrip("\\/")).lower() == space_hint)
     if fg_pid > 0 and os.path.isdir(surface_base):
         try:
             for dn in os.listdir(surface_base):
@@ -81,40 +73,48 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
                     pid = 0
                 if pid != fg_pid:
                     continue
-                kw = read_json(os.path.join(sdir, "active_keyword.json")) or {}
-                td = read_json(os.path.join(sdir, "active_todos.json")) or {}
+                kw, td = read_json(os.path.join(sdir, "active_keyword.json")) or {}, read_json(os.path.join(sdir, "active_todos.json")) or {}
                 cid = str(kw.get("convId") or td.get("convId") or "").strip()
                 if cid:
-                    return cid, "pid"
+                    return cid, "pid", str(kw.get("cwd") or "")
         except OSError:
             pass
     if sl and isinstance(sl.get("conversation_id"), str) and cwd_norm and real(sl.get("cwd")) == cwd_norm:
         cid = sl["conversation_id"].strip()
         if fresh_ok(cid, float(sl.get("ts") or 0)):
-            return cid, "statusline"
-    if cwd_norm and os.path.isdir(surface_base):
-        best_ts, best_cid = 0.0, ""
+            return cid, "statusline", str(sl.get("cwd") or "")
+    broad = not cwd_norm or (home_norm and cwd_norm == home_norm)
+    if broad and sl and isinstance(sl.get("conversation_id"), str) and base_eq(sl.get("cwd")):
+        cid = sl["conversation_id"].strip()
+        if fresh_ok(cid, float(sl.get("ts") or 0)):
+            return cid, "statusline_space", str(sl.get("cwd") or "")
+    if (cwd_norm or broad) and os.path.isdir(surface_base):
+        best_ts, best_cid, best_cwd, best_src = 0.0, "", "", "surface_cwd"
         try:
             for dn in os.listdir(surface_base):
                 if dn[:1] in ("_", "."):
                     continue
                 kw = read_json(os.path.join(surface_base, dn, "active_keyword.json"))
-                if kw and kw.get("convId") and real(kw.get("cwd")) == cwd_norm:
-                    ts = float(kw.get("ts") or 0)
-                    cid = str(kw["convId"]).strip()
-                    if fresh_ok(cid, ts) and ts > best_ts:
-                        best_ts, best_cid = ts, cid
+                if not (kw and kw.get("convId")):
+                    continue
+                kw_cwd = str(kw.get("cwd") or "")
+                exact = bool(cwd_norm and real(kw_cwd) == cwd_norm)
+                sp_hit = bool(broad and not exact and base_eq(kw_cwd))
+                if not (exact or sp_hit):
+                    continue
+                ts, cid = float(kw.get("ts") or 0), str(kw["convId"]).strip()
+                if fresh_ok(cid, ts) and ts > best_ts:
+                    best_ts, best_cid, best_cwd, best_src = ts, cid, kw_cwd, ("surface_cwd" if exact else "surface_space")
         except OSError:
             best_cid = ""
         if best_cid:
-            return best_cid, "surface_cwd"
-        ckey = hashlib.sha256(cwd_norm.encode("utf-8", "replace")).hexdigest()[:12]
-        ctodo = read_json(os.path.join(surface_base, "_cwd_todos", f"{ckey}.json")) or {}
-        if ctodo.get("convId"):
-            cid = str(ctodo["convId"]).strip()
-            if fresh_ok(cid, float(ctodo.get("ts") or 0)):
-                return cid, "cwd_todos"
-    return "", ""
+            return best_cid, best_src, best_cwd
+        if cwd_norm:
+            ckey = hashlib.sha256(cwd_norm.encode("utf-8", "replace")).hexdigest()[:12]
+            ctodo = read_json(os.path.join(surface_base, "_cwd_todos", f"{ckey}.json")) or {}
+            if ctodo.get("convId") and fresh_ok(str(ctodo["convId"]).strip(), float(ctodo.get("ts") or 0)):
+                return str(ctodo["convId"]).strip(), "cwd_todos", ""
+    return "", "", ""
 
 
 def collect_quotas(agy_dir, sl, now):
@@ -213,55 +213,44 @@ def collect_workspace(cwd_arg, conv_id, home, now):
 
 
 def main():
-    cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
-    bare_addr = sys.argv[2] if len(sys.argv) > 2 else ""
+    cwd_arg, bare_addr = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else "")
+    space_hint = (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
     try:
         fg_pid = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].strip() else 0
-    except ValueError:
-        fg_pid = 0
-    try:
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
     except ValueError:
-        created_s = 0.0
+        fg_pid, created_s = 0, 0.0
     home = os.path.expanduser("~")
+    home_norm, cwd_norm, now = real(home), real(cwd_arg), time.time()
     agy_dir = os.path.join(home, ".gemini", "antigravity-cli")
     surface_base = os.environ.get("OMO_SURFACE_BASE", "").strip() or os.path.join(tempfile.gettempdir(), "omo-native-surface")
-    now = time.time()
     sl = read_json(os.path.join(agy_dir, "statusline-last.json")) or {}
-    conv_id, conv_source = resolve_conv(agy_dir, surface_base, real(cwd_arg), sl, now, fg_pid, created_s)
+    conv_id, conv_source, res_cwd = resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid, created_s, home_norm, space_hint)
     if not conv_id:
         print("null")
         return
-    sl_ok = bool(not conv_id or sl.get("conversation_id") == conv_id)
+    eff_cwd = res_cwd or (cwd_arg if cwd_norm and cwd_norm != home_norm else "")
+    sl_ok = bool(sl.get("conversation_id") == conv_id)
     cw = sl.get("context_window") if sl_ok and isinstance(sl.get("context_window"), dict) else {}
     ctx_pct = round(float(cw["used_percentage"]), 1) if isinstance(cw.get("used_percentage"), (int, float)) else None
     model_name = str(sl["model"].get("display_name") or sl["model"].get("id") or "") if sl_ok and isinstance(sl.get("model"), dict) else ""
-    brain_dir = os.path.join(agy_dir, "brain", conv_id) if conv_id else ""
+    brain_dir = os.path.join(agy_dir, "brain", conv_id)
     turns, todos, recent_subs, art_paths, pending_prompt = reduce_transcript(brain_dir, model_name)
-    conv_hash = hashlib.sha256(conv_id.encode("utf-8", "replace")).hexdigest()[:24] if conv_id else ""
-    sdir = os.path.join(surface_base, conv_hash) if conv_hash else ""
-    if todos is None and sdir:
+    sdir = os.path.join(surface_base, hashlib.sha256(conv_id.encode("utf-8", "replace")).hexdigest()[:24])
+    if todos is None:
         tdoc = read_json(os.path.join(sdir, "active_todos.json")) or {}
         if (now - float(tdoc.get("ts") or 0)) <= 21600:
             todos = parse_steps(tdoc.get("incomplete_json"))
-    kw_doc = read_json(os.path.join(sdir, "active_keyword.json")) if sdir else None
+    kw_doc = read_json(os.path.join(sdir, "active_keyword.json"))
     raw_kw = kw_doc.get("keywords") if kw_doc and (now - float(kw_doc.get("ts") or 0)) < 1800 else ""
     kws = [str(x).strip().upper() for x in (raw_kw if isinstance(raw_kw, list) else str(raw_kw or "").split(",")) if str(x).strip()]
-    armed = bool((read_json(os.path.join(sdir, "ultrawork_armed.json")) or {}).get("armed")) if sdir else False
+    armed = bool((read_json(os.path.join(sdir, "ultrawork_armed.json")) or {}).get("armed"))
     safe_b = re.sub(r"[^A-Za-z0-9._-]+", "_", bare_addr).strip("._")
     hc_lanes = [{"kind": "hc", "address": str(ln["address"]), "name": str(ln.get("name") or ln.get("role") or ln["address"]), "model": str(ln.get("model") or ""), "category": str(ln.get("category") or ln.get("template") or ""), "status": str(ln.get("status") or "idle"), "detail": str(ln.get("summary") or ln.get("title") or "")}
                 for ln in ((read_json(os.path.join(surface_base, f"_hc_live_{safe_b}.json")) or {}).get("lanes") or []) if safe_b and isinstance(ln, dict) and ln.get("address")]
-    goal, plan, dags, mem = collect_workspace(cwd_arg, conv_id, home, now)
+    goal, plan, dags, mem = collect_workspace(eff_cwd or cwd_arg, conv_id, home, now)
     tl = todos or []
-    print(json.dumps({
-        "provider": "agy", "convId": conv_id, "convSource": conv_source, "model": model_name,
-        "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": str(sl.get("cycle_mode") or "") if sl_ok else "",
-        "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "keywords": kws, "ulwArmed": armed,
-        "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl,
-        "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl),
-        "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths),
-        "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir),
-    }))
+    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": str(sl.get("cycle_mode") or "") if sl_ok else "", "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
 
 
 if __name__ == "__main__":

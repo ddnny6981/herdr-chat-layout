@@ -1,14 +1,17 @@
 import { checking, hc, notify } from 'herdr';
+import { sendWithForceRetry } from './answer-dispatch.js';
+import { isGuiConfigCommand, openConfigPanel } from '../ui/config-panel.js';
 import { detectProvider, probeSlashCommands } from '../providers/index.js';
 import { detectSlashQuery, filterSlashCommands, formatSlashInsert, slashCacheKey } from './slash.js';
 
 export const runSlashRefresh = (view, cx, target, force = false) => {
   const provider = detectProvider(target);
   if (checking() || !target?.address || provider === 'generic') return;
-  const key = slashCacheKey(target, provider);
+  const nativeCwd = view?.nativeData?.get?.(target.address)?.resolvedCwd || '';
+  const key = slashCacheKey(target, provider, nativeCwd);
   if (!force && view.slashCatalog.getFresh(key)) return;
   cx.spawn(async (cx) => {
-    await view.slashCatalog.load(key, () => probeSlashCommands(target, provider), force);
+    await view.slashCatalog.load(key, () => probeSlashCommands(target, provider, nativeCwd), force);
     cx.notify();
   });
 };
@@ -39,10 +42,10 @@ export const runSlashSend = (view, name, target, cx) => {
     view.draft = '';
   }
   view.forceRefreshUntil = Date.now() + 8000;
+  if (isGuiConfigCommand(cmd)) { openConfigPanel(cx); return; }
   cx.notify();
   cx.spawn(async (cx) => {
-    const args = target.status === 'blocked' ? ['send', '--force', target.address, cmd] : ['send', target.address, cmd];
-    const res = await hc(args);
+    const res = await sendWithForceRetry(hc, target.address, cmd, { status: target.status });
     if (res.code !== 0) {
       notify({ title: '슬래시 커맨드 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
       return;
@@ -58,7 +61,8 @@ export const currentSlashList = (view, target) => {
   const provider = detectProvider(target);
   const det = detectSlashQuery(view.draft, view.slashManualOpen);
   if (!det.open || provider === 'generic') return [];
-  return filterSlashCommands(view.slashCatalog.getAny(slashCacheKey(target, provider)), det.query);
+  const nativeCwd = view?.nativeData?.get?.(target?.address)?.resolvedCwd || '';
+  return filterSlashCommands(view.slashCatalog.getAny(slashCacheKey(target, provider, nativeCwd), provider), det.query);
 };
 
 export const toggleSlashMenu = (view, target, cx) => {

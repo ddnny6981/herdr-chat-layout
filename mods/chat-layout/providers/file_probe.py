@@ -32,7 +32,7 @@ def resolve_cwd(raw):
 def list_via_git(cwd, limit=2500):
     try:
         proc = subprocess.run(
-            ["git", "-C", cwd, "ls-files", "--cached", "--others", "--exclude-standard"],
+            ["git", "-c", "core.quotepath=false", "-C", cwd, "ls-files", "--cached", "--others", "--exclude-standard"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -73,12 +73,18 @@ def list_via_walk(cwd, max_depth=5, limit=2000):
     return out
 
 
+def is_broad_dir(cwd):
+    norm = os.path.normcase(os.path.realpath(cwd)).replace("\\", "/").rstrip("/")
+    home_norm = os.path.normcase(os.path.realpath(os.path.expanduser("~"))).replace("\\", "/").rstrip("/")
+    return norm == home_norm or norm.endswith("/windows/system32")
+
+
 def main():
     cwd = resolve_cwd(sys.argv[1] if len(sys.argv) > 1 else "")
     files = list_via_git(cwd)
     if files is None:
-        files = list_via_walk(cwd)
-    sys.stdout.write(json.dumps({"cwd": cwd, "files": files}))
+        files = list_via_walk(cwd, max_depth=2, limit=250) if is_broad_dir(cwd) else list_via_walk(cwd)
+    sys.stdout.write(json.dumps({"cwd": cwd, "files": files}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

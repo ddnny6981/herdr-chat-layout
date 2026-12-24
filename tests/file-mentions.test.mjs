@@ -76,13 +76,28 @@ test('file_probe.py respects gitignore in git repos and prunes junk dirs otherwi
 test('resolveFileProbeCwd prefers absolute paths and FileCatalog.getFiltered memoizes results', async () => {
   assert.equal(resolveFileProbeCwd({ cwd: '', folder: 'repo' }, '/Users/dev/repo'), '/Users/dev/repo');
   assert.equal(resolveFileProbeCwd({ cwd: '/abs/work', folder: 'repo' }, '/Users/dev/repo'), '/abs/work');
+  assert.equal(resolveFileProbeCwd({ cwd: 'C:\\Users\\demo', folder: 'demo' }, 'C:\\Users\\demo', 'E:\\git\\proj'), 'E:\\git\\proj');
   assert.equal(resolveFileProbeCwd({ cwd: '', folder: 'repo' }, 'C:\\work\\repo'), 'C:\\work\\repo');
   assert.equal(resolveFileProbeCwd({ isDori: true, cwd: '/x' }, '/y'), '');
 
   const cat = new FileCatalog();
   await cat.load('local|/abs/work', async () => ['src/a.js', 'docs/b.md', 'src/app.js']);
+  assert.equal(cat.hasEntry('local|/abs/work'), true);
+  assert.equal(cat.hasEntry('local|/missing'), false);
   const r1 = cat.getFiltered('local|/abs/work', 'app');
   const r2 = cat.getFiltered('local|/abs/work', 'app');
   assert.equal(r1, r2);
   assert.deepEqual(r1, ['src/app.js']);
+});
+
+test('file_probe.py returns UTF-8 non-ASCII names unquoted via git', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-futf8-'));
+  try {
+    fs.writeFileSync(path.join(tmp, '노트.md'), 'hello\n');
+    execFileSync('git', ['init', '-q', tmp]);
+    const out = JSON.parse(execFileSync('python3', ['-B', '-X', 'utf8', PROBE, tmp], { encoding: 'utf8' }));
+    assert.ok(out.files.includes('노트.md'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

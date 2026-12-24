@@ -13,6 +13,14 @@ import {
   mergeDoriMessages,
   parseDoriReplyPrefix,
 } from '../mods/chat-layout/lib/dori-state.js';
+import {
+  cleanThreadTopic,
+  collectDoriThreads,
+  doriThreadKey,
+  filterDoriChannelView,
+  parseBoundThreadFromPrefix,
+  resolveEffectiveDoriReplyTarget,
+} from '../mods/chat-layout/lib/dori-threads.js';
 import { sendDoriMessage } from '../mods/chat-layout/lib/dori-client.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -162,4 +170,50 @@ test('mergeDoriMessages, source filters, and reply payload helpers work cleanly'
   assert.equal(sendRes.ok, true);
   assert.match(capturedArgs.at(-2), /외부메신저 회신요청/);
   assert.equal(JSON.parse(capturedArgs.at(-1)).channel, 'D1');
+});
+
+test('dori-threads isolates Slack threads and bound follow-ups away from pure Direct chat', () => {
+  const inbound = [
+    JSON.stringify({ id: 'd1', at: '2026-01-01T00:01:00Z', text: 'Pure direct question' }),
+    JSON.stringify({
+      id: 'd2',
+      at: '2026-01-01T00:04:00Z',
+      text: '[외부메신저 참고 | slack-team · C1 · 100.1]\nWhat about this thread?',
+      replyContext: { source: 'slack-team', sourceKind: 'mention', channel: 'C1', thread: '100.1' },
+    }),
+  ];
+  const outbox = [
+    JSON.stringify({ replyTo: 'd1', at: '2026-01-01T00:01:20Z', text: 'Pure direct reply' }),
+    JSON.stringify({ replyTo: 'd2', at: '2026-01-01T00:04:10Z', text: 'Thread-scoped follow-up reply' }),
+  ];
+  const external = [
+    { role: 'user', source: 'slack-team', sourceKind: 'mention', channel: 'C1', thread: '100.1', sender: 'U1', text: '<@U999> Deploy checklist review', at: '2026-01-01T00:02:00Z' },
+    { role: 'agent', source: 'slack-team', sourceKind: 'mention', channel: 'C1', thread: '100.1', sender: 'DemoBot', text: 'Checklist reviewed', at: '2026-01-01T00:02:30Z' },
+    { role: 'user', source: 'slack-team', sourceKind: 'dm', channel: 'D1', thread: '200.1', sender: 'U2', text: 'Second topic question', at: '2026-01-01T00:03:00Z' },
+  ];
+
+  const merged = mergeDoriMessages(inbound, outbox, 'DemoBot', external);
+  assert.equal(cleanThreadTopic('<@U999> Deploy checklist review'), 'Deploy checklist review');
+  assert.equal(parseBoundThreadFromPrefix('[외부메신저 참고 | slack-team · C1 · 100.1]\nHi')?.threadKey, 'slack-team|C1|100.1');
+
+  const directOnly = filterDoriChannelView(merged.turns, {});
+  assert.deepEqual(directOnly.map((t) => t.text), ['Pure direct question', 'Pure direct reply']);
+
+  const threads = collectDoriThreads(merged.turns, formatDoriSourceLabel);
+  assert.equal(threads.length, 2);
+  assert.equal(threads[0].key, doriThreadKey({ source: 'slack-team', channel: 'C1', thread: '100.1' }));
+  assert.equal(threads[0].topic, 'Deploy checklist review');
+  assert.equal(threads[0].externalCount, 2);
+  assert.equal(threads[0].followupCount, 2);
+
+  const isolated = filterDoriChannelView(merged.turns, { doriSourceFilter: 'slack-team', doriThreadKey: threads[0].key });
+  assert.equal(isolated.length, 4);
+  assert.ok(isolated.every((t) => !t.text.includes('Pure direct') && !t.text.includes('Second topic')));
+
+  const autoTarget = resolveEffectiveDoriReplyTarget({ doriThreadKey: threads[0].key, doriThreadReplyMode: 'external' }, merged.turns, formatDoriSourceLabel);
+  assert.equal(autoTarget?.channel, 'C1');
+  assert.equal(autoTarget?.thread, '100.1');
+  assert.equal(autoTarget?.mode, 'external');
+  assert.equal(autoTarget?.lockedToThread, true);
+  assert.equal(resolveEffectiveDoriReplyTarget({}, merged.turns, formatDoriSourceLabel), null);
 });

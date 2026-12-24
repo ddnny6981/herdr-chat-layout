@@ -10,12 +10,13 @@ import { detectSlashQuery, filterSlashCommands, slashCacheKey } from './slash.js
 
 const MAX_ROWS = 8;
 
-export const refreshFileCatalog = (view, cx, target, fallbackCwd = '', force = false) => {
+export const refreshFileCatalog = (view, cx, target, fallbackCwd = '', force = false, nativeCwd = '') => {
   if (checking() || !view?.fileCatalog) return;
-  const key = fileCacheKey(target, fallbackCwd);
+  const effNative = nativeCwd || view?.nativeData?.get?.(target?.address)?.resolvedCwd || '';
+  const key = fileCacheKey(target, fallbackCwd, effNative);
   if (!force && view.fileCatalog.getFresh(key)) return;
   cx.spawn(async (cx) => {
-    await view.fileCatalog.load(key, () => probeWorkspaceFiles(target, fallbackCwd), force);
+    await view.fileCatalog.load(key, () => probeWorkspaceFiles(target, fallbackCwd, effNative), force);
     cx.notify();
   });
 };
@@ -59,30 +60,40 @@ export const toggleFileMenu = (view, target, fallbackCwd, cx) => {
 };
 
 export const buildComposerMenuState = ({
-  view, activeTarget, channel, provider, spaceList, allPanes, allAgents, liveTerminals,
+  view, activeTarget, channel, provider, nativeState, cx, spaceList, allPanes, allAgents, liveTerminals,
 }) => {
+  const nativeCwd = nativeState?.resolvedCwd || '';
   const slashDet = detectSlashQuery(view.draft, view.slashManualOpen);
-  const slashKey = slashCacheKey(activeTarget, provider);
+  const slashKey = slashCacheKey(activeTarget, provider, nativeCwd);
   const slashOpen = Boolean(provider !== 'generic' && slashDet.open);
+  const slashLoading = Boolean(view.slashCatalog?.isLoading?.(slashKey));
+  if (slashOpen && cx && !view.slashCatalog?.getFresh?.(slashKey) && !slashLoading) {
+    cx.timer?.after?.(0, (c) => view.refreshSlash?.(c, activeTarget, false));
+  }
   const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen);
   const mentionOpen = Boolean(!slashOpen && activeTarget?.isDori && mentionDet.open);
   const mentionItems = mentionOpen
     ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals }), mentionDet.query)
     : [];
   const fileDet = detectFileMention(view.draft, view.fileManualOpen, view.fileDismissedAt);
-  const fileKey = fileCacheKey(activeTarget, channel?.folder || '');
+  const fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
   const fileOpen = Boolean(!slashOpen && !mentionOpen && fileDet.open);
+  let fileLoading = Boolean(view.fileCatalog?.isLoading?.(fileKey));
+  if (fileOpen && cx && !view.fileCatalog?.getFresh?.(fileKey) && !fileLoading) {
+    fileLoading = true;
+    cx.timer?.after?.(0, (c) => refreshFileCatalog(view, c, activeTarget, channel?.folder || '', false, nativeCwd));
+  }
   const fileItems = fileOpen ? (view.fileCatalog?.getFiltered?.(fileKey, fileDet.query) || []) : [];
   return {
     slashOpen,
-    slashLoading: Boolean(view.slashCatalog?.isLoading?.(slashKey)),
-    slashItems: slashOpen ? filterSlashCommands(view.slashCatalog?.getAny?.(slashKey), slashDet.query) : [],
+    slashLoading,
+    slashItems: slashOpen ? filterSlashCommands(view.slashCatalog?.getAny?.(slashKey, provider), slashDet.query) : [],
     mentionDet,
     mentionOpen,
     mentionItems,
     fileDet,
     fileOpen,
-    fileLoading: Boolean(view.fileCatalog?.isLoading?.(fileKey)),
+    fileLoading,
     fileItems,
   };
 };

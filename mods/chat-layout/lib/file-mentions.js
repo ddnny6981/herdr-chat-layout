@@ -18,8 +18,10 @@ export const detectFileMention = (draft, manualOpen = false, dismissedAt = null)
 
 const isAbsPath = (p) => p.startsWith('/') || p.startsWith('~') || /^[A-Za-z]:[/\\]/.test(p);
 
-export const resolveFileProbeCwd = (target, fallbackCwd = '') => {
+export const resolveFileProbeCwd = (target, fallbackCwd = '', nativeCwd = '') => {
   if (target?.isDori) return '';
+  const nCwd = String(nativeCwd || '').trim();
+  if (nCwd && isAbsPath(nCwd)) return nCwd;
   const tCwd = String(target?.cwd || '').trim();
   const fb = String(fallbackCwd || '').trim();
   const tFolder = String(target?.folder || '').trim();
@@ -28,9 +30,9 @@ export const resolveFileProbeCwd = (target, fallbackCwd = '') => {
   return tCwd || fb || tFolder || '';
 };
 
-export const fileCacheKey = (target, fallbackCwd = '') => {
+export const fileCacheKey = (target, fallbackCwd = '', nativeCwd = '') => {
   const machine = target?.isDori ? 'local' : (target?.machine || (target?.address?.includes('/') ? target.address.split('/')[0] : 'local'));
-  return `${machine || 'local'}|${resolveFileProbeCwd(target, fallbackCwd)}`;
+  return `${machine || 'local'}|${resolveFileProbeCwd(target, fallbackCwd, nativeCwd)}`;
 };
 
 export class FileCatalog {
@@ -38,6 +40,10 @@ export class FileCatalog {
     this.cache = new Map();
     this.inFlight = new Map();
     this.lastFilter = null;
+  }
+
+  hasEntry(key) {
+    return this.cache.has(key);
   }
 
   getFresh(key) {

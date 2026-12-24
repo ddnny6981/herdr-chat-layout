@@ -5,7 +5,7 @@ import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
 } from './artifact-sync.js';
 import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren, describeAgent,
-  describeSubTerminal, findNode, isRealAgent, resolveTargetItem, wantsTerminalView,
+  describeSubTerminal, findNode, isRealAgent, resolveActiveTarget, resolveTargetItem, wantsTerminalView,
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
@@ -36,10 +36,10 @@ export const setOverride = (address, mode) => {
 export const getCurrentTarget = () => {
   const saved = shared(TARGET_KEY);
   const dori = shared(DORI_INFO_KEY);
-  if (isDoriAddress(saved) && dori?.detected) return makeDoriTarget(dori);
   const channel = activeSpace();
-  const { allItems } = buildChannelItems(channel, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  return resolveTargetItem(channel, allItems, saved, focused()?.terminal);
+  const allP = panes(), allA = agents(), live = terminals().filter((tm) => tm.state === 'live');
+  const { allItems } = buildChannelItems(channel, allP, allA, live);
+  return resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget);
 };
 
 export const applyTargetView = (view, item, cx) => {

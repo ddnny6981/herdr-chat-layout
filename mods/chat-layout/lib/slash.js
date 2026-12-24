@@ -1,6 +1,33 @@
 const SLASH_TOKEN_RE = /^\/([^\s\n]*)$/;
 const TTL_MS = 60000;
 
+export const BUILTIN_SLASH_MAP = {
+  agy: [
+    ['model', 'Switch model or open GUI config'], ['plan', 'Switch to planning mode'], ['goal', 'Run a long-running goal loop'],
+    ['boost', 'Deep reasoning mode'], ['swarm', 'Parallel swarm board'], ['teamwork', 'Multi-milestone team'],
+    ['compact', 'Compact context window'], ['clear', 'Start a fresh context'], ['diff', 'Review git diff'],
+    ['mcp', 'Inspect or reload MCP servers'], ['status', 'Show session status'], ['tasks', 'List background tasks'],
+    ['artifact', 'Review generated artifacts'], ['help', 'Show CLI commands'],
+  ].map(([name, description]) => ({ name, description, source: 'builtin' })),
+  codex: [
+    ['model', 'Switch model or reasoning effort'], ['approvals', 'Set command approval policy'], ['permissions', 'Configure sandbox permissions'],
+    ['effort', 'Set reasoning effort level'], ['fast', 'Toggle fast service tier'], ['plan', 'Switch to planning mode'],
+    ['compact', 'Compact history'], ['new', 'Start a fresh session'], ['diff', 'Show git diff'],
+    ['review', 'Review changes'], ['status', 'Show session status'], ['mcp', 'List MCP servers'], ['help', 'Show commands'],
+  ].map(([name, description]) => ({ name, description, source: 'builtin' })),
+  omo: [
+    ['model', 'Switch model preset'], ['models', 'List or switch models'], ['thinking', 'Adjust reasoning level'],
+    ['plan', 'Open planning mode'], ['ulw', 'Ultrawork execution'], ['compact', 'Compact context'],
+    ['clear', 'Start a clean context'], ['new', 'Start a new session'], ['status', 'Show session status'],
+    ['skills', 'List skills'], ['tasks', 'Show active tasks'], ['help', 'Show commands'],
+  ].map(([name, description]) => ({ name, description, source: 'builtin' })),
+  claude: [
+    ['model', 'Select model'], ['plan', 'Enter plan mode'], ['compact', 'Compact context'],
+    ['clear', 'Clear conversation'], ['status', 'Show session status'], ['mcp', 'Manage MCP servers'],
+    ['diff', 'Show git diff'], ['review', 'Review changes'], ['help', 'Show commands'],
+  ].map(([name, description]) => ({ name, description, source: 'builtin' })),
+};
+
 export const detectSlashQuery = (draft, manualOpen = false) => {
   const raw = String(draft || '');
   const m = SLASH_TOKEN_RE.exec(raw);
@@ -33,9 +60,9 @@ export const filterSlashCommands = (commands, query) => {
     .map((row) => row.cmd);
 };
 
-export const slashCacheKey = (target, provider) => {
+export const slashCacheKey = (target, provider, nativeCwd = '') => {
   const machine = target?.machine || (target?.address?.includes('/') ? target.address.split('/')[0] : 'local');
-  return `${machine}|${provider || 'generic'}|${target?.cwd || ''}`;
+  return `${machine}|${provider || 'generic'}|${nativeCwd || target?.cwd || ''}`;
 };
 
 export const formatSlashInsert = (name) => {
@@ -49,6 +76,10 @@ export class SlashCatalog {
     this.inFlight = new Set();
   }
 
+  hasEntry(key) {
+    return this.cache.has(key);
+  }
+
   getFresh(key) {
     const entry = this.cache.get(key);
     if (!entry) return null;
@@ -56,8 +87,10 @@ export class SlashCatalog {
     return entry.commands;
   }
 
-  getAny(key) {
-    return this.cache.get(key)?.commands || [];
+  getAny(key, provider = '') {
+    const cached = this.cache.get(key)?.commands;
+    if (Array.isArray(cached) && cached.length > 0) return cached;
+    return BUILTIN_SLASH_MAP[provider] || [];
   }
 
   isLoading(key) {
@@ -74,7 +107,7 @@ export class SlashCatalog {
     try {
       const cmds = await loader();
       const list = Array.isArray(cmds) ? cmds : [];
-      this.cache.set(key, { at: Date.now(), commands: list });
+      if (list.length > 0) this.cache.set(key, { at: Date.now(), commands: list });
       return list;
     } finally {
       this.inFlight.delete(key);

@@ -26,9 +26,10 @@ def real(p):
         return ""
 
 
-def find_rollout(codex_home, cwd_norm, created_s=0.0):
+def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint=""):
     pattern = os.path.join(codex_home, "sessions", "*", "*", "*", "rollout-*.jsonl")
     files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:40]
+    fallback_hit = None
     for fp in files:
         if created_s > 0:
             try:
@@ -56,10 +57,15 @@ def find_rollout(codex_home, cwd_norm, created_s=0.0):
             if meta:
                 cand_cwd = str(meta.get("cwd") or fallback_cwd or "")
                 if not cwd_norm or real(cand_cwd) == cwd_norm:
-                    return fp, meta
+                    return fp, meta, cand_cwd
+                if home_norm and cwd_norm == home_norm:
+                    if space_hint and os.path.basename(cand_cwd.rstrip("\\/")).lower() == space_hint:
+                        return fp, meta, cand_cwd
+                    if not space_hint and fallback_hit is None:
+                        fallback_hit = (fp, meta, cand_cwd)
         except IO_ERR:
             continue
-    return "", {}
+    return fallback_hit or ("", {}, "")
 
 
 def collect_codex_artifacts(cwd_arg, art_paths):
@@ -85,13 +91,15 @@ def main():
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
     except ValueError:
         created_s = 0.0
+    space_hint = (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
     home = os.path.expanduser("~")
     codex_home = os.environ.get("CODEX_HOME", "").strip() or os.path.join(home, ".codex")
     now = time.time()
-    fp, meta = find_rollout(codex_home, real(cwd_arg), created_s)
+    fp, meta, res_cwd = find_rollout(codex_home, real(cwd_arg), created_s, real(home), space_hint)
     if not fp:
         print("null")
         return
+    eff_cwd = res_cwd or cwd_arg
     res = reduce_codex_rollout(fp, now, meta)
     quotas = res["quotas"]
     if not quotas:
@@ -105,6 +113,7 @@ def main():
     todos = res["todos"]
     print(json.dumps({
         "provider": "codex",
+        "resolvedCwd": eff_cwd,
         "convId": str(meta.get("session_id") or meta.get("id") or os.path.basename(fp)),
         "convSource": "codex_rollout",
         "model": res["model"] or str(meta.get("model") or "codex"),
@@ -125,7 +134,7 @@ def main():
         "hcLanes": [],
         "recentSubagents": res["subagents"],
         "turns": res["turns"],
-        "artifacts": collect_codex_artifacts(cwd_arg, res["art_paths"]),
+        "artifacts": collect_codex_artifacts(eff_cwd, res["art_paths"]),
         "pendingPrompt": res["pending_prompt"],
         "swarm": None,
     }))

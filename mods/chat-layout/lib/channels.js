@@ -72,6 +72,7 @@ export const describeAgent = (a, paneMap) => {
     title,
     status: a.status,
     seq: a.seq,
+    app: a.app || null,
     program: a.program,
     isAgent: Boolean(a.program?.agent),
     isSubAgent: false,
@@ -123,6 +124,9 @@ export const describeSubTerminal = (tm, parentItem) => ({
   title: (tm.title || '').trim() || null,
   status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
   seq: tm.status_ms || 0,
+  app: tm.report?.app || null,
+  tmAgent: tm.agent || null,
+  tmTemplate: tm.template || null,
   program: tm.program || null,
   isAgent: Boolean(tm.program?.agent || tm.status),
   isSubAgent: true,
@@ -175,6 +179,8 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
       item.folder = shortPath(liveCwd);
       item.fgPid = tm?.foreground?.pid || null;
       item.createdMs = tm?.created_ms || null;
+      item.tmAgent = tm?.agent || null;
+      item.tmTemplate = tm?.template || null;
       const children = collectLiveChildren(item.address, liveTerminals, seenSub);
       item.subCount = children.length;
       tabItems.push(item);
@@ -202,4 +208,15 @@ export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm) => 
   return allItems.find((it) => it.status === 'blocked')
     || allItems.find((it) => it.isAgent)
     || allItems[0];
+};
+
+export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn) => {
+  if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) {
+    return makeDoriFn(doriInfo);
+  }
+  if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
+    const orphan = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
+    if (orphan) return describeAgent(orphan, paneMap || new Map());
+  }
+  return resolveTargetItem(channel, allItems, savedAddr, focusedTerm);
 };

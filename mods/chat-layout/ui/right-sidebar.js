@@ -5,6 +5,7 @@ import { filterArtifactItems, filterSubagentItems, filterSwarmState, filterTodoI
 import { ARTIFACT_LIST_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, todoGlyph } from '../lib/format.js';
 import { badge, dot } from './primitives.js';
+import { renderConfigPanel } from './config-panel.js';
 import { renderDiffPanel } from './diff-panel.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
@@ -117,6 +118,7 @@ export const renderRightSidebar = (ctx) => {
     view.swarmSelectedWorker = null;
     view.subSelectedWorker = null;
     view.diffState = null;
+    view.configState = null;
   }
   const artList = shared(ARTIFACT_LIST_KEY) || {};
   const artItems = Array.isArray(artList.items) ? artList.items : [];
@@ -162,6 +164,7 @@ export const renderRightSidebar = (ctx) => {
     .child(tabBtn('subagents', searching ? `Sub ${subFiltered}` : `Sub ${subTotal}`))
     .when(showSwarmTab, (e) => e.child(tabBtn('swarm', searching ? `Sw ${swMatch}` : `Swarm${swLive > 0 ? ` ${swLive}` : ''}`)))
     .child(tabBtn('diff', 'Diff'))
+    .child(tabBtn('config', '⚙'))
     .child(div().flex_1())
     .child(h_flex().id('rs-close').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .text_size(10.5).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -193,7 +196,7 @@ export const renderRightSidebar = (ctx) => {
       .child(div().flex_1().min_h(0).w_full().child(renderArtifactViewer(ctx, true)));
   }
 
-  const scrollId = activeTab === 'todos' ? 'sb-todos-scroll' : (activeTab === 'subagents' ? 'sb-subs-scroll' : (activeTab === 'diff' ? 'sb-diff-scroll' : 'sb-swarm-scroll'));
+  const scrollId = activeTab === 'todos' ? 'sb-todos-scroll' : (activeTab === 'subagents' ? 'sb-subs-scroll' : (activeTab === 'diff' ? 'sb-diff-scroll' : (activeTab === 'config' ? 'sb-config-scroll' : 'sb-swarm-scroll')));
   const body = activeTab === 'todos'
     ? renderTodoPanel(insp, t, q)
     : activeTab === 'subagents'
@@ -202,7 +205,9 @@ export const renderRightSidebar = (ctx) => {
         : renderSubagentsPanel(view, insp, t, q))
       : activeTab === 'diff'
         ? renderDiffPanel(view, insp, t, q, cx)
-        : renderSwarmDrawer(insp, t, true, q, view);
+        : activeTab === 'config'
+          ? renderConfigPanel(view, insp, t, q, cx)
+          : renderSwarmDrawer(insp, t, true, q, view);
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(tabBar)

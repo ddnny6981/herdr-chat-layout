@@ -210,6 +210,7 @@ def main():
     todos = sess.get("todos") if sess.get("todos") is not None else goal_todos
     print(json.dumps({
         "provider": "omo",
+        "resolvedCwd": root or cwd_arg,
         "convId": sess.get("conv_id") or (goal["id"] if goal else ""),
         "convSource": "omo_session" if sess_fp else "omo_state",
         "model": sess.get("model") or "OmO",

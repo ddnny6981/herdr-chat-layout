@@ -5,7 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { detectSlashQuery, filterSlashCommands, formatSlashInsert } from '../mods/chat-layout/lib/slash.js';
+import {
+  BUILTIN_SLASH_MAP,
+  SlashCatalog,
+  detectSlashQuery,
+  filterSlashCommands,
+  formatSlashInsert,
+} from '../mods/chat-layout/lib/slash.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'slash_probe.py');
@@ -70,4 +76,19 @@ test('slash query detection, ranking, and insert formatting work', () => {
   const ranked = filterSlashCommands(list, 'plan');
   assert.deepEqual(ranked.map((x) => x.name), ['plan', 'ulw-plan', 'review-work']);
   assert.equal(formatSlashInsert('/plan'), '/plan ');
+});
+
+test('SlashCatalog provides instant builtin fallback and avoids poisoning cache on empty probe', async () => {
+  const cat = new SlashCatalog();
+  assert.ok(BUILTIN_SLASH_MAP.agy.some((c) => c.name === 'model'));
+  assert.ok(cat.getAny('remote|agy|/repo', 'agy').some((c) => c.name === 'plan'));
+  assert.equal(cat.hasEntry('remote|agy|/repo'), false);
+
+  await cat.load('remote|agy|/repo', async () => []);
+  assert.equal(cat.hasEntry('remote|agy|/repo'), false);
+  assert.ok(cat.getAny('remote|agy|/repo', 'agy').some((c) => c.name === 'model'));
+
+  await cat.load('remote|agy|/repo', async () => [{ name: 'custom-cmd', description: 'hi', source: 'skill' }]);
+  assert.equal(cat.hasEntry('remote|agy|/repo'), true);
+  assert.deepEqual(cat.getAny('remote|agy|/repo', 'agy').map((c) => c.name), ['custom-cmd']);
 });

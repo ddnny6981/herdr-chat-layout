@@ -3,9 +3,11 @@ import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
 import { TARGET_KEY } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
-import { DORI_INFO_KEY } from './dori-state.js';
+import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
+import { resolveEffectiveDoriReplyTarget } from './dori-threads.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveAttachments } from './draft-sync.js';
 import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
+import { isGuiConfigCommand, openConfigPanel } from '../ui/config-panel.js';
 import { IMG_EXT_RE } from './media.js';
 
 export const MAX_ATTACHMENTS = 10;
@@ -122,10 +124,14 @@ export const runSendMessage = (view, target, cx) => {
   view.fileDismissedAt = null;
   view.attachments = [];
   clearSessionDraft(view, target.address, { setShared });
+  if (!target.isDori && !files.length && isGuiConfigCommand(text)) {
+    openConfigPanel(cx);
+    return;
+  }
   view.sending = true;
   view.forceRefreshUntil = Date.now() + 8000;
   setShared(TARGET_KEY, target.address);
-  const replyTarget = target.isDori ? (view.doriReplyTarget || null) : null;
+  const replyTarget = target.isDori ? resolveEffectiveDoriReplyTarget(view, view.transcripts.get(target.address)?.turns || [], formatDoriSourceLabel) : null;
   const forceSend = Boolean(view.answerDrafts?.has?.(target.address));
   view.answerDrafts.delete(target.address);
   const entry = makeSentEntry(view.nextMsgId++, target, text, files);

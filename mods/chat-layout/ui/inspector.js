@@ -51,7 +51,7 @@ export const renderStatusInspector = (ctx) => {
       h_flex().id('insp-model-btn').px(6).py(1).rounded(4).flex_shrink(0).items_center().gap(3)
         .bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
         .when(interactive, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
-          .on_click((_e, cx) => { cx.stop_propagation(); sendSlashCmd(target, '/model', view, cx); }))
+          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); }))
         .child(div().text_size(10.5).font_medium().text_color(t.foreground).child(st.model))
     );
   }
@@ -73,8 +73,17 @@ export const renderStatusInspector = (ctx) => {
       h_flex().id('insp-approval-btn').px(5).py(1).rounded(4).flex_shrink(0).items_center()
         .bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
         .when(interactive, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
-          .on_click((_e, cx) => { cx.stop_propagation(); sendSlashCmd(target, '/approvals', view, cx); }))
+          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); }))
         .child(div().text_size(9.5).font_medium().text_color(t.muted).child(st.approvalPolicy))
+    );
+  }
+  if (interactive && st.provider !== 'generic') {
+    chips.push(
+      h_flex().id('insp-config-btn').px(5).py(1).rounded(4).flex_shrink(0).items_center().cursor_pointer()
+        .bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
+        .hover((s) => s.bg(t.hover).border_color(t.accent))
+        .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); })
+        .child(div().text_size(9.5).font_medium().text_color(t.accent).child('⚙ 설정'))
     );
   }
   if (st.ctxPct != null) {

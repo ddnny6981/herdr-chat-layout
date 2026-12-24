@@ -2,6 +2,7 @@ import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, hc, notify, props } from 'herdr';
 import { sendWithForceRetry } from '../lib/answer-dispatch.js';
+import { isGuiConfigCommand, openConfigPanel } from './config-panel.js';
 import { alpha } from '../lib/format.js';
 import { filterSlashCommands } from '../lib/slash.js';
 import { badge } from './primitives.js';
@@ -82,6 +83,11 @@ export const renderSlashOverlay = (ctx) => {
   const sendToTerm = (name, cx) => {
     if (!address) return;
     const cmd = `/${String(name || '').replace(/^\/+/, '').trim()}`;
+    if (isGuiConfigCommand(cmd)) {
+      openConfigPanel(cx);
+      if (overlayId) closeOverlay(overlayId);
+      return;
+    }
     cx.spawn(async () => {
       const res = await sendWithForceRetry(hc, address, cmd);
       if (res.code !== 0) {

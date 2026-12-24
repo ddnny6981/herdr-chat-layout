@@ -142,3 +142,38 @@ test('agy_probe splits separate PLANNER_RESPONSE text replies into distinct turn
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('agy_probe resolves workspace via space_hint when terminal cwd is $HOME without hijacking non-home cwds', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-home-space-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const realProj = path.join(tmp, 'projects', 'demo-app');
+    const otherProj = path.join(tmp, 'projects', 'other-app');
+    const surface = path.join(tmp, 'surface');
+    const convId = 'conv-space-1';
+    const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+    const logs = path.join(agyDir, 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.mkdirSync(realProj, { recursive: true });
+    fs.mkdirSync(otherProj, { recursive: true });
+    fs.mkdirSync(surface, { recursive: true });
+    fs.writeFileSync(path.join(agyDir, 'statusline-last.json'), JSON.stringify({
+      ts: Date.now() / 1000,
+      conversation_id: convId,
+      cwd: realProj,
+      model: { display_name: 'Model Z' },
+    }));
+    fs.writeFileSync(path.join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'Hello' })}\n`);
+    const env = { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: surface };
+
+    const hit = JSON.parse(execFileSync('python3', ['-B', PROBE, home, 't1', '', '', 'demo-app'], { env, encoding: 'utf8' }));
+    assert.equal(hit.convId, convId);
+    assert.equal(hit.convSource, 'statusline_space');
+    assert.equal(hit.resolvedCwd, realProj);
+
+    const miss = execFileSync('python3', ['-B', PROBE, otherProj, 't2', '', '', 'demo-app'], { env, encoding: 'utf8' }).trim();
+    assert.equal(miss, 'null');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
