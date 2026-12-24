@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  SHORTCUTS_KEY, applyChatShortcutsToDoc, buildComposerBindings, defaultShortcutMap,
-  extractChatShortcuts, formatKeystroke, normalizeKeystroke, parseChordList, saveChatShortcutsCAS,
+  SHORTCUTS_KEY, applyChatShortcutsToDoc, applyComposerKeyBindings, buildComposerBindings, defaultShortcutMap,
+  extractChatShortcuts, formatKeystroke, keepComposerKeyBindings, normalizeKeystroke, parseChordList, saveChatShortcutsCAS,
 } from '../mods/chat-layout/lib/shortcuts.js';
 
 test('normalizeKeystroke, parseChordList, and formatKeystroke handle aliases and invalid inputs', () => {
@@ -47,6 +47,47 @@ test('buildComposerBindings includes paste chords and custom nav shortcuts', () 
   assert.ok(bindings.some((b) => b.keystroke === 'ctrl-shift-v' && b.action === 'chat_layout_paste'));
   assert.ok(bindings.some((b) => b.keystroke === 'ctrl-alt-t' && b.action === 'chat_layout_toggle_thread'));
   assert.ok(bindings.some((b) => b.keystroke === 'alt-m' && b.action === 'chat_layout_move_to'));
+  assert.ok(bindings.some((b) => b.keystroke === 'enter' && b.action === 'chat_layout_send'));
+  assert.equal(bindings.some((b) => b.keystroke === 'shift-enter'), false);
+
+  const macBindings = buildComposerBindings(map, { isMac: true });
+  assert.equal(macBindings.some((b) => b.keystroke === 'shift-insert'), false);
+  assert.ok(macBindings.some((b) => b.keystroke === 'enter' && b.action === 'chat_layout_send'));
+
+  const applied = [];
+  applyComposerKeyBindings({}, {
+    bind_keys: (arr) => {
+      if (arr[0].keystroke === 'shift-insert') throw new Error('bad keystroke');
+      applied.push(arr[0]);
+    },
+  }, map, 1, { isMac: false });
+  assert.ok(applied.some((b) => b.keystroke === 'enter' && b.action === 'chat_layout_send'));
+});
+
+test('keepComposerKeyBindings re-installs Enter send binding after keys.json rewrite', async () => {
+  let boundEnter = 0;
+  let step = 0;
+  const view = {};
+  let spawned = null;
+  keepComposerKeyBindings(view, {
+    spawn: (fn) => { spawned = fn; },
+  }, {
+    home: '/tmp/demo-herdr',
+    checking: () => false,
+    watchFolder: async () => {
+      step += 1;
+      if (step === 1) return ['/tmp/demo-herdr/keys.json'];
+      throw new Error('done');
+    },
+    shared: () => null,
+    isMac: true,
+  });
+  await spawned({
+    bind_keys: (arr) => {
+      if (arr[0]?.keystroke === 'enter' && arr[0]?.action === 'chat_layout_send') boundEnter += 1;
+    },
+  });
+  assert.equal(boundEnter >= 1, true);
 });
 
 test('saveChatShortcutsCAS writes keys.json and publishes shared update', async () => {

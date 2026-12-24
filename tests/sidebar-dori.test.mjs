@@ -282,19 +282,31 @@ test('splitSpaceWorkspaces keeps distinct workspaces separate on the same machin
   assert.equal(resolvePinnedRows([makeSpacePin({ id: 'sp-shell', name: 'cli-only', machine: 'host-a' })], { machineGroups: grouped }).length, 1);
 });
 
-test('buildTopQuickEntries orders direct bot first then pinned spaces and items', () => {
+test('buildTopQuickEntries orders direct bot first then pinned spaces, items, and unpinned workspaces', () => {
   const bot = { address: 'dori://host-a', name: 'HelperBot', avatarRel: 'data/a.png', status: 'idle', isDori: true };
   const sp = { id: 'sp-1', name: 'alpha', active: true, status: 'working' };
+  const sp2 = { id: 'sp-2', name: 'gamma', active: false, status: 'idle' };
   const it = { address: 'host-b/t9', name: 'AGY', folder: 'beta', spaceName: 'shared', status: 'blocked' };
-  const machineGroups = [{ spaces: [{ space: sp, summary: { aggStatus: 'working', primaryItem: { address: 't1' } } }] }];
+  const machineGroups = [{
+    spaces: [
+      { space: sp, summary: { aggStatus: 'working', primaryItem: { address: 't1' } } },
+      { space: sp2, summary: { aggStatus: 'idle', primaryItem: { address: 't2' } } },
+    ],
+  }];
   const pinnedRows = [{ kind: 'space', live: sp }, { kind: 'item', live: it }];
   const entries = buildTopQuickEntries({ doriTarget: bot, pinnedRows, machineGroups, activeTarget: it, doriSelected: false });
   assert.deepEqual(entries.map((e) => [e.kind, e.label, e.active]), [
     ['dori', 'HelperBot', false],
     ['space', '#alpha', true],
     ['item', 'beta', true],
+    ['space', '#gamma', false],
   ]);
-  assert.equal(buildTopQuickEntries({ doriTarget: bot, pinnedRows: [] }).length, 1);
+  const unpinnedOnly = buildTopQuickEntries({ doriTarget: bot, pinnedRows: [], machineGroups, activeTarget: { address: 't1' }, doriSelected: false });
+  assert.deepEqual(unpinnedOnly.map((e) => [e.kind, e.label, e.monogram]), [
+    ['dori', 'HelperBot', 'HE'],
+    ['space', '#alpha', 'AL'],
+    ['space', '#gamma', 'GA'],
+  ]);
   assert.equal(buildTopQuickEntries({ doriTarget: null, pinnedRows: [] }).length, 0);
 });
 

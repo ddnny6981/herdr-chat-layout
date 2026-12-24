@@ -90,7 +90,7 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
       if (text == null) {
         const opts = machine ? { on: machine, timeout: 8000 } : { timeout: 6000 };
         for (const py of ['python3', 'python']) {
-          const res = await exec(py, ['-c', READ_TEXT_PY, fp], opts).catch(() => null);
+          const res = await exec(py, ['-B', '-X', 'utf8', '-c', READ_TEXT_PY, fp], opts).catch(() => null);
           if (res?.code === 0) { text = res.stdout ?? ''; break; }
         }
       }
@@ -126,7 +126,7 @@ export const runStartArtifactSync = (view, cx) => {
   const probeSidebarSession = (target, force = false) => {
     if (checking() || !target?.address || detectProvider(target) === 'generic') return;
     if (view.sidebarProbingAddr === target.address) return;
-    if (!force && (Date.now() - (view.sidebarLastProbeAt.get(target.address) || 0)) < 6000) return;
+    if (!force && (Date.now() - (view.sidebarLastProbeAt.get(target.address) || 0)) < 3500) return;
     view.sidebarProbingAddr = target.address;
     view.sidebarLastProbeAt.set(target.address, Date.now());
     cx.spawn(async (cx) => {

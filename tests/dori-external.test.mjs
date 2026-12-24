@@ -24,6 +24,7 @@ import {
 import { sendDoriMessage } from '../mods/chat-layout/lib/dori-client.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const NAMES_PY = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'dori_names.py');
 const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'dori_probe.py');
 
 test('dori_probe extracts external messenger turns, replies, and ignores internal events', () => {
@@ -216,4 +217,50 @@ test('dori-threads isolates Slack threads and bound follow-ups away from pure Di
   assert.equal(autoTarget?.mode, 'external');
   assert.equal(autoTarget?.lockedToThread, true);
   assert.equal(resolveEffectiveDoriReplyTarget({}, merged.turns, formatDoriSourceLabel), null);
+});
+
+test('concatenated dori_names + dori_probe resolves Slack channel, sender, mentions, and thread metadata from cache', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-dori-names-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const convId = 'conv-names-demo';
+    const stateDir = path.join(home, '.dori', 'state');
+    const inboxDir = path.join(home, '.dori', 'inbox');
+    const logsDir = path.join(home, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.mkdirSync(inboxDir, { recursive: true });
+    fs.mkdirSync(logsDir, { recursive: true });
+    const inboxPath = path.join(inboxDir, 'in.jsonl');
+    const outboxPath = path.join(stateDir, 'out.jsonl');
+    fs.writeFileSync(inboxPath, '');
+    fs.writeFileSync(outboxPath, '');
+    fs.writeFileSync(path.join(stateDir, 'demo-lead-agy.json'), JSON.stringify({ conversationId: convId }));
+    fs.writeFileSync(path.join(stateDir, 'herdr-slack-names.json'), JSON.stringify({
+      users: { 'slack:U000ALICE': 'Alice', 'slack:U000BOB00': 'Bob' },
+      channels: { 'slack:C000REL01': '#release-ops' },
+      threads: { 'slack:C000REL01:1700000000.123456': { text: 'Release v0.0.1 thread by <@U000BOB00>', author: 'Bob' } },
+    }));
+    const rec = {
+      step_index: 1,
+      type: 'USER_INPUT',
+      created_at: '2026-01-01T00:01:00Z',
+      content: '<USER_REQUEST>\nEvents:\nslack: INBOUND mention C000REL01 1700000000.123456 1700000010.000100 U000ALICE "Ping <@U000BOB00> in <#C000REL01>"\n</USER_REQUEST>',
+    };
+    fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), `${JSON.stringify(rec)}\n`);
+    const combined = `${fs.readFileSync(NAMES_PY, 'utf8')}\n${fs.readFileSync(PROBE, 'utf8')}`;
+    const out = JSON.parse(execFileSync('python3', ['-B', '-X', 'utf8', '-c', combined, inboxPath, outboxPath, 'DemoBot'], {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      encoding: 'utf8',
+    }));
+    assert.equal(out.external.length, 1);
+    const turn = out.external[0];
+    assert.equal(turn.channelName, '#release-ops');
+    assert.equal(turn.senderName, 'Alice');
+    assert.equal(turn.text, 'Ping @Bob in #release-ops');
+    assert.ok(turn.threadTime.length > 0);
+    assert.equal(turn.threadRootAuthor, 'Bob');
+    assert.equal(turn.threadRootText, 'Release v0.0.1 thread by @Bob');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -44,7 +44,8 @@ test('toggleVoiceInput cycles idle -> recording -> transcribing -> idle for reco
     readTextFile: async () => '',
     notify() {},
     exec: async (_bin, args) => {
-      const script = args[2] || '';
+      const cIdx = args.indexOf('-c');
+      const script = cIdx >= 0 ? (args[cIdx + 1] || '') : (args[2] || '');
       if (script.includes('shutil.which')) return { code: 0, stdout: JSON.stringify({ recorder: 'pw-record', stt: 'whisper-cli' }) };
       if (script.includes('START_REC') || script.includes('pw-record')) return { code: 0, stdout: '1234' };
       return { code: 0, stdout: 'voice test' };

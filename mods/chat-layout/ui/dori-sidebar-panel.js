@@ -118,12 +118,14 @@ export const renderDoriSlackPanel = (view, insp, t, query = '', cx = null) => {
     ))
     .when(Boolean(activeTh), (e) => e
       .child(v_flex().w_full().min_w(0).p(8).gap(5).rounded(8).bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.45))
-        .child(h_flex().w_full().min_w(0).gap(5).items_center()
+        .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
           .child(miniAct('dori-sl-back', '← 목록', false, t, (_ev, nextCx) => { view.doriSbThreadKey = ''; nextCx.notify(); }))
           .child(badge(activeTh.sourceLabel || activeTh.source, t, true))
-          .when(Boolean(activeTh.channel), (x) => x.child(badge(activeTh.channel, t, false)))
+          .when(Boolean(activeTh.channelDisplay || activeTh.channel), (x) => x.child(badge(activeTh.channelDisplay || activeTh.channel, t, false)))
+          .when(Boolean(activeTh.threadDisplay), (x) => x.child(badge(`${activeTh.threadDisplay} 스레드`, t, false)))
+          .when(Boolean(activeTh.rootAuthor || activeTh.senderName), (x) => x.child(div().text_size(9.5).text_color(t.accent).child(`@${activeTh.rootAuthor || activeTh.senderName}`)))
           .child(div().flex_1()))
-        .child(div().w_full().min_w(0).text_size(11.5).font_semibold().text_color(t.foreground).child(`# ${activeTh.topic}`))
+        .child(div().w_full().min_w(0).text_size(11.5).font_semibold().text_color(t.foreground).child(activeTh.topic))
         .child(h_flex().gap(5).items_center().flex_wrap()
           .child(miniAct('dori-th-act-disc', '↩ 다이렉트 논의', false, t, (_ev, nextCx) => {
             sendDoriFeedAction({ kind: 'reply', replyTarget: { ...activeTh.replyRef, mode: 'discuss' } }); nextCx.notify();

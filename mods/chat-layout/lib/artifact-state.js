@@ -62,6 +62,8 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
   if (!target?.address) {
     return {
       address: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', isDori: false, loading: false,
+      model: '', cycleMode: '', approvalPolicy: '', ctxPct: null, quotas: [], keywords: [], ulwArmed: false,
+      mem: null, dags: [], activeTodoPreview: '',
       todos: [], todoDone: 0, todoTotal: 0, goal: null, plan: null,
       liveSubagents: [], hcLanes: [], recentSubagents: [], swarm: null,
     };
@@ -69,6 +71,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
   const st = nativeState || {};
   const machine = target.machine || (target.address.includes('/') ? target.address.split('/')[0] : null);
   const todos = Array.isArray(st.todos) ? st.todos : [];
+  const activeTodo = st.activeTodoPreview || todos.find((x) => x?.status === 'in_progress')?.title || '';
   return {
     address: target.address,
     label: target.name || target.address,
@@ -77,8 +80,15 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     model: st.model || '',
     cycleMode: st.cycleMode || '',
     approvalPolicy: st.approvalPolicy || '',
+    ctxPct: st.ctxPct ?? null,
+    quotas: Array.isArray(st.quotas) ? st.quotas : [],
+    keywords: Array.isArray(st.keywords) ? st.keywords : [],
+    ulwArmed: Boolean(st.ulwArmed),
+    mem: st.mem || null,
+    dags: Array.isArray(st.dags) ? st.dags : [],
+    activeTodoPreview: activeTodo,
     machine,
-    provider,
+    provider: st.provider || provider,
     isDori: Boolean(target.isDori),
     loading: Boolean(loading),
     todos,

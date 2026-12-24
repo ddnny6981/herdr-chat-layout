@@ -1,31 +1,38 @@
-# herdr-chat-layout
+# herdr-chat-layout (`v0.0.1`)
 
-Neutral, portable chat + native terminal layout and mod for **`herdr-app`** powered by **`herdr-core (hc)`**.
+Neutral, portable team-chat + native terminal layout and mod for **`herdr-app`** powered by **`herdr-core (hc)`** across Linux, macOS, and Windows.
 
-## Features
+See [`CHANGELOG.md`](CHANGELOG.md) for the full `v0.0.1` release notes.
 
-- **Answer & Approval Card (`NEEDS ANSWER`)**: surfaces unanswered `ask_question` prompts (from AGY transcripts) plus numbered TUI menus and `(y/n)`/`[Y/n]` confirmations directly above the composer with 1-click option buttons (`hc keys`), quick keys (`Enter`, `y`, `n`, `Esc`, `Ctrl+C`), and a clickable **`NEEDS ANSWER`** section in the sidebar.
-- **Multi-Machine Agent & Terminal Launcher**: click any **`+`** button (sidebar, Chat tab strip, Terminal header) or **Mode → Launch agent** to choose which connected **`hc`** machine runs the new agent or plain terminal, select a new or existing space + optional working folder, and pick from that machine's live installed agents (`knownAgents({ on: machine })`).
-- **Pixel-Locked `[ Chat | Term ]` Exclusive Toggle**: coding agents (`program.agent === true`) open in full-width Chat view, while plain shells and non-agent OSC 7501 programs default to full-width interactive native Terminal view and stay excluded from `DIRECT MESSAGES`. Both headers share the exact same top row (`46px`) with a fixed-width segmented `[ Chat | Term ]` toggle pinned to the far right (separated by a divider from `End` / `Close tab`), so flipping views never shifts the toggle under your cursor.
-- **Dynamic `/` Slash Commands (Chat & Terminal)**: discovers built-in commands plus host and project skills/prompts/commands (`AGY`, `Codex`, `OmO`, `Claude`) dynamically on both local and remote `hc` machines. Type `/` (or click `/`) in the Chat composer for live autocomplete (`↑↓` select, `Tab` insert, `Enter` run, `Esc` close), or click `/` in the Terminal header to send a slash command directly to the active terminal.
-- **Scrollable Artifact Sidebar + Modal Switch**: clicking an artifact link or `Artifacts & Images` entry opens a resizable, vertically scrollable right-hand Artifact Sidebar (`artifact-pane`). Switch anytime between **`⤢ 모달`** (dialog) and **`◫ 사이드바`** (docked panel), reload with `↻`, or close with `✕`.
-- **Ovis-Inspired Merged Turns & Collapsible Work Blocks**: groups consecutive tool steps under assistant turns with categorized summaries (`reads`, `edits`, `commands`, `tools`). Active work blocks open live; completed work blocks fold cleanly before the final answer and expand on click.
-- **Native 3-Provider Probes (`AGY` → `Codex` → `OmO`)**:
-  - **AGY-native** (`providers/agy_probe.py`, `agy_transcript.py`, `agy-screen.js`): physical-order rewind/duplicate reduction, `<USER_REQUEST>` envelope unwrapping, `media[]` inline images, `transcript_full.jsonl` resolution, `update_steps` checklist, `statusline-last.json` + quota caches (`G5h`, `G7d`, `3P7d`, `codex 7d`, `claude 7d`), MemFS, `.omo/ulw-loop` goal, `.omo/boulder.json` plan, live `Swarm`/`Agent` screen parsing, and `brain/<convId>/` + `scratch/` Artifacts & Images drawer.
-  - **Codex-native** (`providers/codex_probe.py`): `~/.codex/sessions/` rollout JSONL turns, tool calls, `input_image`, `token_count` context %, and rate limits.
-  - **OmO-native** (`providers/omo_probe.py`): `.omo/ulw-loop/` goals, `.omo/boulder.json` plan, `.omo/dags/runs/`, MemFS, and OmO project task state.
-- **Status Bar & Inspector Drawers**: displays model, mode, context %, quotas, MemFS badge, and clickable `Todo`, `Subagents`, and `Artifacts & Images` drawers.
-- **Sticky Auto-Scroll**: follows new output automatically while near the bottom and respects manual scroll-up by surfacing a highlighted `↓ 최신` button.
-- **System Theme Follow + Dark/Light Switcher**: ships with `"theme": { "light": "paper", "dark": "tokyo-night" }`. Use top-bar **Theme** (`System` / `Dark` / `Light` CAS on `settings.json`) and **Mode** switchers live.
-- **Inline Images & File Attachments**: caches Markdown, `file://`, native `media[]`, HTTPS, and local/remote images under `data/chat-layout/img-cache/`; attaches files via `+ Attach` (`pickFiles`) or drag-and-drop (`on_drop`), uploading to remote hosts via `hc put --json`.
-- **Safe 2-Click Close & Kill Controls**: `End`, `Close tab`, pane `✕`, and sidebar/chip `✕` require a second click within 4 seconds.
-- **Cross-Platform Safe Install & Rollback**: `python3 install.py` (with optional `--install-app`) creates a timestamped backup, preserves `mods/chat/` and host `keys.json` bindings (merging only `"layout:chat"`), saves a standalone rollback script under `.backups/`, runs `herdr-app check`, and automatically rolls back on failure.
+## Feature Overview (`v0.0.1`)
+
+- **Pixel-Locked `[ Chat | Term ]` Toggle + Unified Bottom Statusline Bar**:
+  - Coding agents (`program.agent === true`) open in full-width native-enriched **Chat** view, while plain shells and non-agent programs open in full-width interactive **Terminal** view (`feed` XOR `thread`) with an identically positioned `[ Chat | Term ]` toggle (`46px` header).
+  - Both Chat and Terminal views render a unified **bottom statusline bar** (`AGY native` / `Codex` / `OmO`, active model, cycle/approval mode, `⚙ 설정`, context %, quotas, `⚡ ULW` & active keywords, `swarm`, `goal`, `plan`, `dag`, `mem`, and active todo preview) — automatically falling back to `settings.json`, quota caches, and surface state even when AGY's TUI `statusLine` is turned off.
+- **Right-Sidebar `Overview` (`홈`) Home + `Git` + `Config` + `Diff` + `Swarm` (`artifact-pane`)**:
+  - **`홈` (`Overview`, default tab)**: at-a-glance cards for every session surface except `Diff` (Model & TUI Config, Goal/Plan/Todos, Subagents & `hc` Lanes, Swarm, Git/Worktrees/PRs/Issues, and Artifacts & Images).
+  - **`Git` tab**: commit history with visual branch graph (`●`, `│`, `╱`, `╲`), Git worktrees (1-click open in tab/space), and GitHub Pull Requests & Issues (`gh`) with 1-click composer quote (`↩ 채팅 인용`).
+  - **`⚙` Config tab**: GUI inspection and atomic updates for local and remote `AGY`, `Codex`, `OmO`, and `Claude` configurations.
+  - **`Diff` / `Swarm` / `Sub` / `Todo` / `Art` tabs**: syntax-colored unified Git diff viewer, live `/swarm` roster, `hc` child lanes, `update_steps` checklist, and scrollable Markdown/JSON/Image viewer (`⤢ 모달` ↔ `◫ 사이드바`).
+- **Direct-Bot Slack & External Messenger Hub (Optional Auto-Detection)**:
+  - Auto-detects an optional `~/.dori` direct-bot channel dynamically (never hardcoded) and pins it at the top of the sidebar and collapsed top-bar strip.
+  - Isolates Slack/Discord threads away from pure Direct chat, resolves Slack channel/user IDs and `<@U...>` / `<#C...>` mentions to real `#channel` and `@user` names with thread timestamps and root thread topics, and provides a dedicated right-sidebar Slack Thread Hub when viewing the direct-bot channel.
+- **Reliable Composer (`Enter` Send / `Shift+Enter` Newline), `@` Files, `/` Commands & Answer Cards**:
+  - **`Enter`** sends immediately (with automatic keybinding recovery across `keys.json` reloads on macOS/Linux/Windows), **`Shift+Enter`** inserts a newline, and clicking **`Send`** dispatches on mouse-down without focus-blur drops or terminal-draft stalls.
+  - Live **`@` workspace file autocomplete**, dynamic **`/` slash command autocomplete & terminal picker** across local and remote `hc` machines, per-session draft isolation + Terminal draft import banner, clipboard image paste, drag-and-drop remote upload (`hc put`), voice input (`Ctrl+Shift+V`), and 1-click **`NEEDS ANSWER`** approval/question cards.
+- **Workspace Separation, Sub-Lane Folding, Collapsed Topbar Strip & `move-to` Support**:
+  - Keeps distinct workspace folders on the same machine separate, while folding live child sub-lanes (`hasLiveAnchoredParent`) under their parent lane and excluding child sub-lanes from root agent cycling (`Alt+Shift+↑/↓`).
+  - When the left sidebar is collapsed (`◧`), the top bar renders quick monogram icons + status dots for every active agent workspace alongside the direct-bot icon, and all navigation shortcuts (`Alt+1..9`, `Alt+Shift+↑/↓`, `Alt+[/]`, `Ctrl+Shift+PgUp/PgDn`, `Ctrl+Shift+\`) remain active.
+  - Integrates seamlessly with installed `move-to` / `tab-move` mods (`Move` button, `Ctrl+Shift+M`, right-click context menu) and global `Verbose` streaming toggle.
+- **OS-Safe Window Chrome & Cross-Platform `AGY` / `Codex` / `OmO` Probes**:
+  - Zoom-aware macOS traffic-light clearance (`traffic_lights: [12, 13]`) and Windows/Linux window control buttons (`—`, `□`, `×`).
+  - Verified on Linux, macOS, and Windows 11 with UTF-8 clean, zero-`.pyc` Python probes and automatic Git workspace inference when terminals start in `$HOME` / `%USERPROFILE%`.
 
 ## Install
 
 ### Option 1: All-in-One (`herdr-app` + `herdr-core` + `herdr-chat-layout`)
 
-Installs the official **`herdr-app`** desktop app (which bundles **`herdr-core (hc)`**), clones this repository, installs the layout with backup, and checks the mod:
+Installs the official **`herdr-app`** desktop app (which bundles **`herdr-core (hc)`**), clones this repository, installs `chat-layout` (`v0.0.1`) with backup, and switches to the `chat` layout:
 
 **macOS / Linux:**
 
@@ -33,8 +40,8 @@ Installs the official **`herdr-app`** desktop app (which bundles **`herdr-core (
 curl -fsSL https://releases.herdr.dev/app/install.sh | sh && \
 git clone https://github.com/islee23520/herdr-chat-layout.git && \
 cd herdr-chat-layout && \
-python3 install.py && \
-herdr-app do layout.switch '{"name":"chat"}'
+python3 -B install.py && \
+herdr-app do layout.switch --name chat
 ```
 
 **Windows (PowerShell):**
@@ -43,81 +50,84 @@ herdr-app do layout.switch '{"name":"chat"}'
 irm https://releases.herdr.dev/app/install.ps1 | iex
 git clone https://github.com/islee23520/herdr-chat-layout.git
 cd herdr-chat-layout
-python install.py
-herdr-app do layout.switch '{"name":"chat"}'
+python -B install.py
+herdr-app do layout.switch --name chat
 ```
 
 ### Option 2: Already Cloned (auto-install `herdr-app` if missing)
 
 ```sh
-python3 install.py --install-app
+python3 -B install.py --install-app
 ```
 
-On Windows, use `python install.py --install-app`.
+On Windows, use `python -B install.py --install-app`.
 
 ### Option 3: `herdr-app` Already Installed
 
 ```sh
 git clone https://github.com/islee23520/herdr-chat-layout.git
 cd herdr-chat-layout
-python3 install.py
-herdr-app do layout.switch '{"name":"chat"}'
+python3 -B install.py
+herdr-app do layout.switch --name chat
 ```
 
-On Linux/macOS, `./install.sh` wraps `python3 install.py`.
+On Linux/macOS, `./install.sh` wraps `python3 -B install.py`.
 
 ## Rollback
 
 ```sh
-python3 rollback.py
+python3 -B rollback.py
 ```
 
 Or run the standalone backup copy stored inside your `herdr-app` home:
 
 ```sh
-python3 "$HOME/.config/herdr-app/.backups/herdr-chat-layout-rollback.py"
+python3 -B "$HOME/.config/herdr-app/.backups/herdr-chat-layout-rollback.py"
 ```
-
-On Linux/macOS, `./rollback.sh` wraps `python3 rollback.py`.
 
 ## Tests
 
 ```sh
-node --test tests/*.test.mjs
+PYTHONDONTWRITEBYTECODE=1 node --test tests/*.test.mjs
 ```
 
 ## Keyboard Shortcuts (`layout:chat`)
 
+All shortcuts can also be customized live from the top-bar **`Keys`** button.
+
 | Shortcut | Action |
 | --- | --- |
-| `Enter` | Send message (or run highlighted `/` command when slash menu is open) |
-| `Tab` | Insert highlighted `/` command into composer when slash menu is open |
-| `↑` / `↓` | Move selection inside `/` slash menu when open |
-| `Shift+Enter` | Insert newline |
-| `Esc` | Close `/` menu (if open) or blur composer |
-| `Alt+Shift+↑` / `Alt+Shift+↓` | Previous / next agent |
+| `Enter` | Send message (or run highlighted `/` or `@` item when menu is open) |
+| `Shift+Enter` | Insert newline in composer |
+| `Tab` | Insert highlighted `/` command or `@` file path |
+| `↑` / `↓` | Move selection inside `/` or `@` autocomplete menu |
+| `Esc` | Close open `/` or `@` menu, or blur composer |
+| `Alt+1` .. `Alt+9` | Switch directly to tab `1..9` in the active space |
+| `Alt+Shift+↑` / `Alt+Shift+↓` | Previous / next root agent (includes direct bot; skips folded child sub-lanes) |
 | `Alt+[` / `Alt+]` or `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab or sub-agent in active channel |
 | `Ctrl+Shift+PgUp` / `Ctrl+Shift+PgDn` | Previous / next space (channel) |
 | `Ctrl+Shift+I` | Focus chat composer |
+| `Ctrl+Shift+M` | Open `Move to` dialog for the active tab/pane (when `move-to` mod is installed) |
 | `Ctrl+Shift+\` | Flip exclusively between full-width Chat and full-width Terminal |
 
 ## Mobile Access (Tailscale / Doriterm Mesh)
 
 - **Doriterm mobile/web (no open ports)**: run `doriface-host pair` on any mesh host and open `https://app.doriterm.com/pair` (or scan the QR code) to access connected `hc` agents over an E2EE relay.
 - **Herdr Mobile app (iOS/iPad/Android) + Tailscale SSH**: connect over Tailscale SSH to one host for Inbox + Compose chat access across connected `hc` machines.
-- Note: `herdr-app` GPUI mods run on the desktop app only.
+- Note: `herdr-app` GPUI mods run on the desktop app (`Linux`, `macOS`, `Windows`).
 
 ## Repository Layout
 
-- `layouts/chat.json` — exclusive Chat/Terminal layout + hidden-by-default `artifact-pane` right sidebar
-- `mods/chat-layout/main.js` — mod entry point and lifecycle orchestration
-- `mods/chat-layout/lib/` — channels, controller, launcher, transcript work blocks, sticky scroll, slash catalog, media cache, composer actions, settings CAS
-- `mods/chat-layout/providers/` — `agy_probe.py`, `agy_transcript.py`, `agy-screen.js`, `codex_probe.py`, `omo_probe.py`, `slash_probe.py`, `index.js`
-- `mods/chat-layout/ui/` — top bar, sidebar, feed bar, thread/terminal header, status/inspector drawers, messages, answer card, composer, slash menu/overlay, launcher dialog, image/artifact viewers
-- `tests/` — behavioral unit tests (`node --test tests/*.test.mjs`)
-- `themes/tokyo-night.json` — default dark theme (installed only if missing)
-- `keys.chat.json` — `layout:chat` shortcuts merged into `keys.json`
-- `install.py` / `rollback.py` (plus `install.sh` / `rollback.sh`) — cross-platform backup-first installer (with optional `--install-app`) and standalone rollback
+- `VERSION` / `CHANGELOG.md` — semantic version (`0.0.1`) and release feature overview
+- `layouts/chat.json` — OS-safe window chrome, exclusive Chat/Terminal layout (`thread-status` bottom bar), and resizable `artifact-pane` right sidebar
+- `mods/chat-layout/main.js` — mod entry point and role dispatch (every source file under `mods/chat-layout/` stays ≤250 pure LOC)
+- `mods/chat-layout/lib/` — navigation, channels, pins, shortcuts, draft sync, feed windowing, GFM markdown/tables, file mentions, slash catalog, direct-bot Slack thread isolation, overview/git state, voice, and settings CAS
+- `mods/chat-layout/providers/` — `agy_probe.py`, `agy_transcript.py`, `agy_swarm.py`, `codex_probe.py`, `omo_probe.py`, `git_probe.py`, `diff_probe.py`, `file_probe.py`, `slash_probe.py`, `config_probe.py`, `dori_probe.py`, `dori_names.py`, `tui-probes.js`, `index.js`
+- `mods/chat-layout/ui/` — OS-safe top bar & collapsed workspace strip, sidebar & rail, feed/terminal headers, unified bottom statusline inspector, messages, answer card, composer, right sidebar (`Overview`, `Git`, `Config`, `Diff`, `Swarm`, `Todo`, `Sub`, `Art`, and Direct-Bot Slack Hub), Keys modal, and launcher
+- `tests/` — behavioral unit test suite (`PYTHONDONTWRITEBYTECODE=1 node --test tests/*.test.mjs`)
+- `themes/tokyo-night.json` — default dark theme seed (installed only if missing)
+- `keys.chat.json` — `layout:chat` shortcuts merged idempotently into `keys.json`
+- `install.py` / `rollback.py` (`install.sh` / `rollback.sh`) — cross-platform backup-first installer and standalone rollback
 - `LICENSE` — Apache License 2.0
 
 ## Attribution & License

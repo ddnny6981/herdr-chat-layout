@@ -1,9 +1,9 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run, setShared } from 'herdr';
+import { hc, notify, run, setShared, shared } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { publishSessionArtifacts } from '../lib/artifact-sync.js';
-import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor } from '../lib/format.js';
 import { badge } from './primitives.js';
 import { renderDoriSourceBar } from './dori-bar.js';
@@ -34,11 +34,21 @@ const openRightTab = (target, st, tab, cx) => {
 };
 
 export const renderStatusInspector = (ctx) => {
-  const { view, t, target, provider, nativeState, usingNativeTurns } = ctx;
-  if (target?.isDori) return renderDoriSourceBar(ctx);
-  if (!target || (provider === 'generic' && !nativeState)) return null;
-  const st = nativeState || {
-    provider, model: '', cycleMode: '', ctxPct: null, quotas: [], keywords: [], ulwArmed: false,
+  const { view, t, target, provider, nativeState, usingNativeTurns, isTerminalBar = false } = ctx;
+  if (target?.isDori) return isTerminalBar ? div().size_full().bg(t.chrome) : null;
+  const sharedInsp = (!nativeState && target?.address)
+    ? (shared(INSPECTOR_DATA_KEY)?.address === target.address ? shared(INSPECTOR_DATA_KEY) : null)
+    : null;
+  const effState = nativeState || sharedInsp;
+  const effProvider = effState?.provider || provider;
+  if (!target || (effProvider === 'generic' && !effState)) {
+    return isTerminalBar
+      ? h_flex().size_full().px(14).items_center().border_t(1).border_color(alpha(t.border, 0.75)).bg(alpha(t.chrome, 0.9))
+          .child(div().text_size(10).text_color(t.dim).child(target ? `${target.name || 'Terminal'} · ${target.address || ''}${target.folder ? ` · ${target.folder}` : ''}` : '활성 터미널 없음'))
+      : null;
+  }
+  const st = effState || {
+    provider: effProvider, model: '', cycleMode: '', ctxPct: null, quotas: [], keywords: [], ulwArmed: false,
     mem: null, goal: null, plan: null, dags: [], todos: [], todoDone: 0, todoTotal: 0,
     liveSubagents: [], hcLanes: [], recentSubagents: [], artifacts: [], activeTodoPreview: '',
   };
@@ -97,7 +107,10 @@ export const renderStatusInspector = (ctx) => {
       .child(div().text_size(9.5).font_semibold().text_color(quotaColor(q.pct, t)).child(`${q.pct}%`))
       .when(Boolean(q.reset), (e) => e.child(div().text_size(9).text_color(t.dim).child(q.reset))));
   }
-  if (st.ulwArmed || (st.keywords || []).some((k) => /ULW/i.test(k))) chips.push(badge('ULW', t, true));
+  for (const kw of (st.keywords || []).slice(0, 3)) {
+    if (!/ULW/i.test(kw)) chips.push(badge(kw, t, true));
+  }
+  if (st.ulwArmed || (st.keywords || []).some((k) => /ULW/i.test(k))) chips.push(badge('⚡ ULW', t, true));
   if (st.swarm?.counts) {
     const working = (st.swarm.counts.working || 0) > 0;
     chips.push(
@@ -131,10 +144,11 @@ export const renderStatusInspector = (ctx) => {
   const inlinePreview = st.activeTodoPreview
     ? `▸ ${st.activeTodoPreview}`
     : (st.swarm?.goal?.title ? `🎯 ${st.swarm.goal.title}` : '');
-  if (chips.length === 0 && !inlinePreview) return null;
+  if (chips.length === 0 && !inlinePreview) return isTerminalBar ? div().size_full().bg(alpha(t.chrome, 0.9)).border_t(1).border_color(alpha(t.border, 0.75)) : null;
 
-  return v_flex().w_full().min_w(0).overflow_hidden().flex_shrink(0).border_b(1).border_color(alpha(t.border, 0.75)).bg(alpha(t.chrome, 0.85))
-    .child(h_flex().w_full().min_w(0).px(18).py(5).gap(6).items_center().flex_wrap()
+  return v_flex().w_full().min_w(0).when(isTerminalBar, (e) => e.h_full().justify_center()).overflow_hidden().flex_shrink(0).border_t(1).border_color(alpha(t.border, 0.75)).bg(alpha(t.chrome, 0.9))
+    .child(h_flex().w_full().min_w(0).px(16).py(isTerminalBar ? 3 : 5).gap(6).items_center()
+      .when(!isTerminalBar, (e) => e.flex_wrap()).when(isTerminalBar, (e) => e.overflow_x_hidden())
       .children(chips)
       .when(Boolean(inlinePreview), (e) => e.child(
         div().flex_1().min_w(0).truncate().pl(4).text_size(10.5).text_color(t.muted).child(inlinePreview)

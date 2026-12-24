@@ -80,7 +80,8 @@ export const renderDoriSourceBar = (ctx) => {
         .child(div().flex_shrink(0).text_size(9.5).text_color(t.dim).child(activeFilter === 'direct' ? '외부 스레드:' : '스레드:'))
         .children(shownThreads.map((th, ti) => {
           const isSel = activeThreadKey === th.key;
-          return pill(`dori-th-${ti}`, `# ${th.topic}`, String(th.count), isSel, t, (_e, cx) => {
+          const chipTitle = `${th.channelDisplay || th.channel} · ${th.topic}`;
+          return pill(`dori-th-${ti}`, chipTitle, String(th.count), isSel, t, (_e, cx) => {
             cx.stop_propagation();
             view.doriSourceFilter = th.source;
             view.doriThreadKey = th.key;
@@ -100,9 +101,12 @@ export const renderDoriTurnHeaderMeta = (turn, idx, view, t) => {
   const label = formatDoriSourceLabel(turn.source, turn.sourceKind);
   const tKey = doriTurnThreadKey(turn);
   const inThread = Boolean(view.doriThreadKey && view.doriThreadKey === tKey);
+  const chDisp = turn.channelName || turn.channel || '';
+  const thDisp = turn.threadTime ? `${turn.threadTime} 스레드` : (turn.thread ? `#${String(turn.thread).slice(-6)}` : '');
   return h_flex().gap(4).items_center().flex_shrink(0)
     .child(badge(label, t, true))
-    .when(Boolean(turn.channel), (e) => e.child(badge(turn.channel, t, false)))
+    .when(Boolean(chDisp), (e) => e.child(badge(chDisp, t, false)))
+    .when(Boolean(thDisp), (e) => e.child(badge(thDisp, t, false)))
     .child(h_flex().id(`dori-reply-${idx}`).px(6).py(1).rounded(4).cursor_pointer().flex_shrink(0)
       .bg(t.raised).border(1).border_color(alpha(t.border, 0.75))
       .text_size(9.5).font_medium().text_color(t.accent)
@@ -134,10 +138,12 @@ export const renderDoriReplyBanner = (ctx) => {
   const isExt = rt.mode === 'external';
   const locked = Boolean(rt.lockedToThread);
   const srcLabel = formatDoriSourceLabel(rt.source, rt.sourceKind);
+  const chDisp = rt.channelName || rt.channel || '';
+  const thDisp = rt.threadTime ? ` · ${rt.threadTime} 스레드` : '';
   return v_flex().id('dori-reply-banner').mx(18).mt(4).mb(2).px(10).py(6).gap(4).rounded(8)
     .bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.5))
     .child(h_flex().w_full().min_w(0).gap(6).items_center()
-      .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.accent).child(`💬 ${srcLabel}${rt.channel ? ` (${rt.channel})` : ''}`))
+      .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.accent).child(`💬 ${srcLabel}${chDisp ? ` (${chDisp}${thDisp})` : ''}`))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(rt.preview || ''))
       .child(h_flex().id('dori-reply-mode').px(7).py(2).rounded(5).cursor_pointer().flex_shrink(0)
         .bg(isExt ? alpha(t.working || t.accent, 0.22) : t.surface)

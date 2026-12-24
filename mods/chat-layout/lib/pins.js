@@ -102,15 +102,24 @@ export const resolvePinnedRows = (pins, { machineGroups = [] } = {}) => {
   return out;
 };
 
+const monogramOf = (name) => {
+  const parts = String(name || '').replace(/^[#@]+/, '').split(/[\s\-_/]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return (parts[0] || '?').slice(0, 2).toUpperCase();
+};
+
 export const buildTopQuickEntries = ({
   doriTarget = null, pinnedRows = [], machineGroups = [], activeTarget = null, doriSelected = false,
 } = {}) => {
   const out = [];
+  const seenSpaces = new Set();
+  const seenAddrs = new Set();
   if (doriTarget) {
     out.push({
       id: 'top-quick-dori',
       kind: 'dori',
       label: String(doriTarget.name || 'Dori'),
+      monogram: monogramOf(doriTarget.name || 'Dori'),
       avatarRel: doriTarget.avatarRel || '',
       status: doriTarget.status || 'idle',
       active: Boolean(doriSelected),
@@ -121,17 +130,23 @@ export const buildTopQuickEntries = ({
   for (const { kind, live } of pinnedRows || []) {
     if (!live) continue;
     if (kind === 'space') {
+      seenSpaces.add(live.id);
       const spEntry = spList.find((x) => x.space?.id === live.id);
+      const pItem = spEntry?.summary?.primaryItem || null;
+      if (pItem?.address) seenAddrs.add(pItem.address);
       out.push({
         id: `top-quick-sp-${live.id}`,
         kind: 'space',
         label: `#${live.name}`,
+        monogram: monogramOf(live.name),
         status: spEntry?.summary?.aggStatus || live.status || 'idle',
         active: Boolean(live.active && !doriSelected),
+        pinned: true,
         live,
-        primaryItem: spEntry?.summary?.primaryItem || null,
+        primaryItem: pItem,
       });
     } else {
+      seenAddrs.add(live.address);
       const wsLbl = live.folder && live.folder !== '~' ? live.folder : (live.spaceName || '');
       const label = wsLbl && wsLbl.toLowerCase() !== String(live.name || '').toLowerCase()
         ? wsLbl
@@ -140,10 +155,43 @@ export const buildTopQuickEntries = ({
         id: `top-quick-it-${live.address}`,
         kind: 'item',
         label,
+        monogram: monogramOf(label),
         status: live.status || 'idle',
         active: Boolean(!doriSelected && activeTarget?.address === live.address),
+        pinned: true,
         live,
       });
+    }
+  }
+  for (const mg of machineGroups || []) {
+    for (const spEntry of mg.spaces || []) {
+      const s = spEntry.space;
+      if (!s) continue;
+      const wsList = spEntry.workspaces?.length
+        ? spEntry.workspaces
+        : [{ key: s.id, isSingle: true, label: s.name, space: s, tabItems: spEntry.tabItems, summary: spEntry.summary }];
+      if (wsList.length === 1 && seenSpaces.has(s.id)) continue;
+      for (const ws of wsList) {
+        const pItem = ws.summary?.primaryItem || ws.tabItems?.[0] || null;
+        if (pItem?.address && seenAddrs.has(pItem.address)) continue;
+        if (pItem?.address) seenAddrs.add(pItem.address);
+        const wsActive = !doriSelected && (
+          ws.isSingle
+            ? Boolean(s.active)
+            : Boolean(s.active && (ws.tabItems || []).some((t) => t.address === activeTarget?.address))
+        );
+        out.push({
+          id: `top-quick-ws-${ws.key || s.id}`,
+          kind: ws.isSingle ? 'space' : 'item',
+          label: `#${ws.label || s.name}`,
+          monogram: monogramOf(ws.label || s.name),
+          status: ws.summary?.aggStatus || s.status || 'idle',
+          active: wsActive,
+          pinned: false,
+          live: ws.isSingle ? s : (pItem || s),
+          primaryItem: pItem,
+        });
+      }
     }
   }
   return out;

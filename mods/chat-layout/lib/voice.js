@@ -71,8 +71,11 @@ const START_REC_PY = [
   'elif rec=="parecord": cmd=["parecord","--rate=16000","--channels=1","--file-format=wav",wav]',
   'elif rec=="arecord": cmd=["arecord","-f","S16_LE","-r","16000","-c","1","-q",wav]',
   'elif rec=="sox": cmd=["sox","-q","-d","-r","16000","-c","1",wav]',
+  'elif sys.platform=="darwin": cmd=["ffmpeg","-y","-loglevel","error","-f","avfoundation","-i",":0","-ar","16000","-ac","1",wav]',
+  'elif sys.platform=="win32": cmd=["ffmpeg","-y","-loglevel","error","-f","dshow","-i","audio=default","-ar","16000","-ac","1",wav]',
   'else: cmd=["ffmpeg","-y","-loglevel","error","-f","pulse","-i","default","-ar","16000","-ac","1",wav]',
-  'p=subprocess.Popen(cmd,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)',
+  'kw={} if sys.platform=="win32" else {"start_new_session":True}',
+  'p=subprocess.Popen(cmd,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**kw)',
   'open(pidf,"w").write(str(p.pid))',
   'sys.stdout.write(str(p.pid))',
 ].join('\n');
@@ -125,8 +128,8 @@ const STOP_STT_PY = [
 
 const runPy = async (exec, script, args = [], timeout = 10000) => {
   for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-B', '-c', script, ...args], { timeout }).catch(() => null);
-    if (res) return res;
+    const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], { timeout }).catch(() => null);
+    if (res?.code === 0) return res;
   }
   return null;
 };

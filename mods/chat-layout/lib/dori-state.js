@@ -113,7 +113,8 @@ export const buildDoriReplyPayload = (text, replyTarget) => {
   const th = replyTarget.thread ? ` · ${replyTarget.thread}` : '';
   const tag = `[${hdr} | ${replyTarget.source} · ${replyTarget.channel}${th}]`;
   if (!isExt) return `${tag}\n${body}`;
-  const loc = `${replyTarget.channel}${replyTarget.thread ? ` / ${replyTarget.thread}` : ''}`;
+  const chDisp = replyTarget.channelName ? `${replyTarget.channelName}(${replyTarget.channel})` : replyTarget.channel;
+  const loc = `${chDisp}${replyTarget.thread ? ` / ${replyTarget.thread}` : ''}`;
   return `${tag}\n${body}\n(위 내용으로 해당 ${replyTarget.source} 스레드(${loc})에 회신하고 결과를 다이렉트에도 알려줘)`;
 };
 
@@ -130,21 +131,31 @@ const normalizeExternalTurn = (tn, botLabel) => {
   if (!source || !text) return null;
   const sourceKind = String(tn?.sourceKind || '');
   const channel = String(tn?.channel || '');
+  const channelName = String(tn?.channelName || channel);
   const thread = String(tn?.thread || '');
+  const threadTime = String(tn?.threadTime || '');
+  const threadRootText = String(tn?.threadRootText || '');
+  const threadRootAuthor = String(tn?.threadRootAuthor || '');
   const sender = String(tn?.sender || '');
+  const senderName = String(tn?.senderName || sender);
   return {
     role: tn?.role === 'agent' ? 'agent' : 'user',
     text,
-    model: tn?.role === 'agent' ? botLabel : (sender || source),
+    model: tn?.role === 'agent' ? botLabel : (senderName || source),
     at: String(tn?.at || ''),
     source,
     sourceKind,
     channel,
+    channelName,
     thread,
+    threadTime,
+    threadRootText,
+    threadRootAuthor,
     sender,
+    senderName,
     external: true,
     replyRef: {
-      source, sourceKind, channel, thread, sender,
+      source, sourceKind, channel, channelName, thread, threadTime, sender, senderName,
       preview: text.replace(/\s+/g, ' ').trim().slice(0, 72),
     },
     work: [],

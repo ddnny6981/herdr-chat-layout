@@ -68,10 +68,14 @@ let cachedProbePy = '';
 const loadDoriProbe = async ({ appHome, readTextFile } = {}) => {
   if (cachedProbePy) return cachedProbePy;
   if (!appHome || !readTextFile) return '';
-  const path = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers/dori_probe.py`;
-  const src = await readTextFile(path).catch(() => '');
-  if (src) cachedProbePy = src;
-  return src || '';
+  const base = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
+  const [namesSrc, probeSrc] = await Promise.all([
+    readTextFile(`${base}/dori_names.py`).catch(() => ''),
+    readTextFile(`${base}/dori_probe.py`).catch(() => ''),
+  ]);
+  const full = probeSrc ? `${namesSrc || ''}\n${probeSrc}` : '';
+  if (full) cachedProbePy = full;
+  return full;
 };
 
 const APPEND_PY = [
@@ -89,7 +93,7 @@ const APPEND_PY = [
 const runPy = async (exec, machine, script, args = [], timeout = 6000) => {
   const opts = machine ? { on: machine, timeout } : { timeout };
   for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-B', '-c', script, ...args], opts).catch(() => null);
+    const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], opts).catch(() => null);
     if (res?.code === 0) return res;
   }
   return null;

@@ -57,25 +57,34 @@ export const collectDoriThreads = (turns = [], labelFn = null) => {
         source,
         sourceKind,
         channel,
+        channelName: String(tn?.channelName || channel),
         thread,
+        threadTime: String(tn?.threadTime || ''),
+        rootAuthor: String(tn?.threadRootAuthor || ''),
         sourceLabel: labelFn ? labelFn(source, sourceKind) : source,
-        topic: '',
+        topic: tn?.threadRootText ? cleanThreadTopic(tn.threadRootText) : '',
         count: 0,
         externalCount: 0,
         followupCount: 0,
         lastAt: '',
         lastOrd: i,
         sender: String(tn?.sender || ''),
+        senderName: String(tn?.senderName || tn?.sender || ''),
       };
       map.set(key, rec);
     }
     rec.count += 1;
     if (isExt) {
       rec.externalCount += 1;
+      if (tn?.channelName && (!rec.channelName || rec.channelName === rec.channel)) rec.channelName = String(tn.channelName);
+      if (!rec.threadTime && tn?.threadTime) rec.threadTime = String(tn.threadTime);
+      if (!rec.rootAuthor && tn?.threadRootAuthor) rec.rootAuthor = String(tn.threadRootAuthor);
+      if (tn?.senderName && tn?.role === 'user') rec.senderName = String(tn.senderName);
       if (!rec.sourceKind && tn?.sourceKind) {
         rec.sourceKind = String(tn.sourceKind);
         rec.sourceLabel = labelFn ? labelFn(rec.source, rec.sourceKind) : rec.source;
       }
+      if (!rec.topic && tn?.threadRootText) rec.topic = cleanThreadTopic(tn.threadRootText);
       if (!rec.topic && tn?.role === 'user') rec.topic = cleanThreadTopic(tn.text);
     } else {
       rec.followupCount += 1;
@@ -83,18 +92,30 @@ export const collectDoriThreads = (turns = [], labelFn = null) => {
     if (tn?.at && (!rec.lastAt || Date.parse(tn.at) >= Date.parse(rec.lastAt))) rec.lastAt = String(tn.at);
     rec.lastOrd = i;
   }
-  const out = [...map.values()].map((rec) => ({
-    ...rec,
-    topic: rec.topic || `${rec.channel} · ${rec.thread.slice(-6)}`,
-    replyRef: {
-      source: rec.source,
-      sourceKind: rec.sourceKind,
-      channel: rec.channel,
-      thread: rec.thread === 'root' ? '' : rec.thread,
-      sender: rec.sender,
-      preview: rec.topic || `${rec.channel}`,
-    },
-  }));
+  const out = [...map.values()].map((rec) => {
+    const chDisp = rec.channelName || rec.channel;
+    const thDisp = rec.threadTime || (rec.thread && rec.thread !== 'root' ? `#${rec.thread.slice(-6)}` : '');
+    const who = rec.rootAuthor || rec.senderName || '';
+    const locationLabel = [chDisp, thDisp ? `${thDisp} 스레드` : '', who ? `@${who}` : ''].filter(Boolean).join(' · ');
+    return {
+      ...rec,
+      channelDisplay: chDisp,
+      threadDisplay: thDisp,
+      locationLabel,
+      topic: rec.topic || `${chDisp}${thDisp ? ` (${thDisp})` : ''}`,
+      replyRef: {
+        source: rec.source,
+        sourceKind: rec.sourceKind,
+        channel: rec.channel,
+        channelName: chDisp,
+        thread: rec.thread === 'root' ? '' : rec.thread,
+        threadTime: rec.threadTime,
+        sender: rec.sender,
+        senderName: rec.senderName,
+        preview: rec.topic || `${chDisp}`,
+      },
+    };
+  });
   out.sort((a, b) => {
     const ma = a.lastAt ? Date.parse(a.lastAt) : Number.NaN;
     const mb = b.lastAt ? Date.parse(b.lastAt) : Number.NaN;
@@ -154,7 +175,7 @@ export const buildDoriSlackPanelState = ({
   const matchesTurn = (tn) => {
     if (!q) return true;
     const srcLabel = labelFn ? labelFn(tn?.source, tn?.sourceKind) : (tn?.source || '');
-    return [tn?.text, tn?.channel, tn?.sender, tn?.model, tn?.thread, srcLabel]
+    return [tn?.text, tn?.channel, tn?.channelName, tn?.sender, tn?.senderName, tn?.model, tn?.thread, tn?.threadRootText, srcLabel]
       .filter(Boolean).join(' ').toLowerCase().includes(q);
   };
   const threadMatches = new Set();
@@ -168,7 +189,7 @@ export const buildDoriSlackPanelState = ({
     if (sourceFilter && sourceFilter !== 'external' && th.source !== sourceFilter) return false;
     if (!q) return true;
     if (threadMatches.has(th.key)) return true;
-    return [th.topic, th.channel, th.sender, th.sourceLabel, th.thread].filter(Boolean).join(' ').toLowerCase().includes(q);
+    return [th.topic, th.channel, th.channelDisplay, th.locationLabel, th.sender, th.senderName, th.sourceLabel, th.thread].filter(Boolean).join(' ').toLowerCase().includes(q);
   });
   const activeThread = selectedThreadKey ? (allThreads.find((th) => th.key === selectedThreadKey) || null) : null;
   const extTurns = list.filter((tn) => {

@@ -1,15 +1,21 @@
 import { appHome, checking, exec, readTextFile } from 'herdr';
 
 const cache = new Map();
+const pyCache = new Map();
 
 const providerDir = () => `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers`;
 
 const runPy = async (src, args, machine, timeout = 10000) => {
   if (!src) return null;
+  const mKey = machine || '__local__';
   const opts = machine ? { on: machine, timeout } : { timeout };
-  for (const py of ['python3', 'python']) {
+  const cachedPy = pyCache.get(mKey);
+  const preferPython = /^[A-Za-z]:/.test(appHome()) || String(machine || '').toLowerCase().includes('win');
+  const order = cachedPy ? [cachedPy, ...(cachedPy === 'python3' ? ['python'] : ['python3'])] : (preferPython ? ['python', 'python3'] : ['python3', 'python']);
+  for (const py of order) {
     const res = await exec(py, ['-B', '-X', 'utf8', '-c', src, ...args], opts).catch(() => null);
     if (res?.code === 0 && res.stdout?.trim()) {
+      pyCache.set(mKey, py);
       const raw = res.stdout.trim();
       if (raw === 'null') return null;
       try {
@@ -42,6 +48,13 @@ const loadDiffScript = async () => {
   if (cache.has('diff')) return cache.get('diff');
   const src = await readTextFile(`${providerDir()}/diff_probe.py`);
   if (src) cache.set('diff', src);
+  return src || null;
+};
+
+const loadGitScript = async () => {
+  if (cache.has('git')) return cache.get('git');
+  const src = await readTextFile(`${providerDir()}/git_probe.py`);
+  if (src) cache.set('git', src);
   return src || null;
 };
 
@@ -81,4 +94,25 @@ export const updateAgentConfig = async (provider, patch, cwd = '', machine = nul
   if (checking() || !provider || provider === 'generic' || !patch || typeof patch !== 'object') return null;
   const src = await loadConfigScript();
   return runPy(src, ['set', String(provider), JSON.stringify(patch), String(cwd || '')], machine || null, 10000);
+};
+
+export const probeWorkspaceGit = async (cwd, machine = null) => {
+  if (checking() || !cwd) return null;
+  const src = await loadGitScript();
+  const data = await runPy(src, [String(cwd), 'overview'], machine || null, 12000);
+  if (data?.isRepo && machine && data.ghSource === 'none' && data.repoSlug) {
+    const localGh = await runPy(src, [String(data.repoSlug), 'gh'], null, 8000);
+    if (localGh && localGh.ghSource !== 'none') {
+      data.prs = Array.isArray(localGh.prs) ? localGh.prs : [];
+      data.issues = Array.isArray(localGh.issues) ? localGh.issues : [];
+      data.ghSource = `local-${localGh.ghSource}`;
+    }
+  }
+  return data;
+};
+
+export const probeGitCommitDetail = async (cwd, sha, machine = null) => {
+  if (checking() || !cwd || !sha) return null;
+  const src = await loadGitScript();
+  return runPy(src, [String(cwd), 'commit', String(sha)], machine || null, 8000);
 };

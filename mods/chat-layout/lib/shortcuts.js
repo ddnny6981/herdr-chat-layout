@@ -121,25 +121,41 @@ export const applyChatShortcutsToDoc = (keysDoc, map) => {
   return { doc: base, conflicts };
 };
 
-export const buildComposerBindings = (map = defaultShortcutMap()) => {
+const FIELD_OWNED_CHORDS = new Set([
+  'ctrl-a', 'ctrl-c', 'ctrl-x', 'ctrl-v', 'ctrl-z', 'ctrl-y', 'ctrl-f', 'ctrl-h',
+  'ctrl-left', 'ctrl-right', 'ctrl-home', 'ctrl-end',
+  'ctrl-shift-left', 'ctrl-shift-right', 'ctrl-shift-home', 'ctrl-shift-end',
+  'ctrl-backspace', 'ctrl-delete',
+]);
+
+export const buildComposerBindings = (map = defaultShortcutMap(), { isMac = false } = {}) => {
   const nav = [];
   for (const def of SHORTCUT_DEFS) {
     if (!def.composerAction) continue;
     const list = Array.isArray(map?.[def.id]) ? map[def.id] : def.defaults;
     for (const raw of list) {
       const chord = normalizeKeystroke(raw);
-      if (chord) nav.push([chord, def.composerAction]);
+      if (!chord) continue;
+      if (!isMac && FIELD_OWNED_CHORDS.has(chord)) continue;
+      nav.push([chord, def.composerAction]);
     }
   }
-  const paste = [['ctrl-shift-v', 'chat_layout_paste'], ['shift-insert', 'chat_layout_paste']];
+  const paste = isMac ? [] : [['ctrl-shift-v', 'chat_layout_paste'], ['shift-insert', 'chat_layout_paste']];
+  const tabNums = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`alt-${n}`, `chat_layout_tab_${n}`]);
   return [
-    ...[['enter', 'chat_layout_send'], ['escape', 'chat_layout_blur'], ...paste, ...nav]
-      .map(([keystroke, action]) => ({ keystroke, action, context: 'ChatLayoutComposer > Input' })),
+    ...[['enter', 'chat_layout_send'], ['escape', 'chat_layout_blur'], ...paste, ...tabNums, ...nav]
+      .flatMap(([keystroke, action]) => [
+        { keystroke, action, context: 'ChatLayoutComposer > Input' },
+        { keystroke, action, context: 'ChatLayoutComposer' },
+      ]),
     ...[
       ['up', 'chat_layout_slash_up'], ['down', 'chat_layout_slash_down'],
       ['tab', 'chat_layout_slash_tab'], ['enter', 'chat_layout_slash_enter'],
-      ['escape', 'chat_layout_slash_esc'], ...paste, ...nav,
-    ].map(([keystroke, action]) => ({ keystroke, action, context: 'ChatLayoutSlashMenu > Input' })),
+      ['escape', 'chat_layout_slash_esc'], ...paste, ...tabNums, ...nav,
+    ].flatMap(([keystroke, action]) => [
+      { keystroke, action, context: 'ChatLayoutSlashMenu > Input' },
+      { keystroke, action, context: 'ChatLayoutSlashMenu' },
+    ]),
   ];
 };
 
@@ -183,9 +199,10 @@ export const saveChatShortcutsCAS = async (nextMap, deps = {}) => {
   return { ok: false, error: String(lastErr?.message || lastErr || 'write failed') };
 };
 
-export const applyComposerKeyBindings = (view, cx, map, ver = 0) => {
+export const applyComposerKeyBindings = (view, cx, map, ver = 0, { isMac = false } = {}) => {
+  const resolvedMac = typeof isMac === 'function' ? Boolean(isMac()) : Boolean(isMac);
   const bindOnce = () => {
-    for (const b of buildComposerBindings(map)) {
+    for (const b of buildComposerBindings(map, { isMac: resolvedMac })) {
       try { cx.bind_keys([b]); } catch (err) { if (!err) throw err; }
     }
   };
@@ -195,20 +212,51 @@ export const applyComposerKeyBindings = (view, cx, map, ver = 0) => {
   cx?.timer?.after?.(1300, bindOnce);
 };
 
-export const syncComposerShortcuts = (view, cx, sharedFn) => {
+export const syncComposerShortcuts = (view, cx, sharedFn, opts = {}) => {
   const st = sharedFn?.(SHORTCUTS_KEY);
   if (st?.ver && st.ver !== view.appliedKeysVer && st.map) {
-    applyComposerKeyBindings(view, cx, st.map, st.ver);
+    applyComposerKeyBindings(view, cx, st.map, st.ver, opts);
   }
+};
+
+export const keepComposerKeyBindings = (view, cx, deps = {}) => {
+  if (deps.checking?.() || !deps.watchFolder || view._watchingKeysFile) return;
+  view._watchingKeysFile = true;
+  cx.spawn(async (loopCx) => {
+    const rawDir = String(deps.home ?? deps.appHome?.() ?? '').replace(/[\\/]+$/, '');
+    if (!rawDir) return;
+    let dir = rawDir;
+    if (deps.exec && !/^[A-Za-z]:/.test(rawDir)) {
+      const r = await deps.exec('/bin/pwd', ['-P'], { cwd: rawDir }).catch(() => null);
+      if (r?.code === 0 && r.stdout?.trim()) dir = r.stdout.trim();
+    }
+    const keysPath = `${dir}/keys.json`;
+    for (;;) {
+      let changed;
+      try {
+        changed = await deps.watchFolder(dir);
+      } catch {
+        if (loopCx.sleep) await loopCx.sleep(5000);
+        else break;
+        continue;
+      }
+      if (!Array.isArray(changed)) continue;
+      if (changed.some((p) => p === keysPath || p === dir || String(p || '').endsWith('/keys.json') || String(p || '').endsWith('\\keys.json'))) {
+        const curMap = deps.shared?.(SHORTCUTS_KEY)?.map || defaultShortcutMap();
+        applyComposerKeyBindings(view, loopCx, curMap, 0, { isMac: deps.isMac });
+      }
+    }
+  });
 };
 
 export const hydrateChatShortcuts = (view, cx, deps = {}) => {
   if (deps.checking?.()) return;
-  cx.spawn(async (cx) => {
+  keepComposerKeyBindings(view, cx, deps);
+  cx.spawn(async (nextCx) => {
     const st = await readKeysState(deps).catch(() => null);
-    if (!st || st.broken) return;
+    const map = (!st || st.broken) ? defaultShortcutMap() : st.map;
     const ver = Date.now();
-    deps.setShared?.(SHORTCUTS_KEY, { ver, map: st.map });
-    applyComposerKeyBindings(view, cx, st.map, ver);
+    deps.setShared?.(SHORTCUTS_KEY, { ver, map });
+    applyComposerKeyBindings(view, nextCx, map, ver, { isMac: deps.isMac });
   });
 };

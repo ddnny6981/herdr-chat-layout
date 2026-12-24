@@ -47,14 +47,19 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
         }
         view?.selectItem?.(e.live, false, cx);
       };
-      return h_flex().id(e.id).h(24).px(7).gap(5).items_center().rounded(6).max_w(136).flex_shrink(0)
+      return h_flex().id(e.id).h(26).px(6).gap(5).items_center().rounded(6).max_w(132).flex_shrink(0)
         .overflow_hidden().cursor_pointer().bg(baseBg).border(1).border_color(baseBd)
         .hover((st) => st.bg(e.active ? t.selected : t.hover).border_color(t.accent))
-        .on_mouse_down('left', stopDrag)
+        .on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag)
         .on_click(onClick)
-        .when(isDori, (el) => el.child(botAvatar(e.avatarRel, 15, '✦', t)))
-        .when(!isDori, (el) => el.child(dot(e.status, t)))
-        .child(div().min_w(0).truncate().text_size(11).font_medium()
+        .when(isDori, (el) => el.child(botAvatar(e.avatarRel, 16, '✦', t)))
+        .when(!isDori, (el) => el
+          .child(h_flex().size(18).rounded(4).flex_shrink(0).items_center().justify_center()
+            .bg(e.active ? alpha(t.accent, 0.24) : t.raised)
+            .text_size(9).font_semibold().text_color(e.active ? t.accent : t.foreground)
+            .child(e.monogram || '#'))
+          .child(dot(e.status, t)))
+        .child(div().min_w(0).truncate().text_size(10.5).font_medium()
           .text_color(e.active || isDori ? t.foreground : t.muted).child(e.label))
         .when(isDori && e.status === 'working', (el) => el.child(dot('working', t)));
     }));

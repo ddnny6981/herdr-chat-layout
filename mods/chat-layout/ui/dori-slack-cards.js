@@ -55,8 +55,11 @@ const buildReplyRef = (tn, fallback = null) => tn?.replyRef || fallback || {
   source: tn?.source || 'slack',
   sourceKind: tn?.sourceKind || '',
   channel: tn?.channel || '',
+  channelName: tn?.channelName || tn?.channel || '',
   thread: tn?.thread || '',
+  threadTime: tn?.threadTime || '',
   sender: tn?.sender || '',
+  senderName: tn?.senderName || tn?.sender || '',
   preview: String(tn?.text || '').replace(/\s+/g, ' ').trim().slice(0, 72),
 };
 
@@ -71,13 +74,17 @@ export const renderSlackMsgCard = (view, tn, idx, t, fullMarkdown = false) => {
   const tKey = doriTurnThreadKey(tn);
   const ref = buildReplyRef(tn);
   const hhmm = shortTimeHHMM(tn.at);
+  const chDisp = tn.channelName || tn.channel || '';
+  const thDisp = tn.threadTime ? `${tn.threadTime} 스레드` : (tn.thread ? `#${String(tn.thread).slice(-6)}` : '');
+  const authorDisp = tn.role === 'agent' ? (tn.model || 'Bot') : (tn.senderName ? `@${tn.senderName}` : (tn.model || tn.sender || tn.role));
   return v_flex().id(`dori-sb-msg-${idx}`).w_full().min_w(0).p(8).gap(5).rounded(7)
     .bg(tn.role === 'agent' ? alpha(t.accent, 0.08) : t.surface)
     .border(1).border_color(tn.role === 'agent' ? alpha(t.accent, 0.35) : t.border)
-    .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+    .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
       .child(badge(srcLabel, t, tn.external))
-      .when(Boolean(tn.channel), (e) => e.child(badge(tn.channel, t, false)))
-      .child(div().min_w(0).truncate().text_size(10).font_semibold().text_color(t.foreground).child(tn.model || tn.sender || tn.role))
+      .when(Boolean(chDisp), (e) => e.child(badge(chDisp, t, false)))
+      .when(Boolean(thDisp), (e) => e.child(badge(thDisp, t, false)))
+      .child(div().min_w(0).truncate().text_size(10).font_semibold().text_color(t.foreground).child(authorDisp))
       .child(div().flex_1())
       .when(Boolean(hhmm), (e) => e.child(div().text_size(9).text_color(t.dim).child(hhmm)))
       .child(div().id(`dori-sb-copy-${idx}`).px(4).py(1).rounded(4).cursor_pointer().text_size(9)
@@ -105,16 +112,19 @@ export const renderSlackMsgCard = (view, tn, idx, t, fullMarkdown = false) => {
 
 export const renderThreadRow = (view, th, idx, t) => {
   const hhmm = shortTimeHHMM(th.lastAt);
+  const chDisp = th.channelDisplay || th.channel || '';
+  const thMeta = [th.threadDisplay ? `${th.threadDisplay} 스레드` : '', (th.rootAuthor || th.senderName) ? `@${th.rootAuthor || th.senderName}` : ''].filter(Boolean).join(' · ');
   return v_flex().id(`dori-sb-tr-${idx}`).w_full().min_w(0).p(8).gap(5).rounded(7).cursor_pointer()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).hover((s) => s.border_color(t.accent).bg(t.hover))
     .on_click((_ev, nextCx) => { view.doriSbThreadKey = th.key; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify(); })
-    .child(h_flex().w_full().min_w(0).gap(5).items_center()
+    .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
       .child(badge(th.sourceLabel || th.source, t, true))
-      .when(Boolean(th.channel), (e) => e.child(badge(th.channel, t, false)))
+      .when(Boolean(chDisp), (e) => e.child(badge(chDisp, t, false)))
+      .when(Boolean(thMeta), (e) => e.child(div().min_w(0).truncate().text_size(9.5).text_color(t.accent).child(thMeta)))
       .child(badge(`${th.count}건`, t, false))
       .child(div().flex_1())
       .when(Boolean(hhmm), (e) => e.child(div().text_size(9).text_color(t.dim).child(hhmm))))
-    .child(div().w_full().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(`# ${th.topic}`))
+    .child(div().w_full().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(th.topic))
     .child(h_flex().gap(4).items_center().flex_wrap()
       .child(miniAct(`dori-tr-disc-${idx}`, '↩ 논의', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...th.replyRef, mode: 'discuss' } }); nextCx.notify();

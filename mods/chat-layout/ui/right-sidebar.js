@@ -10,6 +10,7 @@ import { badge, dot } from './primitives.js';
 import { renderConfigPanel } from './config-panel.js';
 import { renderDiffPanel } from './diff-panel.js';
 import { renderDoriOverviewPanel, renderDoriSlackPanel } from './dori-sidebar-panel.js';
+import { renderGitPanel } from './git-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
@@ -129,6 +130,7 @@ export const renderRightSidebar = (ctx) => {
     view.swarmSelectedWorker = null;
     view.subSelectedWorker = null;
     view.diffState = null;
+    view.gitState = null;
     view.configState = null;
     view.overviewModelsOpen = false;
     view.overviewCfgOpen = false;
@@ -187,6 +189,7 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('subagents', searching ? `Sub ${subFiltered}` : `Sub ${subTotal}`))
       .when(showSwarmTab, (s) => s.child(tabBtn('swarm', searching ? `Sw ${swMatch}` : (swLive > 0 ? `Sw ${swLive}` : 'Swarm'))))
       .child(tabBtn('diff', 'Diff'))
+      .child(tabBtn('git', 'Git'))
       .child(tabBtn('config', '⚙')))
     .child(div().flex_1())
     .child(h_flex().id('rs-close').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
@@ -219,26 +222,22 @@ export const renderRightSidebar = (ctx) => {
       .child(div().flex_1().min_h(0).w_full().child(renderArtifactViewer(ctx, true)));
   }
 
-  const scrollId = activeTab === 'slack' ? 'sb-dori-slack-scroll' : (activeTab === 'overview' ? 'sb-overview-scroll' : (activeTab === 'todos' ? 'sb-todos-scroll' : (activeTab === 'subagents' ? 'sb-subs-scroll' : (activeTab === 'diff' ? 'sb-diff-scroll' : (activeTab === 'config' ? 'sb-config-scroll' : 'sb-swarm-scroll')))));
+  const scrollId = `sb-${activeTab}-scroll`;
   const body = isDori
-    ? (activeTab === 'slack'
-      ? renderDoriSlackPanel(view, insp, t, q, cx)
-      : renderDoriOverviewPanel(view, insp, artItems, t, q, cx))
+    ? (activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx) : renderDoriOverviewPanel(view, insp, artItems, t, q, cx))
     : activeTab === 'overview'
-    ? (view.subSelectedWorker
-      ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
-      : renderOverviewPanel(view, insp, artItems, artFilter, t, q, cx))
-    : activeTab === 'todos'
-    ? renderTodoPanel(insp, t, q)
-    : activeTab === 'subagents'
       ? (view.subSelectedWorker
         ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
-        : renderSubagentsPanel(view, insp, t, q))
-      : activeTab === 'diff'
-        ? renderDiffPanel(view, insp, t, q, cx)
-        : activeTab === 'config'
-          ? renderConfigPanel(view, insp, t, q, cx)
-          : renderSwarmDrawer(insp, t, true, q, view);
+        : renderOverviewPanel(view, insp, artItems, artFilter, t, q, cx))
+      : activeTab === 'todos' ? renderTodoPanel(insp, t, q)
+      : activeTab === 'subagents'
+        ? (view.subSelectedWorker
+          ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
+          : renderSubagentsPanel(view, insp, t, q))
+        : activeTab === 'diff' ? renderDiffPanel(view, insp, t, q, cx)
+        : activeTab === 'git' ? renderGitPanel(view, insp, t, q, cx)
+        : activeTab === 'config' ? renderConfigPanel(view, insp, t, q, cx)
+        : renderSwarmDrawer(insp, t, true, q, view);
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .child(tabBar)

@@ -3,8 +3,10 @@ import test from 'node:test';
 import {
   VERBOSE_KEY,
   buildChannelItems,
+  filterNavigableAgents,
   hasLiveAnchoredParent,
   isRealAgent,
+  resolveActiveTarget,
   resolveTargetItem,
   resolveVerboseMode,
   shouldTriggerTargetSync,
@@ -133,4 +135,11 @@ test('hasLiveAnchoredParent hides live children from wrapper spaces and restores
   const wRes = buildChannelItems(spWt, allPanes, allAgents, afterParentExit);
   assert.deepEqual(wRes.tabItems.map((x) => x.address), ['host-a/t2']);
   assert.deepEqual(wRes.subItems.map((x) => x.address), ['host-a/t3']);
+
+  assert.deepEqual(filterNavigableAgents(allAgents, allPanes, liveTerms).map((a) => a.address), ['host-a/t1']);
+  assert.deepEqual(filterNavigableAgents(allAgents, allPanes, afterParentExit).map((a) => a.address), ['host-a/t2']);
+
+  const paneMap = new Map(allPanes.map((p) => [p.pane, p]));
+  const crossSpaceTarget = resolveActiveTarget(spWt, [{ address: 'host-a/t9', tabId: 'tb-w', isAgent: true }], allAgents, paneMap, 'host-a/t1', null, null, null);
+  assert.equal(crossSpaceTarget?.address, 'host-a/t9');
 });

@@ -4,21 +4,24 @@ import {
 import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
 } from './artifact-sync.js';
-import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren, describeAgent,
-  describeSubTerminal, findNode, isRealAgent, resolveActiveTarget, resolveTargetItem, wantsTerminalView,
+import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren,
+  describeSubTerminal, findNode, resolveActiveTarget, wantsTerminalView,
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
-import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
+import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { emitFeedPulse } from './feed-sync.js';
 import { nowHHMM } from './format.js';
 import { extractImages, mergeTurnMedia } from './media.js';
+import {
+  activeSpace, selectTabByIndex as runSelectTabByIndex, stepAgentTarget as runStepAgent,
+  stepSpaceTarget as runStepSpace, stepTabTarget as runStepTab, syncExternalSpaceTab as runSyncSpaceTab,
+} from './nav-controller.js';
 import { parseScreenTranscript } from './transcript.js';
 import { detectProvider, mergeProviderState, probeProvider } from '../providers/index.js';
 
-export { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync };
+export { activeSpace, getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync };
 
 export const isHidden = (id) => Boolean(findNode(layout(), id)?.hidden);
-export const activeSpace = () => spaces().find((s) => s.active);
 
 export const getOverrides = () => {
   const v = shared(VIEW_OVERRIDE_KEY);
@@ -117,50 +120,11 @@ export const toggleExclusiveView = (view, cx) => {
   setExplicitView(view, !isHidden('feed') ? 'terminal' : 'chat', cx);
 };
 
-export const stepAgentTarget = (view, cx, delta) => {
-  const paneMap = new Map(panes().map((p) => [p.pane, p]));
-  const agentItems = agents().filter(isRealAgent).map((a) => describeAgent(a, paneMap));
-  const doriInfo = shared(DORI_INFO_KEY);
-  const doriTarget = doriInfo?.detected ? makeDoriTarget(doriInfo) : null;
-  const item = pickNextAgentTarget(agentItems, doriTarget, getCurrentTarget()?.address, delta);
-  if (!item) return;
-  setShared(TARGET_KEY, item.address);
-  if (!item.isDori) {
-    if (item.spaceId) run('space.select', { id: item.spaceId });
-    if (item.tabId) run('tab.select', { id: item.tabId });
-  }
-  applyTargetView(view, item, cx);
-  cx.notify();
-};
-
-export const stepSpaceTarget = (view, cx, delta) => {
-  const sp = spaces();
-  if (!sp.length) return;
-  const idx = sp.findIndex((s) => s.active);
-  const nextSpace = sp[idx === -1 ? 0 : (idx + delta + sp.length) % sp.length];
-  run('space.select', { id: nextSpace.id });
-  const { allItems } = buildChannelItems(nextSpace, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  const tab = (nextSpace.tabs || []).find((tb) => tb.active);
-  const item = (tab && allItems.find((it) => !it.isSubAgent && it.tabId === tab.id)) || allItems.find((it) => it.isAgent) || allItems[0];
-  if (item) {
-    setShared(TARGET_KEY, item.address);
-    applyTargetView(view, item, cx);
-  }
-  cx.notify();
-};
-
-export const stepTabTarget = (view, cx, delta) => {
-  const ch = activeSpace();
-  const { allItems } = buildChannelItems(ch, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  if (!allItems.length) return;
-  const cur = resolveTargetItem(ch, allItems, shared(TARGET_KEY), focused()?.terminal);
-  const idx = cur ? allItems.findIndex((it) => it.address === cur.address) : -1;
-  const next = allItems[idx === -1 ? 0 : (idx + delta + allItems.length) % allItems.length];
-  setShared(TARGET_KEY, next.address);
-  if (next.tabId) run('tab.select', { id: next.tabId });
-  applyTargetView(view, next, cx);
-  cx.notify();
-};
+export const stepAgentTarget = (view, cx, delta) => runStepAgent(view, cx, delta, applyTargetView, getCurrentTarget);
+export const stepSpaceTarget = (view, cx, delta) => runStepSpace(view, cx, delta, applyTargetView);
+export const stepTabTarget = (view, cx, delta) => runStepTab(view, cx, delta, applyTargetView);
+export const selectTabByIndex = (view, cx, index1Based) => runSelectTabByIndex(view, cx, index1Based, applyTargetView);
+export const syncExternalSpaceTab = (view, cx) => runSyncSpaceTab(view, cx, applyTargetView);
 
 export const ensureTurnImages = (view, cx, turns, address) => {
   if (checking() || !turns?.length || !address) return;

@@ -6,6 +6,7 @@ import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, baseName, todoGlyph } from '../lib/format.js';
 import { IMG_EXT_RE } from '../lib/media.js';
 import { applyAgentConfigPatch, ensureAgentConfigLoaded, openRawConfigPicker } from './config-panel.js';
+import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
 import { badge, dot } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
 import { openImageModal } from './viewers.js';
@@ -89,9 +90,14 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
   if (cx && provider !== 'generic' && (!view.configState || view.configState.key !== cfgKey)) {
     ensureAgentConfigLoaded(view, insp, cx, false);
   }
+  const gitKey = `${insp?.machine || 'local'}|${String(insp?.cwd || insp?.folder || '').trim()}`;
+  if (cx && (insp?.cwd || insp?.folder) && (!view.gitState || view.gitState.key !== gitKey)) {
+    ensureWorkspaceGitLoaded(view, insp, cx, false);
+  }
   const summary = buildOverviewSummary({
     artItems, insp, query, artFilter,
     configFields: view.configState?.data?.fields || [],
+    gitData: view.gitState?.data || null,
   });
   const openWorkerInOverview = (w, nextCx) => {
     if (!w?.conversationId) return;
@@ -213,6 +219,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
               .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(b.preview || b.text || ''))
           ))));
     })
+    .when(summary.git.visible, (e) => e.child(renderOverviewGitCard(view, summary.git, t)))
     .when(summary.artifacts.visible, (e) => e.child(
       v_flex().w_full().min_w(0).p(9).gap(4).rounded(8).bg(t.surface).border(1).border_color(t.border)
         .child(secHeader('ov-jump-arts', '📄 아티팩트 & 이미지', `${summary.artifacts.total}`, 'artifacts', 'Art 탭 →', t))

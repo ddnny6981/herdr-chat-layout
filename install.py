@@ -76,6 +76,13 @@ def make_backup(app_home: Path, backup_dir: Path) -> dict[str, dict[str, object]
     return manifest
 
 
+def read_version(repo_dir: Path) -> str:
+    v_file = repo_dir / "VERSION"
+    if v_file.is_file():
+        return v_file.read_text(encoding="utf-8").strip() or "0.0.1"
+    return "0.0.1"
+
+
 def merge_keys(keys_path: Path, patch_path: Path) -> None:
     with patch_path.open("r", encoding="utf-8") as fh:
         patch = json.load(fh)
@@ -86,6 +93,8 @@ def merge_keys(keys_path: Path, patch_path: Path) -> None:
         data = {}
     if not isinstance(data, dict):
         raise SystemExit(f"Expected JSON object in {keys_path}")
+    if keys_path.exists() and data.get("layout:chat") == patch["layout:chat"]:
+        return
     data["layout:chat"] = patch["layout:chat"]
     with keys_path.open("w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
@@ -179,8 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     elif not herdr_bin:
         check_status = "no-binary"
 
+    version = read_version(repo_dir)
     summary = {
         "ok": True,
+        "version": version,
         "app_home": str(app_home),
         "herdr_app": herdr_bin,
         "backup_dir": str(backup_dir),
@@ -195,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if check_output:
             print(check_output)
-        print(f"Installed herdr-chat-layout into {app_home} ({file_count} files)")
+        print(f"Installed herdr-chat-layout v{version} into {app_home} ({file_count} files)")
         print(f"Backup saved to: {backup_dir}")
         print(f"Rollback anytime with: {sys.executable} {standalone_rollback}")
     return 0

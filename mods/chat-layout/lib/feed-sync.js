@@ -1,9 +1,22 @@
 import { checking, setShared, shared } from 'herdr';
 import { publishSessionArtifacts } from './artifact-sync.js';
-import { DORI_ACTION_KEY, REFRESH_PULSE_KEY, shouldTriggerTargetSync } from './channels.js';
+import { COMPOSER_INSERT_KEY, DORI_ACTION_KEY, REFRESH_PULSE_KEY, shouldTriggerTargetSync } from './channels.js';
 import { applyPendingDoriAction } from './dori-threads.js';
-import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear } from './draft-sync.js';
+import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveDraft } from './draft-sync.js';
 import { detectProvider } from '../providers/index.js';
+
+const applyPendingComposerInsert = (view, cx, activeTarget, req) => {
+  if (!req?.seq || req.seq === view.lastComposerInsertSeq || !req.text) return;
+  if (req.addr && activeTarget?.address && req.addr !== activeTarget.address) return;
+  view.lastComposerInsertSeq = req.seq;
+  const cur = String(view.draft || '');
+  const next = cur.trim() ? `${cur.trimEnd()} ${req.text} ` : `${req.text} `;
+  view.syncingDraft = true;
+  try { view.ta?.set_value?.(next); } finally { view.syncingDraft = false; }
+  updateActiveDraft(view, activeTarget?.address, next, { setShared });
+  if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
+  else view.focusComposer?.(cx, true);
+};
 
 export const emitFeedPulse = (addr = '', { focus = false } = {}) => {
   setShared(REFRESH_PULSE_KEY, {
@@ -16,6 +29,7 @@ export const emitFeedPulse = (addr = '', { focus = false } = {}) => {
 export const syncFeedOnRender = (view, cx, activeTarget) => {
   if (checking() || !activeTarget?.address) return;
   applyPendingDoriAction(view, cx, activeTarget, shared(DORI_ACTION_KEY));
+  applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
   const prevAddr = view.lastRenderedAddr;
   const d = shouldTriggerTargetSync({
     activeAddr: activeTarget.address,

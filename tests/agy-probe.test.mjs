@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -173,6 +174,61 @@ test('agy_probe resolves workspace via space_hint when terminal cwd is $HOME wit
 
     const miss = execFileSync('python3', ['-B', PROBE, otherProj, 't2', '', '', 'demo-app'], { env, encoding: 'utf8' }).trim();
     assert.equal(miss, 'null');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('agy_probe falls back to settings.json, agy-usage cache, activeTodoPreview, and inferred git repo when statusLine is disabled', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-nostatusline-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const repo = path.join(tmp, 'workspace', 'sample-repo');
+    const surface = path.join(tmp, 'surface');
+    const convId = 'conv-nosl-1';
+    const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+    const logs = path.join(agyDir, 'brain', convId, '.system_generated', 'logs');
+    const sdir = path.join(surface, crypto.createHash('sha256').update(convId).digest('hex').slice(0, 24));
+    fs.mkdirSync(logs, { recursive: true });
+    fs.mkdirSync(path.join(agyDir, 'cache'), { recursive: true });
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    fs.mkdirSync(sdir, { recursive: true });
+    fs.writeFileSync(path.join(repo, 'README.md'), '# Sample\n');
+    fs.writeFileSync(path.join(agyDir, 'settings.json'), JSON.stringify({
+      model: 'Gemini Carbon (High)',
+      agentMode: 'accept-edits',
+      statusLine: { enabled: false },
+    }));
+    fs.writeFileSync(path.join(agyDir, 'cache', 'agy-usage.json'), JSON.stringify({
+      ts: Date.now() / 1000,
+      quota: { 'gemini-5h': { remaining_fraction: 0.91, reset_time: '2099-01-01T00:00:00Z', reset_in_seconds: 1800 } },
+    }));
+    fs.writeFileSync(path.join(sdir, 'resume_state.json'), JSON.stringify({ lastParentPid: 4242 }));
+    fs.writeFileSync(path.join(sdir, 'active_keyword.json'), JSON.stringify({ convId, cwd: home, keywords: ['ulw'], ts: Date.now() / 1000 }));
+    fs.writeFileSync(path.join(sdir, 'ultrawork_armed.json'), JSON.stringify({ armed: true }));
+    const recs = [
+      { step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'Inspect repo' },
+      {
+        step_index: 2,
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [
+          { name: 'read_file', args: { Path: JSON.stringify(path.join(repo, 'README.md')) } },
+          { name: 'update_steps', args: { steps: JSON.stringify([{ title: 'Verify bottom statusbar', status: 'in_progress' }]) } },
+        ],
+        content: 'Checked file.',
+      },
+    ];
+    fs.writeFileSync(path.join(logs, 'transcript.jsonl'), recs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const env = { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: surface };
+    const out = JSON.parse(execFileSync('python3', ['-B', PROBE, home, 't9', '4242', '0'], { env, encoding: 'utf8' }));
+    assert.equal(out.model, 'Gemini Carbon (High)');
+    assert.equal(out.cycleMode, 'accept-edits');
+    assert.equal(out.quotas[0].label, 'G5h');
+    assert.equal(out.quotas[0].pct, 91);
+    assert.equal(out.ulwArmed, true);
+    assert.deepEqual(out.keywords, ['ULW']);
+    assert.equal(out.activeTodoPreview, 'Verify bottom statusbar');
+    assert.equal(out.resolvedCwd, repo);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -128,12 +128,15 @@ export const runSendMessage = (view, target, cx) => {
     openConfigPanel(cx);
     return;
   }
+  const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);
   view.sending = true;
+  cx.timer?.after?.(10000, (wCx) => {
+    if (view.sending && view._sendSeq === sendToken) { view.sending = false; wCx.notify(); }
+  });
   view.forceRefreshUntil = Date.now() + 8000;
   setShared(TARGET_KEY, target.address);
   const replyTarget = target.isDori ? resolveEffectiveDoriReplyTarget(view, view.transcripts.get(target.address)?.turns || [], formatDoriSourceLabel) : null;
-  const forceSend = Boolean(view.answerDrafts?.has?.(target.address));
-  view.answerDrafts.delete(target.address);
+  view.answerDrafts?.delete?.(target.address);
   const entry = makeSentEntry(view.nextMsgId++, target, text, files);
   view.sent.set(target.address, [...(view.sent.get(target.address) || []).slice(-9), entry]);
   cx.notify();
@@ -142,7 +145,7 @@ export const runSendMessage = (view, target, cx) => {
     try {
       const res = target.isDori
         ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget)
-        : await uploadAndSend(target, text, files, entry, { force: forceSend });
+        : await uploadAndSend(target, text, files, entry, { force: true });
       if (target.isDori) {
         entry.status = res.ok ? 'sent' : 'error';
         entry.error = res.error || null;

@@ -262,12 +262,9 @@ def main():
     bot_label = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3].strip() else "Dori"
     tp, tp_full = find_lead_transcript()
     external = parse_external_turns(tp, tp_full, bot_label)
-    payload = {
-        "inbound": tail_lines(inbox, 40),
-        "outbox": tail_lines(outbox, 60),
-        "external": external,
-    }
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False))
+    if "enrich_external_turns" in globals():
+        external = globals()["enrich_external_turns"](external)
+    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 40), "outbox": tail_lines(outbox, 60), "external": external}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

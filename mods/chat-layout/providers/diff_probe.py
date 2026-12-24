@@ -9,7 +9,7 @@ MAX_DIFF_BYTES = 65536
 def _git(cwd, args):
     try:
         p = subprocess.run(
-            ["git", *args],
+            ["git", "-c", "core.quotepath=false", *args],
             cwd=cwd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

@@ -12,6 +12,7 @@ export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
 export const VERBOSE_KEY = 'chat-layout.verbose';
 export const DORI_FEED_KEY = 'chat-layout.dori-feed';
 export const DORI_ACTION_KEY = 'chat-layout.dori-action';
+export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert';
 
 export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
 
@@ -147,6 +148,14 @@ export const hasLiveAnchoredParent = (address, termByAddr, paneTermSet, agentAdd
   return false;
 };
 
+export const filterNavigableAgents = (allAgents = [], allPanes = [], liveTerminals = []) => {
+  const termByAddr = new Map((liveTerminals || []).map((tm) => [tm.address, tm]));
+  const real = (allAgents || []).filter((a) => isRealAgent(a) && (termByAddr.size === 0 || termByAddr.has(a?.address)));
+  const paneTermSet = new Set((allPanes || []).map((p) => p?.terminal).filter(Boolean));
+  const agentAddrSet = new Set(real.map((a) => a?.address).filter(Boolean));
+  return real.filter((a) => !hasLiveAnchoredParent(a?.address, termByAddr, paneTermSet, agentAddrSet));
+};
+
 export const collectLiveChildren = (parentAddr, liveTerminals, seen = new Set()) => {
   const out = [];
   for (const tm of liveTerminals) {
@@ -218,7 +227,9 @@ export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, saved
   }
   if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
     const orphan = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
-    if (orphan) return describeAgent(orphan, paneMap || new Map());
+    if (orphan && !orphan.space && (!orphan.pane || !paneMap?.has(orphan.pane))) {
+      return describeAgent(orphan, paneMap || new Map());
+    }
   }
   return resolveTargetItem(channel, allItems, savedAddr, focusedTerm);
 };

@@ -1,6 +1,7 @@
 import {
   filterArtifactItems, filterSubagentItems, filterSwarmState, filterTodoItems,
 } from './artifact-state.js';
+import { summarizeGitOverview } from './git-state.js';
 
 export const filterConfigFields = (fields = [], query = '') => {
   const list = Array.isArray(fields) ? fields : [];
@@ -13,7 +14,7 @@ export const filterConfigFields = (fields = [], query = '') => {
 };
 
 export const buildOverviewSummary = ({
-  artItems = [], insp = {}, query = '', artFilter = 'all', configFields = [], limits = {},
+  artItems = [], insp = {}, query = '', artFilter = 'all', configFields = [], gitData = null, limits = {},
 } = {}) => {
   const q = String(query || '').trim();
   const qLow = q.toLowerCase();
@@ -36,17 +37,19 @@ export const buildOverviewSummary = ({
   const swFiltered = insp?.swarm ? filterSwarmState(insp.swarm, q) : null;
   const swBoardDesc = swFiltered ? [...(swFiltered.recentBoard || [])].reverse() : [];
   const artFiltered = filterArtifactItems(artItems, q, artFilter);
+  const gitSummary = summarizeGitOverview(gitData, q);
 
   const hasConfigMatch = cfgFiltered.length > 0;
   const hasTodoMatch = goalMatch || planMatch || todosFiltered.length > 0;
   const hasSubMatch = liveSubsFiltered.length > 0 || recentSubsFiltered.length > 0;
   const hasSwarmMatch = Boolean(swFiltered && swFiltered.matchCount > 0);
   const hasArtMatch = artFiltered.length > 0;
+  const hasGitMatch = Boolean(gitSummary.isRepo && gitSummary.hasMatch);
 
   return {
     searching,
     excludedTabs: ['diff'],
-    hasAnyMatch: !searching || hasConfigMatch || hasTodoMatch || hasSubMatch || hasSwarmMatch || hasArtMatch,
+    hasAnyMatch: !searching || hasConfigMatch || hasTodoMatch || hasSubMatch || hasSwarmMatch || hasArtMatch || hasGitMatch,
     config: {
       visible: !searching ? insp?.provider !== 'generic' : hasConfigMatch,
       fields: cfgFiltered,
@@ -77,6 +80,10 @@ export const buildOverviewSummary = ({
       board: swBoardDesc.slice(0, maxSwarmBoard),
       boardTotal: swFiltered?.boardTotal || swBoardDesc.length,
       matchCount: swFiltered?.matchCount || 0,
+    },
+    git: {
+      visible: !searching ? Boolean(insp?.cwd || insp?.folder) : hasGitMatch,
+      ...gitSummary,
     },
     artifacts: {
       visible: !searching || hasArtMatch,

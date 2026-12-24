@@ -50,16 +50,19 @@ export const mapKeyEventToHcKey = (e) => {
 
 export const BLOCKED_SEND_ERR_RE = /blocked|dialog|prompt|draft|waiting|unfinished|busy/i;
 
-export const sendWithForceRetry = async (hcFn, address, payload, { force = false, status = '' } = {}) => {
+export const sendWithForceRetry = async (hcFn, address, payload, { force = false, status = '', sleepFn = null, timeoutMs = 1500 } = {}) => {
   const useForceFirst = Boolean(force || status === 'blocked');
   const firstArgs = useForceFirst ? ['send', '--force', address, payload] : ['send', address, payload];
-  const res = await hcFn(firstArgs);
-  if (res.code === 0 || useForceFirst) return res;
-  const errText = (res.stderr || res.stdout || '').trim();
+  const first = !useForceFirst && typeof sleepFn === 'function' && timeoutMs > 0
+    ? await Promise.race([hcFn(firstArgs), sleepFn(timeoutMs).then(() => ({ __timeout: true }))])
+    : await hcFn(firstArgs);
+  if (first?.__timeout) return hcFn(['send', '--force', address, payload]);
+  if (first.code === 0 || useForceFirst) return first;
+  const errText = (first.stderr || first.stdout || '').trim();
   if (!errText || BLOCKED_SEND_ERR_RE.test(errText)) {
     return hcFn(['send', '--force', address, payload]);
   }
-  return res;
+  return first;
 };
 
 export const stepDelayMs = (target) => (target?.address?.includes('/') ? 320 : 180);

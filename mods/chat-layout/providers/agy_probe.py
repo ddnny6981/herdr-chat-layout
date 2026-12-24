@@ -1,14 +1,8 @@
-import hashlib
-import json
-import os
-import re
-import sys
-import tempfile
-import time
+import hashlib, json, os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from agy_swarm import collect_swarm
-from agy_transcript import IMG_EXTS, parse_steps, reduce_transcript
+from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transcript
 
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
 MD_EXTS = (".md", ".txt", ".json")
@@ -119,7 +113,9 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
 
 def collect_quotas(agy_dir, sl, now):
     quotas = []
-    qsrc = (sl.get("quota") if isinstance(sl.get("quota"), dict) else None) or (read_json(os.path.join(agy_dir, "cache", "agy-usage.json")) or {}).get("quota")
+    cache_u = read_json(os.path.join(agy_dir, "cache", "agy-usage.json")) or {}
+    use_cache = float(cache_u.get("ts") or 0) >= float(sl.get("ts") or 0) and isinstance(cache_u.get("quota"), dict)
+    qsrc = cache_u.get("quota") if use_cache else ((sl.get("quota") if isinstance(sl.get("quota"), dict) else None) or cache_u.get("quota"))
     if isinstance(qsrc, dict):
         for k, lbl in (("gemini-5h", "G5h"), ("gemini-weekly", "G7d"), ("3p-5h", "3P5h"), ("3p-weekly", "3P7d")):
             b = qsrc.get(k)
@@ -212,6 +208,26 @@ def collect_workspace(cwd_arg, conv_id, home, now):
     return goal, plan, dags, mem
 
 
+def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
+    tp, fb = os.path.join(brain_dir, ".system_generated", "logs", "transcript.jsonl"), ""
+    pat = re.compile(r"([A-Za-z]:[\\/][^\s\"'<>|*?,;()]+|/(?!dev/|proc/|sys/)[^\s\"'<>|*?:,;()]+/[^\s\"'<>|*?:,;()]+)")
+    for raw in reversed(read_tail_lines(tp, 524288)[-120:]):
+        clean = re.sub(r'\\[nrt"]', " ", raw.decode("utf-8", "replace")).replace("\\\\", "\\")
+        for m in reversed(list(pat.finditer(clean))):
+            cand = m.group(1).rstrip(".,;:)]}'\"\\")
+            cur = cand if os.path.isdir(cand) else os.path.dirname(cand)
+            for _ in range(10):
+                if not cur or real(cur) == home_norm or os.path.dirname(cur) == cur or ".omo" in cur.replace("\\", "/").split("/"):
+                    break
+                if os.path.exists(os.path.join(cur, ".git")):
+                    if not space_hint or os.path.basename(cur.rstrip("\\/")).lower() == space_hint:
+                        return cur
+                    fb = fb or cur
+                    break
+                cur = os.path.dirname(cur)
+    return fb
+
+
 def main():
     cwd_arg, bare_addr = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else "")
     space_hint = (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
@@ -225,17 +241,19 @@ def main():
     agy_dir = os.path.join(home, ".gemini", "antigravity-cli")
     surface_base = os.environ.get("OMO_SURFACE_BASE", "").strip() or os.path.join(tempfile.gettempdir(), "omo-native-surface")
     sl = read_json(os.path.join(agy_dir, "statusline-last.json")) or {}
+    cfg = read_json(os.path.join(agy_dir, "settings.json")) or {}
     conv_id, conv_source, res_cwd = resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid, created_s, home_norm, space_hint)
     if not conv_id:
-        print("null")
-        return
-    eff_cwd = res_cwd or (cwd_arg if cwd_norm and cwd_norm != home_norm else "")
-    sl_ok = bool(sl.get("conversation_id") == conv_id)
+        return print("null")
+    eff_cwd, sl_ok = res_cwd or (cwd_arg if cwd_norm and cwd_norm != home_norm else ""), bool(sl.get("conversation_id") == conv_id)
     cw = sl.get("context_window") if sl_ok and isinstance(sl.get("context_window"), dict) else {}
     ctx_pct = round(float(cw["used_percentage"]), 1) if isinstance(cw.get("used_percentage"), (int, float)) else None
-    model_name = str(sl["model"].get("display_name") or sl["model"].get("id") or "") if sl_ok and isinstance(sl.get("model"), dict) else ""
+    sl_mdl = str(sl["model"].get("display_name") or sl["model"].get("id") or "") if sl_ok and isinstance(sl.get("model"), dict) else ""
+    model_name, cycle_mode = sl_mdl or str(cfg.get("model") or ""), (str(sl.get("cycle_mode") or "") if sl_ok else "") or str(cfg.get("agentMode") or "")
     brain_dir = os.path.join(agy_dir, "brain", conv_id)
     turns, todos, recent_subs, art_paths, pending_prompt = reduce_transcript(brain_dir, model_name)
+    if not eff_cwd or real(eff_cwd) == home_norm:
+        eff_cwd = infer_repo_from_brain(brain_dir, home_norm, space_hint) or eff_cwd
     sdir = os.path.join(surface_base, hashlib.sha256(conv_id.encode("utf-8", "replace")).hexdigest()[:24])
     if todos is None:
         tdoc = read_json(os.path.join(sdir, "active_todos.json")) or {}
@@ -250,7 +268,8 @@ def main():
                 for ln in ((read_json(os.path.join(surface_base, f"_hc_live_{safe_b}.json")) or {}).get("lanes") or []) if safe_b and isinstance(ln, dict) and ln.get("address")]
     goal, plan, dags, mem = collect_workspace(eff_cwd or cwd_arg, conv_id, home, now)
     tl = todos or []
-    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": str(sl.get("cycle_mode") or "") if sl_ok else "", "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
+    act_todo = next((str(x.get("title") or "") for x in tl if isinstance(x, dict) and x.get("status") == "in_progress" and x.get("title")), "")
+    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
 
 
 if __name__ == "__main__":
