@@ -1,5 +1,41 @@
-import { appHome, checking, notify, readTextFile, setShared, writeTextFile } from 'herdr';
-import { APPEARANCE_KEY } from './channels.js';
+import * as fs from 'fs/promises';
+import { appHome, checking, notify, readTextFile, setShared, shared, writeTextFile } from 'herdr';
+import { APPEARANCE_KEY, VERBOSE_KEY, resolveVerboseMode } from './channels.js';
+
+const prefsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/prefs.json`;
+
+export const isVerboseOn = () => resolveVerboseMode(shared(VERBOSE_KEY));
+
+export const hydrateVerboseMode = async () => {
+  if (checking()) return;
+  try {
+    const raw = await readTextFile(prefsFilePath());
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && typeof parsed.verbose === 'boolean' && typeof shared(VERBOSE_KEY) !== 'boolean') {
+      setShared(VERBOSE_KEY, parsed.verbose);
+    }
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) return;
+  }
+};
+
+export const toggleVerboseMode = (cx) => {
+  const next = !isVerboseOn();
+  setShared(VERBOSE_KEY, next);
+  cx?.notify?.();
+  if (checking() || !cx?.spawn) return next;
+  cx.spawn(async () => {
+    try {
+      const dir = `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout`;
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(prefsFilePath(), JSON.stringify({ verbose: next }, null, 2) + '\n', 'utf8');
+    } catch {
+      return;
+    }
+  });
+  return next;
+};
 
 export const settingsFilePath = () => `${appHome().replace(/\/+$/, '')}/settings.json`;
 

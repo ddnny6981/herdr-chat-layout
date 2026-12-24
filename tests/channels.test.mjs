@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  VERBOSE_KEY,
   buildChannelItems,
   isRealAgent,
   resolveTargetItem,
+  resolveVerboseMode,
   shouldTriggerTargetSync,
   wantsTerminalView,
 } from '../mods/chat-layout/lib/channels.js';
@@ -83,4 +85,12 @@ test('shouldTriggerTargetSync detects switches and refresh pulses without loops'
     shouldTriggerTargetSync({ activeAddr: 't2', lastRenderedAddr: 't2', pulse: { addr: 't9', seq: 6, focus: true }, lastPulseSeq: 5 }),
     { switched: false, pulsed: false, focus: false, nextPulseSeq: 5 },
   );
+});
+
+test('resolveVerboseMode defaults to true and preserves explicit global boolean', () => {
+  assert.equal(VERBOSE_KEY, 'chat-layout.verbose');
+  assert.equal(resolveVerboseMode(undefined), true);
+  assert.equal(resolveVerboseMode(null), true);
+  assert.equal(resolveVerboseMode(true), true);
+  assert.equal(resolveVerboseMode(false), false);
 });

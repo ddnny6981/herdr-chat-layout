@@ -8,6 +8,7 @@ import { extractLiveActivity } from '../lib/live-stream.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
 import { extractArtifactLinks } from '../lib/media.js';
 import { copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
+import { isVerboseOn } from '../lib/settings-store.js';
 import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
@@ -54,7 +55,8 @@ const renderImageStrip = (view, refs, keyPrefix, t) => {
 
 const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t) => {
   if (!work.length) return null;
-  const defaultOpen = isLastTurn ? (shouldStartWorkOpen(isLive, hasAnswer) || Boolean(view.verboseMode && isLive)) : false;
+  const verboseOn = isVerboseOn();
+  const defaultOpen = isLastTurn ? (shouldStartWorkOpen(isLive, hasAnswer) || Boolean(verboseOn && isLive)) : false;
   const isOpen = view.workToggles.has(blockId) ? view.workToggles.get(blockId) : defaultOpen;
   const summary = summarizeWorkBlock(work);
   return v_flex().w_full().min_w(0).overflow_hidden().rounded(7).border(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.raised, 0.5))
@@ -66,7 +68,7 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t) 
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted).child(summary || `${work.length} actions`)))
     .when(isOpen, (e) => e.child(
       v_flex().w_full().min_w(0).overflow_hidden().px(10).pb(7).pt(2).gap(3).border_t(1).border_color(alpha(t.border, 0.5))
-        .children(work.slice(view.verboseMode ? -24 : -14).map((w) =>
+        .children(work.slice(verboseOn ? -24 : -14).map((w) =>
           h_flex().w_full().min_w(0).overflow_hidden().gap(6).items_center()
             .child(div().w(12).flex_shrink(0).text_size(10).text_color(t.accent).child(CAT_ICON[w.category] || '·'))
             .child(div().flex_shrink(0).max_w(160).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(w.name))
@@ -205,7 +207,7 @@ export const buildFeedChildren = (ctx) => {
   const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {
-    const wc = t.working || t.accent, verbose = Boolean(view.verboseMode);
+    const wc = t.working || t.accent, verbose = isVerboseOn();
     const label = target?.isDori ? `${target?.name || 'Dori'} 응답을 기다리는 중…` : `${target?.name || '에이전트'} (${target?.address || ''}) 작업 진행 중…`;
     children.push(
       v_flex().w_full().min_w(0).overflow_hidden().gap(6).px(12).py(9).rounded(9).bg(alpha(wc, 0.09)).border(1).border_color(alpha(wc, 0.45))

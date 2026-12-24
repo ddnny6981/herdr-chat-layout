@@ -23,7 +23,7 @@ import { FileCatalog, detectFileMention } from './lib/file-mentions.js';
 import { ImageCacheManager } from './lib/media.js';
 import { openContextMenu, openMoveDialog } from './lib/move-to.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
-import { readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
+import { hydrateVerboseMode, readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, slashCacheKey } from './lib/slash.js';
 import { buildComposerBindings, defaultShortcutMap, hydrateChatShortcuts, syncComposerShortcuts } from './lib/shortcuts.js';
 import { nextStickyAfterWheel, shouldFollowBottom } from './lib/transcript.js';
@@ -46,7 +46,7 @@ import { openImageModal, renderArtifactViewer, renderImageViewer } from './ui/vi
 export default class Chat extends View {
   init(_props, cx) {
     Object.assign(this, {
-      sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(), answerDrafts: new Map(), collapsed: new Map(), verboseMode: true,
+      sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(), answerDrafts: new Map(), collapsed: new Map(),
       workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false, lastDoriPollAt: 0,
       inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(), sidebarScroll: ScrollHandle.new(), sideScroll: ScrollHandle.new(),
       appliedKeysVer: 0, bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
@@ -89,7 +89,7 @@ export default class Chat extends View {
     cx.bind_keys(buildComposerBindings(defaultShortcutMap()));
     if (checking()) return;
     hydrateChatShortcuts(this, cx, { appHome, checking, readTextFile, setShared, writeTextFile });
-    hydratePins({ appHome, readTextFile, setShared, checking }); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
+    hydratePins({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
     const target = getCurrentTarget();
     if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
   }

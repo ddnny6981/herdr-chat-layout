@@ -6,6 +6,7 @@ import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
+import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { badge, botAvatar, dot, headerDivider, miniStatusTag, statusPill, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
@@ -17,6 +18,7 @@ export const renderFeedHeader = (ctx) => {
   const tabKey = `hdr-tab-${target?.tabId || ''}`;
   const killOn = view.isConfirming(killKey);
   const tabOn = view.isConfirming(tabKey);
+  const verboseOn = isVerboseOn();
   const isDori = Boolean(target?.isDori);
   const livePill = ctx.pendingPrompt?.kind === 'artifact-approval'
     ? statusPill('blocked', t, '승인 대기')
@@ -68,11 +70,11 @@ export const renderFeedHeader = (ctx) => {
           .child(tabOn ? '탭 닫기?' : 'Close tab')
       ))
       .child(h_flex().id('toggle-verbose-btn').flex_shrink(0).px(7).py(4).rounded(6).cursor_pointer()
-        .border(1).border_color(view.verboseMode ? t.accent : t.border)
-        .bg(view.verboseMode ? alpha(t.accent, 0.16) : t.surface)
-        .text_size(10.5).font_medium().text_color(view.verboseMode ? t.accent : t.muted)
+        .border(1).border_color(verboseOn ? t.accent : t.border)
+        .bg(verboseOn ? alpha(t.accent, 0.16) : t.surface)
+        .text_size(10.5).font_medium().text_color(verboseOn ? t.accent : t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent))
-        .on_click((_e, cx) => { view.verboseMode = !view.verboseMode; cx.notify(); })
+        .on_click((_e, cx) => toggleVerboseMode(cx))
         .child('Verbose'))
       .child(h_flex().id('scroll-bottom-btn').flex_shrink(0).px(8).py(4).rounded(6).cursor_pointer()
         .border(1).border_color(view.hasUnseenBelow ? t.accent : t.border)

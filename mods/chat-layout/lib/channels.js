@@ -9,6 +9,9 @@ export const SIDEBAR_PANEL_KEY = 'chat-layout:side-panel';
 export const INSPECTOR_DATA_KEY = 'chat-layout:inspector-data';
 export const REFRESH_PULSE_KEY = 'chat-layout:refresh-pulse';
 export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
+export const VERBOSE_KEY = 'chat-layout.verbose';
+
+export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
 
 export const shouldTriggerTargetSync = ({ activeAddr, lastRenderedAddr, pulse, lastPulseSeq }) => {
   const switched = Boolean(activeAddr && activeAddr !== lastRenderedAddr);
