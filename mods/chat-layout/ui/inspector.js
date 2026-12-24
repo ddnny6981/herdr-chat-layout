@@ -6,6 +6,7 @@ import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor } from '../lib/format.js';
 import { badge } from './primitives.js';
+import { renderDoriSourceBar } from './dori-bar.js';
 
 const PROVIDER_LABELS = { agy: 'AGY', codex: 'Codex', omo: 'OmO' };
 
@@ -34,6 +35,7 @@ const openRightTab = (target, st, tab, cx) => {
 
 export const renderStatusInspector = (ctx) => {
   const { view, t, target, provider, nativeState, usingNativeTurns } = ctx;
+  if (target?.isDori) return renderDoriSourceBar(ctx);
   if (!target || (provider === 'generic' && !nativeState)) return null;
   const st = nativeState || {
     provider, model: '', cycleMode: '', ctxPct: null, quotas: [], keywords: [], ulwArmed: false,

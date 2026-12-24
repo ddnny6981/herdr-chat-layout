@@ -1,5 +1,7 @@
 import { checking, exec, hc, notify, pickFiles, run, setShared, shared } from 'herdr';
+import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
 import { TARGET_KEY } from './channels.js';
+export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveAttachments } from './draft-sync.js';
@@ -55,17 +57,18 @@ export const pickAndAttachFiles = (view, cx) => {
   });
 };
 
-export const uploadAndSend = async (target, text, files, entry) => {
+export const uploadAndSend = async (target, text, files, entry, opts = {}) => {
+  const { force = false, hcFn = hc, notifyFn = notify } = opts;
   const isRemote = target.address.includes('/');
   const landedPaths = [];
   for (const f of files) {
     if (isRemote) {
-      const putRes = await hc(['put', '--json', target.address, f.path]);
+      const putRes = await hcFn(['put', '--json', target.address, f.path]);
       if (putRes.code !== 0) {
         const errMsg = (putRes.stderr || putRes.stdout || `hc put exited with ${putRes.code}`).trim();
         entry.status = 'error';
         entry.error = errMsg;
-        notify({ title: '파일 업로드 실패', body: errMsg, level: 'error' });
+        notifyFn({ title: '파일 업로드 실패', body: errMsg, level: 'error' });
         return { ok: false, restore: true };
       }
       landedPaths.push(parsePutPath(putRes.stdout) || f.path);
@@ -77,18 +80,15 @@ export const uploadAndSend = async (target, text, files, entry) => {
   if (text) parts.push(text);
   if (landedPaths.length > 0) parts.push(landedPaths.map(fmtQuotedPath).join('\n'));
   const payload = parts.join('\n');
-  const args = target.status === 'blocked'
-    ? ['send', '--force', target.address, payload]
-    : ['send', target.address, payload];
-  const res = await hc(args);
+  const res = await sendWithForceRetry(hcFn, target.address, payload, { force, status: target.status });
   if (res.code === 0) {
     entry.status = 'sent';
     return { ok: true, restore: false };
   }
   entry.status = 'error';
   entry.error = (res.stderr || res.stdout || `hc send exited with ${res.code}`).trim();
-  notify({ title: '메시지 전송 실패', body: entry.error, level: 'error' });
-  return { ok: false, restore: false };
+  notifyFn({ title: '메시지 전송 실패', body: entry.error, level: 'error' });
+  return { ok: false, restore: true };
 };
 
 export const makeSentEntry = (id, target, text, files) => ({
@@ -125,6 +125,8 @@ export const runSendMessage = (view, target, cx) => {
   view.sending = true;
   view.forceRefreshUntil = Date.now() + 8000;
   setShared(TARGET_KEY, target.address);
+  const replyTarget = target.isDori ? (view.doriReplyTarget || null) : null;
+  const forceSend = Boolean(view.answerDrafts?.has?.(target.address));
   view.answerDrafts.delete(target.address);
   const entry = makeSentEntry(view.nextMsgId++, target, text, files);
   view.sent.set(target.address, [...(view.sent.get(target.address) || []).slice(-9), entry]);
@@ -133,12 +135,13 @@ export const runSendMessage = (view, target, cx) => {
   cx.spawn(async (cx) => {
     try {
       const res = target.isDori
-        ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc })
-        : await uploadAndSend(target, text, files, entry);
+        ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget)
+        : await uploadAndSend(target, text, files, entry, { force: forceSend });
       if (target.isDori) {
         entry.status = res.ok ? 'sent' : 'error';
         entry.error = res.error || null;
-        if (!res.ok) notify({ title: `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
+        if (res.ok) view.doriReplyTarget = null;
+        else notify({ title: `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
       }
       if (res.restore) {
         if (shared(TARGET_KEY) === target.address) {

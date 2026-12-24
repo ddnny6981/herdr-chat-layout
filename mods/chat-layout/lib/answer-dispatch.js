@@ -48,9 +48,42 @@ export const mapKeyEventToHcKey = (e) => {
   return null;
 };
 
-export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify }) => {
+export const BLOCKED_SEND_ERR_RE = /blocked|dialog|prompt|draft|waiting|unfinished|busy/i;
+
+export const sendWithForceRetry = async (hcFn, address, payload, { force = false, status = '' } = {}) => {
+  const useForceFirst = Boolean(force || status === 'blocked');
+  const firstArgs = useForceFirst ? ['send', '--force', address, payload] : ['send', address, payload];
+  const res = await hcFn(firstArgs);
+  if (res.code === 0 || useForceFirst) return res;
+  const errText = (res.stderr || res.stdout || '').trim();
+  if (!errText || BLOCKED_SEND_ERR_RE.test(errText)) {
+    return hcFn(['send', '--force', address, payload]);
+  }
+  return res;
+};
+
+export const stepDelayMs = (target) => (target?.address?.includes('/') ? 320 : 180);
+export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 360 : 220);
+
+const ANSI_STRIP_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
+const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ /i;
+const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?submit|press\s+enter\s+to\s+submit|review\s+your\s+answers|답변\s*제출|제출하시겠습니까)/i;
+
+export const needsSubmitConfirm = (rawScreen) => {
+  const lines = String(rawScreen || '').replace(ANSI_STRIP_RE, '').split(/\r?\n/)
+    .map((l) => l.trim()).filter(Boolean).slice(-12);
+  if (!lines.length) return false;
+  const tail = lines.join('\n');
+  if (ACTIVE_WORK_RE.test(tail)) return false;
+  return SUBMIT_CONFIRM_RE.test(tail);
+};
+
+export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDelay, writeInDelay, verifyDelay }) => {
   if (!target?.address || !plan || draft?.submitting) return;
   if (draft) draft.submitting = true;
+  const sDelay = stepDelay ?? stepDelayMs(target);
+  const wDelay = writeInDelay ?? writeInDelayMs(target);
+  const vDelay = verifyDelay ?? (target.address.includes('/') ? 650 : 420);
   view.forceRefreshUntil = Date.now() + 8000;
   cx.notify();
   cx.spawn(async (cx) => {
@@ -64,7 +97,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify }) => {
             cx.notify();
             return;
           }
-          if (i < plan.steps.length - 1) await cx.sleep(140);
+          if (i < plan.steps.length - 1) await cx.sleep(sDelay);
         }
       } else if (plan.mode === 'steps') {
         for (let i = 0; i < plan.steps.length; i += 1) {
@@ -85,7 +118,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify }) => {
               cx.notify();
               return;
             }
-            await cx.sleep(160);
+            await cx.sleep(wDelay);
             const tRes = await hc(['send', '--force', target.address, st.text]);
             if (tRes.code !== 0) {
               notify({ title: '응답 전송 실패', body: (tRes.stderr || tRes.stdout || '').trim(), level: 'error' });
@@ -94,7 +127,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify }) => {
               return;
             }
           }
-          if (i < plan.steps.length - 1) await cx.sleep(140);
+          if (i < plan.steps.length - 1) await cx.sleep(sDelay);
         }
       } else if (plan.mode === 'text') {
         const res = await hc(['send', '--force', target.address, plan.text]);
@@ -105,12 +138,22 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify }) => {
           return;
         }
       }
+      if (plan.mode === 'keys-seq' || plan.mode === 'steps') {
+        await cx.sleep(vDelay);
+        const chk = await hc(['read', '--lines', '28', target.address]).catch(() => null);
+        if (chk?.code === 0 && needsSubmitConfirm(chk.stdout)) {
+          await hc(['keys', target.address, 'enter']).catch(() => null);
+          await cx.sleep(260);
+        }
+      }
       view.answerDrafts?.delete?.(target.address);
       cx.notify();
-      cx.timer.after(280, (cx) => {
-        view.refreshTranscript(cx, target.address, true);
-        view.refreshNative(cx, target, true, true);
-      });
+      const refresh = (rcx) => {
+        view.refreshTranscript(rcx, target.address, true);
+        view.refreshNative(rcx, target, true, true);
+      };
+      cx.timer.after(280, refresh);
+      cx.timer.after(1400, refresh);
     } catch (err) {
       if (draft) draft.submitting = false;
       notify({ title: '응답 전송 실패', body: String(err?.message || err), level: 'error' });

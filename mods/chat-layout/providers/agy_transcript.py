@@ -114,15 +114,24 @@ def format_ask_questions(qs):
     return "\n".join(lines).strip()
 
 
-def extract_ask_answer(content):
+def strip_step_meta(content):
     if not isinstance(content, str) or not content.strip():
         return ""
     lines = content.splitlines()
     idx = 0
     while idx < len(lines) and re.match(r"^\s*(?:Created At|Completed At|Duration):", lines[idx]):
         idx += 1
-    body = "\n".join(lines[idx:]).strip()
+    return "\n".join(lines[idx:]).strip()
+
+
+def extract_ask_answer(content):
+    body = strip_step_meta(content)
     return body if re.match(r"^A\d+:", body) else ""
+
+
+def is_ask_settlement(content):
+    body = strip_step_meta(content)
+    return bool(body and re.match(r"^(?:Answers?:|User (?:answered|cancelled|canceled|declined|dismissed)|Question (?:cancelled|canceled)|The user (?:cancelled|canceled|declined))", body, re.I | re.M))
 
 
 def reduce_transcript(brain_dir, model_fallback):
@@ -197,6 +206,8 @@ def reduce_transcript(brain_dir, model_fallback):
                 turns.append({"role": "user", "text": ans, "at": str(obj.get("created_at") or ""), "work": [], "media": []})
                 pending_ask, awaiting_ask_answer = None, False
                 pending_art = None
+            elif awaiting_ask_answer and is_ask_settlement(raw_c):
+                pending_ask, awaiting_ask_answer = None, False
         elif t == "PLANNER_RESPONSE":
             pending_ask = None
             content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
@@ -213,6 +224,8 @@ def reduce_transcript(brain_dir, model_fallback):
                     cur_asst["work"].append({"name": nm, "summary": tool_summary(args), "status": "done"})
                 if nm == "update_steps":
                     todos = parse_steps(args.get("steps")) or todos
+                elif nm == "exit_plan_mode":
+                    pending_art = None
                 elif nm == "ask_question":
                     qs = parse_questions(args.get("questions"))
                     if qs:

@@ -2,6 +2,7 @@ import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
+import { filterDoriTurns, parseDoriReplyPrefix } from '../lib/dori-state.js';
 import { MEGA_MSG_CHARS, TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveTurnLimit, sliceVisibleTurns, toggleMsgExpanded } from '../lib/feed-window.js';
 import { alpha, shortTimeHHMM } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
@@ -11,6 +12,7 @@ import { copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-c
 import { isVerboseOn } from '../lib/settings-store.js';
 import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
+import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 
 const CAT_ICON = { read: '○', edit: '✎', command: '$', other: '·' };
@@ -113,12 +115,13 @@ export const buildFeedChildren = (ctx) => {
     children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name} (${target.address})의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
 
-  const { visible, startIndex, hiddenCount } = sliceVisibleTurns(turns, resolveTurnLimit(view, addr));
+  const feedTurns = target?.isDori ? filterDoriTurns(turns, view.doriSourceFilter || 'all') : turns;
+  const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveTurnLimit(view, addr));
   if (hiddenCount > 0) {
     children.push(
       h_flex().id('feed-load-more').w_full().min_w(0).px(10).py(6).justify_center().items_center().rounded(7).cursor_pointer()
         .bg(alpha(t.surface, 0.85)).border(1).border_color(t.border).hover((st) => st.bg(t.hover).border_color(t.accent))
-        .on_click((_e, cx) => { expandTurnLimit(view, addr, turns.length); cx.notify(); })
+        .on_click((_e, cx) => { expandTurnLimit(view, addr, feedTurns.length); cx.notify(); })
         .child(div().text_size(11).font_medium().text_color(t.accent).child(`↑ 이전 대화 ${Math.min(TURN_WINDOW_STEP, hiddenCount)}개 더 보기 (${hiddenCount}개 숨김)`))
     );
   }
@@ -129,24 +132,28 @@ export const buildFeedChildren = (ctx) => {
     const msgKey = `turn-${addr}-${idx}`, turnTime = shortTimeHHMM(turn.at);
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
     const selCtx = { view, msgKey, machine: targetMachine };
+    const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
     if (turn.role === 'user') {
+      const rp = target?.isDori ? parseDoriReplyPrefix(text) : null, showText = rp ? rp.body : text;
       children.push(
         h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
           .child(v_flex().max_w(userMaxW).max_w_full().min_w(0).gap(3).items_end()
             .child(h_flex().gap(6).items_center()
-              .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
+              .when(Boolean(extMeta), (e) => e.child(extMeta))
+              .when(Boolean(text), (e) => e.child(copyBtn(msgKey, showText, view, t)))
               .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
               .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
-            .when(Boolean(text), (e) => e.child(
+            .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
+            .when(Boolean(showText), (e) => e.child(
               div().max_w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
-                .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, text, view))
-                .child(renderSelectableText(msgKey, text, t, selCtx))
+                .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
+                .child(renderSelectableText(msgKey, showText, t, selCtx))
             ))
             .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
       );
       return;
     }
-    const isLastTurn = idx === turns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
+    const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
     const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t);
     const artStrip = renderArtStrip(view, text, idx, targetMachine, t);
     const expanded = isMsgExpanded(view, msgKey), disp = prepareMessageDisplay(text, expanded);
@@ -157,6 +164,7 @@ export const buildFeedChildren = (ctx) => {
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
+            .when(Boolean(extMeta), (e) => e.child(extMeta))
             .when(Boolean(target?.address), (e) => e.child(badge(target.address, t, false)))
             .when(Boolean(target?.tabLabel), (e) => e.child(badge(target.tabLabel, t, false)))
             .when(Boolean(turn.model), (e) => e.child(badge(turn.model, t, false)))

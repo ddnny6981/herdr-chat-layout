@@ -1,5 +1,5 @@
 import {
-  agents, checking, exec, focused, hc, home, layout, panes, run, setShared, shared, spaces, terminals,
+  agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals,
 } from 'herdr';
 import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
@@ -214,7 +214,7 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
 export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => {
   if (checking() || !address || view.readingAddr === address) return;
   if (isDoriAddress(address)) {
-    refreshDoriTranscript(view, cx, address, forceScroll, { exec, shared, setShared });
+    refreshDoriTranscript(view, cx, address, forceScroll, { exec, appHome, readTextFile, shared, setShared });
     return;
   }
   view.readingAddr = address;

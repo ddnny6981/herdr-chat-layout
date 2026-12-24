@@ -11,6 +11,7 @@ import { insertMention, moveMentionSel } from '../lib/mentions.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { toggleVoiceInput } from '../lib/voice.js';
+import { renderDoriReplyBanner } from './dori-bar.js';
 import { renderFileMentionMenu } from './file-mention-menu.js';
 import { renderMentionMenu } from './mention-menu.js';
 import { badge, botAvatar, dot, icon } from './primitives.js';
@@ -104,6 +105,7 @@ export const renderComposer = (ctx) => {
           })
           .child('가져오기'))
     ))
+    .when(Boolean(target?.isDori && view.doriReplyTarget), (e) => e.child(renderDoriReplyBanner(ctx)))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(10)
         .border(1).border_color(view.inputFocused ? t.accent : t.input)

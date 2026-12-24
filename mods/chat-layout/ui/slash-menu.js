@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, hc, notify, props } from 'herdr';
+import { sendWithForceRetry } from '../lib/answer-dispatch.js';
 import { alpha } from '../lib/format.js';
 import { filterSlashCommands } from '../lib/slash.js';
 import { badge } from './primitives.js';
@@ -82,7 +83,7 @@ export const renderSlashOverlay = (ctx) => {
     if (!address) return;
     const cmd = `/${String(name || '').replace(/^\/+/, '').trim()}`;
     cx.spawn(async () => {
-      const res = await hc(['send', address, cmd]);
+      const res = await sendWithForceRetry(hc, address, cmd);
       if (res.code !== 0) {
         notify({ title: '커맨드 전송 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
         return;

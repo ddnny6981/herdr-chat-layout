@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify, openOverlay, props, run, setShared, shared } from 'herdr';
+import { sendWithForceRetry } from '../lib/answer-dispatch.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
@@ -167,7 +168,7 @@ export const renderThreadBar = (ctx) => {
           .child(div().id('th-draft-paste').px(5).py(1).rounded(4).cursor_pointer().bg(alpha(t.accent, 0.24)).text_size(9.5).font_semibold().text_color(t.foreground)
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(liveDraft); run('pane.focus', { terminal: activeTarget.address }); run('terminal.paste'); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); }).child('입력'))
           .child(div().id('th-draft-send').px(5).py(1).rounded(4).cursor_pointer().bg(t.solid).text_size(9.5).font_semibold().text_color(t.solid_foreground)
-            .on_click((_e, cx) => { cx.stop_propagation(); const txt = liveDraft; removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); cx.spawn(async () => { const r = await hc(['send', activeTarget.address, txt]); if (r.code !== 0) notify({ title: '전송 실패', body: (r.stderr || r.stdout || '').trim(), level: 'error' }); }); }).child('전송'))
+            .on_click((_e, cx) => { cx.stop_propagation(); const txt = liveDraft; removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); cx.spawn(async () => { const r = await sendWithForceRetry(hc, activeTarget.address, txt, { status: activeTarget.status }); if (r.code !== 0) notify({ title: '전송 실패', body: (r.stderr || r.stdout || '').trim(), level: 'error' }); }); }).child('전송'))
           .child(div().id('th-draft-clear').px(4).py(1).rounded(4).cursor_pointer().text_size(9.5).text_color(t.muted).hover((st) => st.text_color(t.blocked))
             .on_click((_e, cx) => { cx.stop_propagation(); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); }).child('✕'))
       )));

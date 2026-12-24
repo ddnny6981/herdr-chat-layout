@@ -59,7 +59,96 @@ const parseJsonLines = (raw) => {
   return out;
 };
 
-export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori') => {
+export const formatDoriSourceLabel = (source, sourceKind = '') => {
+  const s = String(source || '').trim().toLowerCase();
+  if (!s || s === 'direct') return '다이렉트';
+  const dm = String(sourceKind || '').toLowerCase() === 'dm';
+  if (s === 'slack') return dm ? 'Slack DM' : 'Slack';
+  if (s.startsWith('slack-')) {
+    const rest = source.slice(6).trim();
+    return `${dm ? 'Slack DM' : 'Slack'}${rest ? ` · ${rest}` : ''}`;
+  }
+  if (s === 'discord') return dm ? 'Discord DM' : 'Discord';
+  const cap = s.charAt(0).toUpperCase() + s.slice(1);
+  return dm ? `${cap} DM` : cap;
+};
+
+export const collectDoriSources = (turns = []) => {
+  const counts = new Map();
+  const lastSeen = new Map();
+  let directCount = 0;
+  for (let i = 0; i < (turns || []).length; i += 1) {
+    const src = String(turns[i]?.source || 'direct').trim() || 'direct';
+    if (src === 'direct') directCount += 1;
+    else {
+      counts.set(src, (counts.get(src) || 0) + 1);
+      lastSeen.set(src, i);
+    }
+  }
+  const out = [
+    { id: 'all', label: '전체', count: (turns || []).length },
+    { id: 'direct', label: '다이렉트', count: directCount },
+  ];
+  const ext = [...counts.keys()].sort((a, b) => (lastSeen.get(b) || 0) - (lastSeen.get(a) || 0));
+  for (const id of ext) out.push({ id, label: formatDoriSourceLabel(id), count: counts.get(id) });
+  return out;
+};
+
+export const filterDoriTurns = (turns = [], filter = 'all') => {
+  const list = Array.isArray(turns) ? turns : [];
+  if (!filter || filter === 'all') return list;
+  if (filter === 'direct') return list.filter((tn) => !tn?.source || tn.source === 'direct');
+  return list.filter((tn) => tn?.source === filter);
+};
+
+export const buildDoriReplyPayload = (text, replyTarget) => {
+  const body = String(text || '').trim();
+  if (!replyTarget?.source || !replyTarget?.channel) return body;
+  const isExt = replyTarget.mode === 'external';
+  const hdr = isExt ? '외부메신저 회신요청' : '외부메신저 참고';
+  const th = replyTarget.thread ? ` · ${replyTarget.thread}` : '';
+  const tag = `[${hdr} | ${replyTarget.source} · ${replyTarget.channel}${th}]`;
+  if (!isExt) return `${tag}\n${body}`;
+  const loc = `${replyTarget.channel}${replyTarget.thread ? ` / ${replyTarget.thread}` : ''}`;
+  return `${tag}\n${body}\n(위 내용으로 해당 ${replyTarget.source} 스레드(${loc})에 회신하고 결과를 다이렉트에도 알려줘)`;
+};
+
+export const parseDoriReplyPrefix = (text) => {
+  const m = /^\[(외부메신저 (참고|회신요청)) \| ([^\]]+)\]\n([\s\S]*)$/.exec(String(text || ''));
+  if (!m) return null;
+  const rawBody = m[4].replace(/\n\(위 내용으로 해당 [^\n]+ 회신하고 결과를 다이렉트에도 알려줘\)\s*$/, '').trim();
+  return { mode: m[2] === '회신요청' ? 'external' : 'discuss', label: `${m[1]} · ${m[3]}`, body: rawBody };
+};
+
+const normalizeExternalTurn = (tn, botLabel) => {
+  const text = String(tn?.text || '');
+  const source = String(tn?.source || '').trim();
+  if (!source || !text) return null;
+  const sourceKind = String(tn?.sourceKind || '');
+  const channel = String(tn?.channel || '');
+  const thread = String(tn?.thread || '');
+  const sender = String(tn?.sender || '');
+  return {
+    role: tn?.role === 'agent' ? 'agent' : 'user',
+    text,
+    model: tn?.role === 'agent' ? botLabel : (sender || source),
+    at: String(tn?.at || ''),
+    source,
+    sourceKind,
+    channel,
+    thread,
+    sender,
+    external: true,
+    replyRef: {
+      source, sourceKind, channel, thread, sender,
+      preview: text.replace(/\s+/g, ' ').trim().slice(0, 72),
+    },
+    work: [],
+    media: [],
+  };
+};
+
+export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', externalTurns = []) => {
   const inbound = parseJsonLines(inboundLines).filter((x) => x.id && x.text);
   const outbox = parseJsonLines(outboxLines).filter((x) => x.text);
   const repliesById = new Map();
@@ -74,29 +163,20 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori') 
     usedOut.add(i);
   }
 
-  const turns = [];
+  const directTurns = [];
   let pendingCount = 0;
   for (const msg of inbound) {
-    turns.push({
-      role: 'user',
-      text: String(msg.text || ''),
-      model: 'owner',
-      at: String(msg.at || ''),
-      work: [],
-      media: [],
+    directTurns.push({
+      role: 'user', text: String(msg.text || ''), model: 'owner',
+      at: String(msg.at || ''), source: 'direct', work: [], media: [],
     });
     const matched = repliesById.get(String(msg.id)) || [];
-    if (matched.length === 0) {
-      pendingCount += 1;
-    } else {
+    if (matched.length === 0) pendingCount += 1;
+    else {
       for (const rep of matched) {
-        turns.push({
-          role: 'agent',
-          text: String(rep.text || ''),
-          model: botLabel,
-          at: String(rep.at || ''),
-          work: [],
-          media: [],
+        directTurns.push({
+          role: 'agent', text: String(rep.text || ''), model: botLabel,
+          at: String(rep.at || ''), source: 'direct', work: [], media: [],
         });
       }
     }
@@ -105,19 +185,26 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori') 
   for (let i = 0; i < outbox.length; i += 1) {
     if (usedOut.has(i)) continue;
     const rep = outbox[i];
-    turns.push({
-      role: 'agent',
-      text: String(rep.text || ''),
-      model: botLabel,
-      at: String(rep.at || ''),
-      work: [],
-      media: [],
+    directTurns.push({
+      role: 'agent', text: String(rep.text || ''), model: botLabel,
+      at: String(rep.at || ''), source: 'direct', work: [], media: [],
     });
   }
 
   const lastIn = inbound.length > 0 ? inbound[inbound.length - 1] : null;
   const waiting = Boolean(lastIn && !(repliesById.get(String(lastIn.id))?.length));
-  return { turns: turns.slice(-24), waiting, pendingCount };
+  const extList = (Array.isArray(externalTurns) ? externalTurns : [])
+    .map((tn) => normalizeExternalTurn(tn, botLabel)).filter(Boolean);
+  if (extList.length === 0) return { turns: directTurns.slice(-24), waiting, pendingCount };
+  const combined = [...directTurns, ...extList].map((tn, ord) => {
+    const ms = tn.at ? Date.parse(tn.at) : Number.NaN;
+    return { tn, ord, ms: Number.isFinite(ms) ? ms : null };
+  });
+  combined.sort((a, b) => {
+    if (a.ms !== null && b.ms !== null && a.ms !== b.ms) return a.ms - b.ms;
+    return a.ord - b.ord;
+  });
+  return { turns: combined.map((x) => x.tn).slice(-40), waiting, pendingCount };
 };
 
 export const pickNextAgentTarget = (agentItems = [], doriTarget = null, currentAddr = '', delta = 1) => {

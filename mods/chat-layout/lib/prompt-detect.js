@@ -90,6 +90,14 @@ const parseCheckboxMenu = (tail) => {
   };
 };
 
+const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ /i;
+
+const isActivelyWorkingScreen = (tail) => {
+  if (!tail.length) return false;
+  if (!tail.some((l) => ACTIVE_WORK_RE.test(l))) return false;
+  return !parseNumberedMenu(tail) && !parseCheckboxMenu(tail);
+};
+
 export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) => {
   const tail = cleanLines(rawScreen).slice(-28);
   const screenTail = tail.slice(-6);
@@ -106,6 +114,7 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
     };
   }
   if (nativePrompt?.questions?.length) {
+    if (status === 'working' && isActivelyWorkingScreen(tail)) return null;
     const questions = nativePrompt.questions.map((item) => ({
       question: item.question || '응답이 필요합니다',
       multi: Boolean(item.multi),

@@ -15,7 +15,9 @@ import {
   setDraftStep,
   toggleDraftOption,
 } from '../mods/chat-layout/lib/answer-state.js';
-import { mapKeyEventToHcKey } from '../mods/chat-layout/lib/answer-dispatch.js';
+import {
+  BLOCKED_SEND_ERR_RE, mapKeyEventToHcKey, needsSubmitConfirm, sendWithForceRetry, stepDelayMs, writeInDelayMs,
+} from '../mods/chat-layout/lib/answer-dispatch.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'agy_probe.py');
@@ -228,4 +230,96 @@ test('checkbox detection, screenTail, handleAnswerKey, and mapKeyEventToHcKey wo
   assert.equal(mapKeyEventToHcKey({ key: ' ', key_char: ' ' }), 'space');
   assert.equal(mapKeyEventToHcKey({ key: 'tab', modifiers: { shift: true } }), 'shift+tab');
   assert.equal(mapKeyEventToHcKey({ key: 'c', modifiers: { control: true } }), 'ctrl+c');
+});
+
+test('needsSubmitConfirm, step delays, and sendWithForceRetry handle remote and blocked deliveries', async () => {
+  assert.equal(needsSubmitConfirm('Review your answers\nPress Enter to submit'), true);
+  assert.equal(needsSubmitConfirm('Submit answers (2/2)?'), true);
+  assert.equal(needsSubmitConfirm('답변 제출하시겠습니까?'), true);
+  assert.equal(needsSubmitConfirm('Thought for 4s\nesc to cancel'), false);
+  assert.equal(needsSubmitConfirm('All done.'), false);
+
+  assert.equal(stepDelayMs({ address: 't1' }), 180);
+  assert.equal(stepDelayMs({ address: 'host-a/t1' }), 320);
+  assert.equal(writeInDelayMs({ address: 't1' }), 220);
+  assert.equal(writeInDelayMs({ address: 'host-a/t1' }), 360);
+  assert.equal(BLOCKED_SEND_ERR_RE.test('waiting on prompt dialog'), true);
+
+  const calls = [];
+  const retried = await sendWithForceRetry(async (args) => {
+    calls.push(args);
+    return calls.length === 1 ? { code: 1, stderr: 'terminal blocked by unfinished draft' } : { code: 0, stdout: 'OK' };
+  }, 't1', 'hello', { status: 'idle' });
+  assert.equal(retried.code, 0);
+  assert.deepEqual(calls, [['send', 't1', 'hello'], ['send', '--force', 't1', 'hello']]);
+
+  const noRetryCalls = [];
+  const hardErr = await sendWithForceRetry(async (args) => {
+    noRetryCalls.push(args);
+    return { code: 1, stderr: 'no such terminal' };
+  }, 't9', 'hi', { status: 'idle' });
+  assert.equal(hardErr.code, 1);
+  assert.equal(noRetryCalls.length, 1);
+
+  const forcedCalls = [];
+  await sendWithForceRetry(async (args) => {
+    forcedCalls.push(args);
+    return { code: 0, stdout: 'OK' };
+  }, 't2', 'yes', { status: 'blocked' });
+  assert.deepEqual(forcedCalls, [['send', '--force', 't2', 'yes']]);
+});
+
+test('detectPendingPrompt ignores stale native questions while actively working and agy_probe clears settled prompts', () => {
+  const stale = detectPendingPrompt({
+    status: 'working',
+    nativePrompt: { questions: [{ question: 'Pick?', options: ['A', 'B'], multi: false }] },
+    rawScreen: 'Thought for 3s\nRan 2 commands\nesc to cancel',
+  });
+  assert.equal(stale, null);
+
+  const realMenuWhileWorking = detectPendingPrompt({
+    status: 'working',
+    nativePrompt: { questions: [{ question: 'Pick?', options: ['A', 'B'], multi: false }] },
+    rawScreen: 'Pick?\n❯ 1. A\n  2. B\nEnter to select',
+  });
+  assert.equal(realMenuWhileWorking?.kind, 'questions');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-settle-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const cwd = path.join(tmp, 'repo');
+    const convId = 'conv-settle-1';
+    const logs = path.join(home, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs');
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'statusline-last.json'), JSON.stringify({
+      conversation_id: convId, cwd, model: { display_name: 'Model X' }, context_window: { used_percentage: 10 },
+    }));
+    const tp = path.join(logs, 'transcript.jsonl');
+    const env = { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: path.join(tmp, 'surf') };
+
+    fs.writeFileSync(tp, `${JSON.stringify({
+      step_index: 1, type: 'PLANNER_RESPONSE',
+      tool_calls: [{ name: 'ask_question', args: { questions: JSON.stringify([{ question: 'Go?', options: ['Yes', 'No'] }]) } }],
+    })}\n${JSON.stringify({ step_index: 2, type: 'GENERIC', content: 'read_file ok' })}\n`);
+    assert.equal(JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' })).pendingPrompt?.kind, 'questions');
+
+    fs.appendFileSync(tp, `${JSON.stringify({ step_index: 3, type: 'GENERIC', content: 'Created At: 2026-12-24T01:00:00Z\nUser cancelled' })}\n`);
+    assert.equal(JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' })).pendingPrompt, null);
+
+    const artPath = path.join(home, 'plan.md');
+    fs.appendFileSync(tp, `${JSON.stringify({
+      step_index: 4, type: 'PLANNER_RESPONSE',
+      tool_calls: [{ name: 'write_file', args: { Path: artPath, ArtifactMetadata: { Summary: 'Plan', RequestFeedback: true } } }],
+    })}\n`);
+    assert.equal(JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' })).pendingPrompt?.kind, 'artifact-approval');
+
+    fs.appendFileSync(tp, `${JSON.stringify({
+      step_index: 5, type: 'PLANNER_RESPONSE',
+      tool_calls: [{ name: 'exit_plan_mode', args: { plan: 'Proceed' } }],
+    })}\n`);
+    assert.equal(JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env, encoding: 'utf8' })).pendingPrompt, null);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

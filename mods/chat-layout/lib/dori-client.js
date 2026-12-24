@@ -1,5 +1,5 @@
 import { cacheDoriAvatar, uploadFileToDoriHost } from './dori-media.js';
-import { DORI_INFO_KEY, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
+import { DORI_INFO_KEY, buildDoriReplyPayload, collectDoriSources, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
 import { fmtQuotedPath, nowHHMM } from './format.js';
 import { normalizeMachine } from './launcher.js';
 import { extractImages } from './media.js';
@@ -62,11 +62,25 @@ const FETCH_PY = [
   'sys.stdout.write(json.dumps({"inbound":tail(sys.argv[1],30),"outbox":tail(sys.argv[2],50)}))',
 ].join('\n');
 
+let cachedProbePy = '';
+
+const loadDoriProbe = async ({ appHome, readTextFile } = {}) => {
+  if (cachedProbePy) return cachedProbePy;
+  if (!appHome || !readTextFile) return '';
+  const path = `${appHome().replace(/[\\/]+$/, '')}/mods/chat-layout/providers/dori_probe.py`;
+  const src = await readTextFile(path).catch(() => '');
+  if (src) cachedProbePy = src;
+  return src || '';
+};
+
 const APPEND_PY = [
   'import datetime,json,os,sys',
   'fp=os.path.expanduser(sys.argv[1])',
   'os.makedirs(os.path.dirname(fp),exist_ok=True)',
   'rec={"id":sys.argv[2],"at":datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00","Z"),"source":"gemini-mcp","user":"owner","text":sys.argv[3]}',
+  'if len(sys.argv)>4 and sys.argv[4].strip():',
+  ' try: rec["replyContext"]=json.loads(sys.argv[4])',
+  ' except Exception: pass',
   'with open(fp,"a",encoding="utf-8") as f: f.write(json.dumps(rec,ensure_ascii=False)+"\\n")',
   'sys.stdout.write("OK")',
 ].join('\n');
@@ -162,22 +176,25 @@ export const discoverDoriHost = async ({ machinesList, appHome, readTextFile, ex
   return info;
 };
 
-export const fetchDoriThread = async (info, { exec }) => {
-  if (!info?.detected) return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: '채널 설정을 찾을 수 없습니다.', loading: false };
-  const res = await runPy(exec, info.machine || null, FETCH_PY, [info.inbox || DEFAULT_INBOX, info.outbox || DEFAULT_OUTBOX], 7000);
-  if (!res?.stdout) return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: '메시지 로그를 읽지 못했습니다.', loading: false };
+export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => {
+  if (!info?.detected) return { raw: '', turns: [], sources: [], waiting: false, updatedAt: nowHHMM(), error: '채널 설정을 찾을 수 없습니다.', loading: false };
+  const probePy = await loadDoriProbe({ appHome, readTextFile });
+  const script = probePy || FETCH_PY;
+  const args = [info.inbox || DEFAULT_INBOX, info.outbox || DEFAULT_OUTBOX, info.label || 'Dori'];
+  const res = await runPy(exec, info.machine || null, script, args, 10000);
+  if (!res?.stdout) return { raw: '', turns: [], sources: [], waiting: false, updatedAt: nowHHMM(), error: '메시지 로그를 읽지 못했습니다.', loading: false };
   try {
     const parsed = JSON.parse(res.stdout);
-    const merged = mergeDoriMessages(parsed.inbound, parsed.outbox, info.label || 'Dori');
+    const merged = mergeDoriMessages(parsed.inbound, parsed.outbox, info.label || 'Dori', parsed.external || []);
     const machine = info.machine || null;
     const turns = merged.turns.map((tn) => ({ ...tn, images: extractImages(tn.text, '~/.dori', machine) }));
-    return { raw: '', turns, waiting: merged.waiting, updatedAt: nowHHMM(), error: null, loading: false };
+    return { raw: '', turns, sources: collectDoriSources(turns), waiting: merged.waiting, updatedAt: nowHHMM(), error: null, loading: false };
   } catch (err) {
-    return { raw: '', turns: [], waiting: false, updatedAt: nowHHMM(), error: String(err?.message || err), loading: false };
+    return { raw: '', turns: [], sources: [], waiting: false, updatedAt: nowHHMM(), error: String(err?.message || err), loading: false };
   }
 };
 
-export const sendDoriMessage = async (info, text, files, { exec }) => {
+export const sendDoriMessage = async (info, text, files, { exec }, replyTarget = null) => {
   if (!info?.detected) return { ok: false, error: '채널이 감지되지 않았습니다.' };
   const landed = [];
   for (const f of Array.isArray(files) ? files : []) {
@@ -187,12 +204,15 @@ export const sendDoriMessage = async (info, text, files, { exec }) => {
     landed.push(fmtQuotedPath(up.path));
   }
   const parts = [];
-  if (text) parts.push(text);
+  const wrapped = replyTarget ? buildDoriReplyPayload(text, replyTarget) : text;
+  if (wrapped) parts.push(wrapped);
   if (landed.length > 0) parts.push(landed.join('\n'));
   const payload = parts.join('\n').trim();
   if (!payload) return { ok: false, error: '전송할 내용이 없습니다.' };
   const reqId = `herdr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  const res = await runPy(exec, info.machine || null, APPEND_PY, [info.inbox || DEFAULT_INBOX, reqId, payload], 8000);
+  const ctxJson = replyTarget?.source && replyTarget?.channel ? JSON.stringify(replyTarget) : '';
+  const args = ctxJson ? [info.inbox || DEFAULT_INBOX, reqId, payload, ctxJson] : [info.inbox || DEFAULT_INBOX, reqId, payload];
+  const res = await runPy(exec, info.machine || null, APPEND_PY, args, 8000);
   if (res?.stdout?.trim() === 'OK') return { ok: true, id: reqId };
   return { ok: false, error: '인박스 기록에 실패했습니다.' };
 };
@@ -206,17 +226,17 @@ export const runInitDori = (cx, deps) => {
   });
 };
 
-export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, shared, setShared }) => {
+export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, appHome, readTextFile, shared, setShared }) => {
   view.readingAddr = address;
   const prev = view.transcripts.get(address);
   if (!prev) {
-    view.transcripts.set(address, { raw: '', turns: [], updatedAt: '', error: null, loading: true });
+    view.transcripts.set(address, { raw: '', turns: [], sources: [], updatedAt: '', error: null, loading: true });
     cx.notify();
   }
   cx.spawn(async (cx) => {
     try {
       const info = shared(DORI_INFO_KEY);
-      const res = await fetchDoriThread(info, { exec });
+      const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
       view.transcripts.set(address, res);
       for (const tn of res.turns || []) {
         for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
