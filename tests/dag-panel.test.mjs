@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -140,6 +141,63 @@ test('collect_dags_summary in agy_swarm.py surfaces recent .omo/dags/runs summar
       { key: 'wave2', name: 'Wave 2 Integration', done: 1, total: 3, running: 1 },
       { key: 'wave1', name: 'Wave 1 Foundation', done: 2, total: 2, running: 0 },
     ]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('dag_probe deduplicates mirrored orchestration.json by key and preserves Superset v1 fields', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-dag-superset-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const repo = path.join(tmp, 'repo');
+    const surface = path.join(tmp, 'surface');
+    const convId = 'conv-superset-v1';
+    const runsDir = path.join(repo, '.omo', 'dags', 'runs');
+    const chash = crypto.createHash('sha256').update(convId).digest('hex').slice(0, 24);
+    const orchDir = path.join(surface, chash);
+    fs.mkdirSync(runsDir, { recursive: true });
+    fs.mkdirSync(orchDir, { recursive: true });
+
+    const baseDoc = {
+      schemaVersion: 1,
+      key: 'superset-run-1',
+      name: 'Hybrid Superset Run',
+      conv_id: convId,
+      kind: 'hybrid',
+      status: 'paused',
+      phase: 'Wave 2 Verification',
+      updated_at: '2026-12-24T09:00:00+00:00',
+      budget: { tokens_used: 12400, max_tokens: 50000, elapsed_seconds: 42.5, max_seconds: 300 },
+      board_tail: [{ ts: '2026-12-24T09:00:00Z', sender: 'verifier-1', channel: 'qa', kind: 'status', text: 'All checks green' }],
+      nodes: {
+        impl: { status: 'completed', wave: 1, mode: 'swarm', channel: 'backend', cached: true },
+        verify: { status: 'pending', wave: 2, deps: ['impl'], mode: 'hc_lane', lane_address: 'host-a/t9', fork_of: 'impl', verifier_for: ['impl'], dynamic: true },
+      },
+    };
+    const runFp = path.join(runsDir, 'superset-run-1.json');
+    const orchFp = path.join(orchDir, 'orchestration.json');
+    fs.writeFileSync(runFp, JSON.stringify({ ...baseDoc, phase: 'Old Phase' }));
+    const oldTime = new Date(Date.now() - 5000);
+    fs.utimesSync(runFp, oldTime, oldTime);
+    fs.writeFileSync(orchFp, JSON.stringify(baseDoc));
+
+    const env = { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: surface };
+    const out = JSON.parse(execFileSync('python3', ['-B', PROBE, repo, 'list', convId], { env, encoding: 'utf8' }));
+    assert.equal(out.runs.length, 1);
+    const run = out.runs[0];
+    assert.equal(run.schemaVersion, 1);
+    assert.equal(run.phase, 'Wave 2 Verification');
+    assert.equal(run.status, 'paused');
+    assert.equal(run.budget.tokens_used, 12400);
+    assert.equal(run.boardTail.length, 1);
+    const impl = run.nodes.find((n) => n.id === 'impl');
+    const verify = run.nodes.find((n) => n.id === 'verify');
+    assert.equal(impl.mode, 'swarm_group');
+    assert.equal(impl.cached, true);
+    assert.equal(verify.forkOf, 'impl');
+    assert.deepEqual(verify.verifierFor, ['impl']);
+    assert.equal(verify.dynamic, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

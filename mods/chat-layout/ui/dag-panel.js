@@ -10,6 +10,7 @@ const STATUS_META = {
   running: { icon: '●', label: 'RUNNING', tone: (t) => t.working || t.accent },
   completed: { icon: '✓', label: 'DONE', tone: (t) => t.done || t.ansi2 || t.accent },
   failed: { icon: '✕', label: 'FAILED', tone: (t) => t.blocked || t.ansi1 },
+  paused: { icon: '❚❚', label: 'PAUSED', tone: (t) => t.working || t.muted },
   skipped: { icon: '⊘', label: 'SKIPPED', tone: (t) => t.dim },
   pending: { icon: '○', label: 'PENDING', tone: (t) => t.muted },
 };
@@ -151,6 +152,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       .child(v_flex().p(8).gap(5).rounded(8).bg(t.surface).border(1).border_color(curRun.status === 'running' ? t.accent : t.border)
         .child(h_flex().w_full().gap(6).items_center().flex_wrap()
           .child(badge((curRun.kind || 'dag').toUpperCase(), t, curRun.status === 'running'))
+          .when(Boolean(curRun.phase), (x) => x.child(badge(curRun.phase, t, false)))
           .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(curRun.name))
           .when(curRun.counts?.failed > 0, (x) => x.child(chipBtn('dag-inv-fail', '↻ 실패 캐시 초기화', true, t, (_ev, ncx) => {
             ncx.spawn(async (icx) => {
@@ -162,9 +164,19 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
           .child(div().text_size(9.5).text_color(t.done || t.accent).child(`완료 ${curRun.counts?.completed || 0}/${curRun.total}`))
           .when(curRun.counts?.running > 0, (x) => x.child(div().text_size(9.5).font_semibold().text_color(t.working || t.accent).child(`● 실행 중 ${curRun.counts.running}`)))
           .when(curRun.counts?.failed > 0, (x) => x.child(div().text_size(9.5).font_semibold().text_color(t.blocked).child(`✕ 실패 ${curRun.counts.failed}`)))
-          .when(Boolean(curRun.budget?.total_tokens), (x) => x.child(badge(`tokens ${curRun.budget.total_tokens}`, t, false)))
+          .when(Boolean(curRun.budget?.tokens_used ?? curRun.budget?.total_tokens), (x) => x.child(badge(`tok ${curRun.budget.tokens_used ?? curRun.budget.total_tokens}${curRun.budget.max_tokens ? `/${curRun.budget.max_tokens}` : ''}`, t, false)))
+          .when(curRun.budget?.elapsed_seconds != null, (x) => x.child(badge(`${Math.round(curRun.budget.elapsed_seconds)}s${curRun.budget.max_seconds ? `/${curRun.budget.max_seconds}s` : ''}`, t, false)))
           .child(div().flex_1())
           .child(div().text_size(9).text_color(t.dim).child(curRun.updatedAt || ''))))
+      .when(curRun.boardTail?.length > 0, (e) => e.child(
+        v_flex().w_full().p(7).gap(3).rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.85))
+          .child(div().text_size(9.5).font_semibold().text_color(t.muted).child(`SWARM BOARD (${curRun.boardTail.length})`))
+          .children(curRun.boardTail.slice(-4).map((b, bIdx) =>
+            h_flex().id(`dag-board-${bIdx}`).w_full().min_w(0).gap(5).items_center()
+              .child(badge(b?.sender || b?.channel || 'board', t, false))
+              .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.foreground).child(String(b?.text || '')))
+          ))
+      ))
       .children(waves.flatMap((w, wIdx) => {
         const visibleNodes = query ? w.nodes.filter((n) => filteredIds.has(n.id)) : w.nodes;
         if (visibleNodes.length === 0) return [];
@@ -194,6 +206,9 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
                   .when(Boolean(n.model), (x) => x.child(badge(n.model, t, false)))
                   .when(Boolean(n.laneAddress), (x) => x.child(badge(n.laneAddress, t, true)))
                   .when(Boolean(n.channel), (x) => x.child(badge(`#${n.channel}`, t, true)))
+                  .when(Boolean(n.forkOf), (x) => x.child(badge(`⎇ ${n.forkOf}`, t, false)))
+                  .when(n.verifierFor?.length > 0, (x) => x.child(badge(`✓ verify`, t, true)))
+                  .when(n.dynamic, (x) => x.child(badge('+dyn', t, false)))
                   .when(n.deps?.length > 0, (x) => x.child(div().text_size(9).text_color(t.dim).child(`← ${n.deps.join(', ')}`))))
                 .when(Boolean(n.error || (open && n.preview)), (x) => x.child(
                   v_flex().w_full().mt(3).p(6).gap(4).rounded(5).bg(t.background).border(1).border_color(alpha(t.border, 0.7))
