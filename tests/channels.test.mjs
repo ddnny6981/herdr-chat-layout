@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   VERBOSE_KEY,
   buildChannelItems,
+  hasLiveAnchoredParent,
   isRealAgent,
   resolveTargetItem,
   resolveVerboseMode,
@@ -93,4 +94,43 @@ test('resolveVerboseMode defaults to true and preserves explicit global boolean'
   assert.equal(resolveVerboseMode(null), true);
   assert.equal(resolveVerboseMode(true), true);
   assert.equal(resolveVerboseMode(false), false);
+});
+
+test('hasLiveAnchoredParent hides live children from wrapper spaces and restores them after parent exits', () => {
+  const spParent = { id: 'sp-p', name: 'main-repo', tabs: [{ id: 'tb-p', index: 1, name: 'lead', active: true }] };
+  const spWt = { id: 'sp-w', name: 'wt-feature', tabs: [{ id: 'tb-w', index: 1, name: 'worker', active: true }] };
+  const spGrand = { id: 'sp-g', name: 'wt-sub', tabs: [{ id: 'tb-g', index: 1, name: 'sub', active: true }] };
+  const prog = { key: 'antigravity', name: 'Agent', agent: true };
+  const allPanes = [
+    { pane: 'p1', tab: 'tb-p', terminal: 'host-a/t1', cwd: '/repo', program: prog },
+    { pane: 'p2', tab: 'tb-w', terminal: 'host-a/t2', cwd: '/repo-wt/feature', program: prog },
+    { pane: 'p3', tab: 'tb-g', terminal: 'host-a/t3', cwd: '/repo-wt/sub', program: prog },
+  ];
+  const allAgents = [
+    { address: 'host-a/t1', pane: 'p1', space: 'sp-p', tab: 'tb-p', status: 'working', program: prog },
+    { address: 'host-a/t2', pane: 'p2', space: 'sp-w', tab: 'tb-w', status: 'working', program: prog },
+    { address: 'host-a/t3', pane: 'p3', space: 'sp-g', tab: 'tb-g', status: 'idle', program: prog },
+  ];
+  const liveTerms = [
+    { address: 'host-a/t1', state: 'live' },
+    { address: 'host-a/t2', state: 'live', parent: 'host-a/t1', name: 'worker', status: 'working', program: prog },
+    { address: 'host-a/t3', state: 'live', parent: 'host-a/t2', name: 'sub', status: 'idle', program: prog },
+  ];
+  const termByAddr = new Map(liveTerms.map((t) => [t.address, t]));
+  const paneTerms = new Set(allPanes.map((p) => p.terminal));
+  const agentAddrs = new Set(allAgents.map((a) => a.address));
+  assert.equal(hasLiveAnchoredParent('host-a/t1', termByAddr, paneTerms, agentAddrs), false);
+  assert.equal(hasLiveAnchoredParent('host-a/t2', termByAddr, paneTerms, agentAddrs), true);
+  assert.equal(hasLiveAnchoredParent('host-a/t3', termByAddr, paneTerms, agentAddrs), true);
+
+  const pRes = buildChannelItems(spParent, allPanes, allAgents, liveTerms);
+  assert.deepEqual(pRes.tabItems.map((x) => x.address), ['host-a/t1']);
+  assert.deepEqual(pRes.subItems.map((x) => x.address), ['host-a/t2', 'host-a/t3']);
+  assert.equal(buildChannelItems(spWt, allPanes, allAgents, liveTerms).tabItems.length, 0);
+  assert.equal(buildChannelItems(spGrand, allPanes, allAgents, liveTerms).tabItems.length, 0);
+
+  const afterParentExit = liveTerms.filter((t) => t.address !== 'host-a/t1');
+  const wRes = buildChannelItems(spWt, allPanes, allAgents, afterParentExit);
+  assert.deepEqual(wRes.tabItems.map((x) => x.address), ['host-a/t2']);
+  assert.deepEqual(wRes.subItems.map((x) => x.address), ['host-a/t3']);
 });

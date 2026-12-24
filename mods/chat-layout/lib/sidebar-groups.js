@@ -1,5 +1,5 @@
 import {
-  buildChannelItems, collectLiveChildren, describeAgent, describeSubTerminal, isRealAgent,
+  buildChannelItems, collectLiveChildren, describeAgent, describeSubTerminal, hasLiveAnchoredParent, isRealAgent,
 } from './channels.js';
 import { shortPath } from './format.js';
 import { buildMachineOptions, machineKey, normalizeMachine } from './launcher.js';
@@ -160,10 +160,11 @@ export const groupSessionsByMachine = ({
     }
   }
 
-  const paneMap = new Map((allPanes || []).map((p) => [p.pane, p]));
+  const paneMap = new Map((allPanes || []).map((p) => [p.pane, p])), termByAddr = new Map((liveTerminals || []).map((tm) => [tm.address, tm]));
+  const paneTermSet = new Set((allPanes || []).map((p) => p?.terminal).filter(Boolean)), agentAddrSet = new Set((allAgents || []).filter(isRealAgent).map((a) => a?.address).filter(Boolean));
   const seenOrphanSub = new Set();
   for (const a of (allAgents || []).filter(isRealAgent)) {
-    if (!a?.address || coveredAddrs.has(a.address)) continue;
+    if (!a?.address || coveredAddrs.has(a.address) || hasLiveAnchoredParent(a.address, termByAddr, paneTermSet, agentAddrSet)) continue;
     coveredAddrs.add(a.address);
     const mg = ensureGroup(agentMachine(a.address));
     const info = describeAgent(a, paneMap);

@@ -128,6 +128,19 @@ export const describeSubTerminal = (tm, parentItem) => ({
   isSubAgent: true,
 });
 
+export const hasLiveAnchoredParent = (address, termByAddr, paneTermSet, agentAddrSet) => {
+  if (!address || !termByAddr) return false;
+  const seen = new Set([address]);
+  let cur = termByAddr.get(address)?.parent || null;
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    if (!termByAddr.has(cur)) return false;
+    if (paneTermSet?.has(cur) || agentAddrSet?.has(cur)) return true;
+    cur = termByAddr.get(cur)?.parent || null;
+  }
+  return false;
+};
+
 export const collectLiveChildren = (parentAddr, liveTerminals, seen = new Set()) => {
   const out = [];
   for (const tm of liveTerminals) {
@@ -145,6 +158,8 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
   if (!channel) return { tabItems: [], subItems: [], allItems: [] };
   const agentByTerm = new Map(allAgents.map((a) => [a.address, a]));
   const termByAddr = new Map(liveTerminals.map((tm) => [tm.address, tm]));
+  const paneTermSet = new Set(allPanes.map((p) => p?.terminal).filter(Boolean));
+  const agentAddrSet = new Set(allAgents.filter(isRealAgent).map((a) => a?.address).filter(Boolean));
   const tabItems = [];
   const subItems = [];
   const seenSub = new Set();
@@ -152,6 +167,7 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
   for (const tb of channel.tabs || []) {
     const tPanes = allPanes.filter((p) => p.tab === tb.id && p.terminal);
     for (const p of tPanes) {
+      if (hasLiveAnchoredParent(p.terminal, termByAddr, paneTermSet, agentAddrSet)) continue;
       const item = describePane(p, channel, tb, agentByTerm);
       const tm = termByAddr.get(item.address);
       const liveCwd = tm?.foreground?.cwd || item.cwd || tm?.cwd || null;

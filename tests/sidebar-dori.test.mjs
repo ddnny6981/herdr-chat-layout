@@ -296,3 +296,39 @@ test('buildTopQuickEntries orders direct bot first then pinned spaces and items'
   assert.equal(buildTopQuickEntries({ doriTarget: bot, pinnedRows: [] }).length, 1);
   assert.equal(buildTopQuickEntries({ doriTarget: null, pinnedRows: [] }).length, 0);
 });
+
+test('groupSessionsByMachine folds cross-space sub-lanes into parent space without splitting or duplicating', () => {
+  const prog = { key: 'antigravity', name: 'Agent', agent: true };
+  const grouped = groupSessionsByMachine({
+    machineList: [{ name: 'host-a', layout: 'ready' }],
+    spaceList: [
+      { id: 'sp-main', name: 'main-repo', machine: 'host-a', tabs: [{ id: 'tb-main', name: 'lead', active: true }, { id: 'tb-same', name: 'wt-inline', active: false }] },
+      { id: 'sp-wt', name: 'wt-feature', machine: 'host-a', tabs: [{ id: 'tb-wt', name: 'worker', active: true }] },
+    ],
+    allPanes: [
+      { pane: 'p-main', tab: 'tb-main', terminal: 'host-a/t1', cwd: '/repo', program: prog, status: 'working' },
+      { pane: 'p-same', tab: 'tb-same', terminal: 'host-a/t3', cwd: '/repo-wt/inline', program: prog, status: 'idle' },
+      { pane: 'p-wt', tab: 'tb-wt', terminal: 'host-a/t2', cwd: '/repo-wt/feature', program: prog, status: 'working' },
+    ],
+    allAgents: [
+      { address: 'host-a/t2', pane: 'p-wt', tab: 'tb-wt', space: 'sp-wt', program: prog, status: 'working' },
+      { address: 'host-a/t1', pane: 'p-main', tab: 'tb-main', space: 'sp-main', program: prog, status: 'working' },
+      { address: 'host-a/t3', pane: 'p-same', tab: 'tb-same', space: 'sp-main', program: prog, status: 'idle' },
+      { address: 'host-a/t9', pane: 'p-o2', tab: 'tb-o2', space: 'sp-orphan', program: prog, status: 'idle' },
+      { address: 'host-a/t8', pane: 'p-o1', tab: 'tb-o1', space: 'sp-orphan', program: prog, status: 'working' },
+    ],
+    liveTerminals: [
+      { address: 'host-a/t1', state: 'live', cwd: '/repo' },
+      { address: 'host-a/t2', state: 'live', parent: 'host-a/t1', cwd: '/repo-wt/feature', status: 'working', program: prog },
+      { address: 'host-a/t3', state: 'live', parent: 'host-a/t1', cwd: '/repo-wt/inline', status: 'idle', program: prog },
+      { address: 'host-a/t8', state: 'live', cwd: '/other' },
+      { address: 'host-a/t9', state: 'live', parent: 'host-a/t8', cwd: '/other-wt', status: 'idle', program: prog },
+    ],
+  });
+  const hostA = grouped.find((g) => g.name === 'host-a');
+  assert.deepEqual(hostA.spaces.map((s) => s.space.id), ['sp-main']);
+  assert.deepEqual(hostA.spaces[0].workspaces.map((w) => w.isSingle), [true]);
+  assert.deepEqual(hostA.spaces[0].subItems.map((s) => s.address).sort(), ['host-a/t2', 'host-a/t3']);
+  assert.deepEqual(hostA.orphanAgents.map((o) => o.info.address), ['host-a/t8']);
+  assert.deepEqual(hostA.orphanAgents[0].children.map((c) => c.address), ['host-a/t9']);
+});
