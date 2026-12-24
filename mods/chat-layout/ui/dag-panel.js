@@ -5,7 +5,7 @@ import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { mergeSupersetRuns } from '../lib/dag-layout.js';
 import { alpha } from '../lib/format.js';
 import { DAG_STATUS_META, renderDagGraphView } from './dag-graph-view.js';
-import { badge, chipBtn, dot, phaseDot, quoteToChat } from './primitives.js';
+import { badge, chipBtn, dot, phaseDot, quoteToChat, uiIcon, uiSpinner } from './primitives.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 
@@ -67,7 +67,8 @@ export const renderOverviewDagCard = (view, dagSum, swarmSum, insp, t, onOpenWor
   };
   return v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(dagSum.activeCount > 0 || swLive > 0 ? t.accent : t.border)
     .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
-      .child(div().text_size(10).font_semibold().text_color(t.muted).child('◈ SWARM × DAG'))
+      .child(uiIcon('sparkles', 12, t.accent))
+      .child(div().text_size(10).font_semibold().text_color(t.muted).child('SWARM × DAG'))
       .when(dagSum.activeCount > 0, (e) => e.child(badge(`● ${dagSum.activeCount} RUNNING`, t, true)))
       .when(swLive > 0, (e) => e.child(badge(`Sw live ${swLive}`, t, true)))
       .when(dagSum.runTotal > 0 && dagSum.activeCount === 0, (e) => e.child(badge(`${dagSum.runTotal} runs`, t, false)))
@@ -141,7 +142,10 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       .child(div().flex_1())
       .when(!insp?.swarm && Boolean(insp?.address && insp?.provider === 'agy'), (e) => e.child(chipBtn('dag-sw-start', '⚡ /swarm', false, t, (_e, ncx) => startSwarmCmd(insp, ncx))))
       .child(chipBtn('dag-new-btn', '⚡ 새 DAG', true, t, (_e, ncx) => { quoteToChat(insp, 'mass-ulw DAG 워크플로로 병렬 실행해줘: '); ncx.notify(); }))
-      .child(chipBtn('dag-reload-btn', st.loading ? '…' : '↻', false, t, (_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))))
+      .child(h_flex().id('dag-reload-btn').px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+        .bg(t.raised).border(1).border_color(alpha(t.border, 0.75)).hover((s) => s.bg(t.hover).border_color(t.accent))
+        .on_click((_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))
+        .child(st.loading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))))
     .when(subTab === 'runs', (e) => e.child(
       renderDagGraphView({
         view, insp, t, query, runs, curRun, st, invalidateDag,

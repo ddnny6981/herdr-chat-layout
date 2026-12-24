@@ -16,7 +16,7 @@ import { toggleVoiceInput } from '../lib/voice.js';
 import { renderDoriReplyBanner } from './dori-bar.js';
 import { renderFileMentionMenu } from './file-mention-menu.js';
 import { renderMentionMenu } from './mention-menu.js';
-import { badge, botAvatar, dot, icon } from './primitives.js';
+import { badge, botAvatar, dot, icon, uiIcon } from './primitives.js';
 import { renderSlashMenu } from './slash-menu.js';
 
 const pasteDeps = () => ({ appHome, checking, exec, fs, notify });
@@ -186,12 +186,13 @@ export const renderComposer = (ctx) => {
         )
         .child(
           h_flex().w_full().min_w(0).overflow_hidden().px(12).pb(8).pt(4).items_center().gap(6).border_t(1).border_color(alpha(t.border, 0.5))
-            .child(h_flex().id('attach-btn').flex_shrink(0).px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
+            .child(h_flex().id('attach-btn').flex_shrink(0).px(8).py(3).gap(4).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(t.raised).border(1).border_color(t.border)
               .text_size(11).font_medium().text_color(t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => pickAndAttachFiles(view, cx))
-              .child('+ Attach'))
+              .child(uiIcon('file-plus', 12, t.muted))
+              .child('Attach'))
             .child(h_flex().id('voice-btn').flex_shrink(0).px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(view.voiceState === 'recording' ? alpha(t.blocked, 0.22) : (view.voiceState === 'transcribing' ? alpha(t.accent, 0.16) : t.raised))
               .border(1).border_color(view.voiceState === 'recording' ? t.blocked : (view.voiceState === 'transcribing' ? t.accent : t.border))
@@ -226,13 +227,14 @@ export const renderComposer = (ctx) => {
                 .child('#')
             ))
             .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.dim).truncate().child(target?.isDori ? 'Enter 전송 · Shift+Enter 줄바꿈 · Ctrl+V 이미지 · @ 파일 · # 채널' : `Enter 전송 · Shift+Enter 줄바꿈 · @ 파일 · / 커맨드 · ${toggleHint} 전환`))
-            .child(h_flex().id('send-btn').flex_shrink(0).px(12).py(4).rounded(6).items_center().justify_center().cursor_pointer()
+            .child(h_flex().id('send-btn').flex_shrink(0).px(12).py(4).gap(5).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(canSend ? t.solid : t.raised)
               .text_color(canSend ? t.solid_foreground : t.dim)
               .text_size(12).font_semibold()
               .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
               .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })
               .on_click((_e, cx) => { cx.stop_propagation(); view.send(cx); })
+              .child(uiIcon('arrow-up', 12, canSend ? t.solid_foreground : t.dim))
               .child(view.sending ? 'Sending…' : 'Send'))
         )
     );

@@ -6,7 +6,7 @@ import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag
 import { alpha } from '../lib/format.js';
 import { COMPACT_SIDEBAR_PX, effectiveSidebarWidth, isCompactSidebar } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay } from './launcher.js';
-import { botAvatar, dot } from './primitives.js';
+import { botAvatar, dot, uiIcon } from './primitives.js';
 
 export { COMPACT_SIDEBAR_PX, isCompactSidebar };
 
@@ -66,15 +66,15 @@ export const renderSidebarRail = (ctx) => {
     })
     .child(v_flex().w_full().flex_shrink(0).py(8).gap(6).items_center().border_b(1).border_color(t.border)
       .child(h_flex().id('sidebar-expand-btn').size(30).rounded(7).items_center().justify_center().cursor_pointer()
-        .bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted)
+        .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
         .on_click(() => run('layout.resize', { id: 'sidebar', px: 220 }))
-        .child('»'))
+        .child(uiIcon('chevron-right', 13, t.muted)))
       .child(h_flex().id('sidebar-rail-new').size(30).rounded(7).items_center().justify_center().cursor_pointer()
-        .bg(t.surface).border(1).border_color(t.border).text_size(13).text_color(t.muted)
+        .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
         .on_click(() => openLauncherOverlay(channel))
-        .child('+')))
+        .child(uiIcon('plus', 13, t.muted))))
     .child(v_flex().id('sidebar-rail-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full()
       .overflow_y_scrollbar().items_center().gap(6).py(8)
       .when(Boolean(doriTarget), (e) => e.child(

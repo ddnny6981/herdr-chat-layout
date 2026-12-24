@@ -6,7 +6,7 @@ import { APPEARANCE_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/ch
 import { computeTopBarChrome } from '../lib/overview-state.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { renderKeysSettings } from './keys-settings.js';
-import { badge, dot } from './primitives.js';
+import { badge, dot, uiIcon } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
 import { renderTopQuickStrip } from './topbar-strip.js';
 
@@ -43,19 +43,23 @@ export const renderTopBar = (ctx) => {
       .text_size(12).text_color(sidebarHidden ? t.accent : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => run('layout.toggle', { id: 'sidebar' }))
-      .child('◧')))
+      .child(uiIcon('panel', 13, sidebarHidden ? t.accent : t.muted))))
     .when(Boolean(quickStrip), (el) => el
       .child(quickStrip)
-      .child(own(h_flex().id('top-palette-mini').h(26).px(8).flex_shrink(0).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-mini').h(26).px(8).gap(4).flex_shrink(0).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
+        .child(uiIcon('search', 12, t.muted))
         .child(chrome.isMac ? '⌘P' : 'Ctrl+P'))))
     .when(!quickStrip, (el) => el
-      .child(div().flex_shrink(0).text_size(14).font_semibold().child('herdr / team chat'))
+      .child(h_flex().flex_shrink(0).gap(6).items_center()
+        .child(uiIcon('message', 14, t.accent))
+        .child(div().text_size(14).font_semibold().child('herdr / team chat')))
       .child(div().flex_1().min_w(4))
-      .child(own(h_flex().id('top-palette-bar').flex_shrink(1).w(320).min_w(110).h(26).px(10).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-bar').flex_shrink(1).w(320).min_w(110).h(26).px(10).gap(6).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
+        .child(uiIcon('search', 12, t.dim))
         .child(div().min_w(0).truncate().child(`Command palette (${chrome.paletteHint})`))))
       .child(div().flex_1().min_w(4)))
     .child(own(h_flex().id('top-theme-btn').h(26).px(9).gap(6).flex_shrink(0).items_center().rounded(6).cursor_pointer()
@@ -67,10 +71,12 @@ export const renderTopBar = (ctx) => {
     .child(own(h_flex().id('top-keys-btn').h(26).px(9).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 }))
-      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child('⌨ Keys'))))
-    .child(own(h_flex().id('top-mode-btn').h(26).px(9).gap(6).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+      .child(uiIcon('code', 12, t.muted))
+      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child('Keys'))))
+    .child(own(h_flex().id('top-mode-btn').h(26).px(9).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 }))
+      .child(uiIcon('terminal', 12, t.muted))
       .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(`Mode · ${currentLayout}`))))
     .child(own(h_flex().id('top-right-sidebar-btn').h(26).px(8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(!artifactHidden ? t.selected : t.surface).border(1).border_color(!artifactHidden ? t.accent : t.border)
@@ -81,7 +87,7 @@ export const renderTopBar = (ctx) => {
         run('layout.toggle', { id: 'artifact-pane' });
       })
       .when(swarmWorking, (e) => e.child(div().size(6).rounded(99).bg(t.working || t.accent)))
-      .child('◨')))
+      .child(uiIcon('panel', 13, !artifactHidden ? t.accent : t.muted))))
     .when(chrome.showWindowButtons, (el) => el.child(
       h_flex().flex_shrink(0).pl(4).gap(chrome.isWindows ? 2 : 5).items_center()
         .child(winBtn('top-win-min', '─', 'window.minimize'))

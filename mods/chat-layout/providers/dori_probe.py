@@ -264,7 +264,8 @@ def main():
     external = parse_external_turns(tp, tp_full, bot_label)
     if "enrich_external_turns" in globals():
         external = globals()["enrich_external_turns"](external)
-    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 60), "outbox": tail_lines(outbox, 80), "external": external}, ensure_ascii=False))
+    agent_room = globals()["load_agent_room_state"]() if "load_agent_room_state" in globals() else {"hasConfig": False, "paused": False, "maxHops": 4, "agents": [], "rooms": [], "messages": []}
+    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 60), "outbox": tail_lines(outbox, 80), "external": external, "agentRoom": agent_room}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -46,13 +46,25 @@ export const icon = (p, t, size = 30) =>
         : image(p.icon).size(size - 12)
     ));
 
+export const uiIcon = (name, size = 13, color = null) => {
+  const el = svg(`mods/chat-layout/icons/${name}.svg`).size(size).flex_shrink(0);
+  return color ? el.text_color(color) : el;
+};
+
+export const uiSpinner = (size = 12, color = null) => {
+  const el = svg('mods/chat-layout/icons/spinner.svg').size(size).flex_shrink(0).spin(900);
+  return color ? el.text_color(color) : el;
+};
+
 export const botAvatar = (avatarRel, size, fallbackChar, t) => {
   const r = size >= 24 ? 6 : 4;
   return avatarRel
     ? image(avatarRel).size(size).rounded(r).flex_shrink(0)
     : h_flex().size(size).rounded(r).flex_shrink(0).items_center().justify_center()
-        .bg(alpha(t.accent, 0.16)).text_size(Math.max(10, Math.round(size * 0.55)))
-        .text_color(t.accent).child(fallbackChar || '✦');
+        .bg(alpha(t.accent, 0.16)).text_color(t.accent)
+        .child(fallbackChar && fallbackChar !== '✦'
+          ? div().text_size(Math.max(10, Math.round(size * 0.55))).child(fallbackChar)
+          : uiIcon('sparkles', Math.max(11, Math.round(size * 0.58)), t.accent));
 };
 
 export const sectionLabel = (text, t) =>
@@ -62,8 +74,8 @@ export const headerDivider = (t) =>
   div().w(1).h(16).mx(2).flex_shrink(0).bg(t.border);
 
 export const viewModeToggle = (idPrefix, isTerminal, onSetMode, t) => {
-  const seg = (id, label, active, mode) =>
-    h_flex().id(`${idPrefix}-${id}`).flex_1().h_full().items_center().justify_center().rounded(5).cursor_pointer()
+  const seg = (id, label, iconName, active, mode) =>
+    h_flex().id(`${idPrefix}-${id}`).flex_1().h_full().gap(4).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(active ? t.selected : '#00000000')
       .border(1).border_color(active ? t.accent : '#00000000')
       .text_size(11).font_semibold()
@@ -73,12 +85,13 @@ export const viewModeToggle = (idPrefix, isTerminal, onSetMode, t) => {
         cx.stop_propagation();
         onSetMode(mode, cx);
       })
+      .child(uiIcon(iconName, 12, active ? t.accent : t.muted))
       .child(label);
 
-  return h_flex().id(`${idPrefix}-mode-seg`).w(124).h(28).flex_shrink(0).p(2).gap(2).items_center()
+  return h_flex().id(`${idPrefix}-mode-seg`).w(134).h(28).flex_shrink(0).p(2).gap(2).items_center()
     .rounded(7).bg(t.raised).border(1).border_color(t.border)
-    .child(seg('chat', 'Chat', !isTerminal, 'chat'))
-    .child(seg('term', 'Term', isTerminal, 'terminal'));
+    .child(seg('chat', 'Chat', 'message', !isTerminal, 'chat'))
+    .child(seg('term', 'Term', 'terminal', isTerminal, 'terminal'));
 };
 
 export const chipBtn = (id, label, active, t, onClick) =>

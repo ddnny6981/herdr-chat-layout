@@ -1,0 +1,153 @@
+import { execPythonProbe } from './py-transport.js';
+
+const SET_ROOM_STATE_PY = [
+  'import datetime,json,os,sys',
+  'fp=os.path.expanduser("~/.dori/state/agent-room-state.json")',
+  'os.makedirs(os.path.dirname(fp),exist_ok=True)',
+  'cur={}',
+  'if os.path.isfile(fp):',
+  ' try: cur=json.load(open(fp,encoding="utf-8",errors="replace"))',
+  ' except Exception: cur={}',
+  'cur["paused"]=sys.argv[1]=="1"',
+  'cur["updatedAt"]=datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00","Z")',
+  'tmp=fp+".tmp"',
+  'with open(tmp,"w",encoding="utf-8") as f: json.dump(cur,f,ensure_ascii=False,indent=2)',
+  'os.replace(tmp,fp)',
+  'sys.stdout.write("OK")',
+].join('\n');
+
+export const toggleAgentRoomPaused = async (info, paused, { exec, appHome } = {}) => {
+  if (!info?.detected) return { ok: false };
+  const res = await execPythonProbe({
+    exec,
+    source: SET_ROOM_STATE_PY,
+    args: [paused ? '1' : '0'],
+    machine: info.machine || null,
+    timeout: 6000,
+    appHomePath: typeof appHome === 'function' ? appHome() : '',
+  });
+  return { ok: res?.stdout?.trim() === 'OK', paused: Boolean(paused) };
+};
+
+const ICON_MAP = {
+  grok: 'icons/grok.svg',
+  muse: 'icons/muse.svg',
+  hermes: 'icons/hermes.svg',
+  claude: 'icons/claude.svg',
+  codex: 'icons/codex.svg',
+  agy: 'icons/antigravity.svg',
+  antigravity: 'icons/antigravity.svg',
+  gemini: 'icons/gemini.svg',
+  dots: 'mods/chat-layout/icons/sparkles.svg',
+  pickle: 'mods/chat-layout/icons/bot.svg',
+};
+
+export const resolveAgentIconPath = (agent) => {
+  const hint = String(agent?.icon || agent?.id || agent?.name || '').trim().toLowerCase();
+  for (const [k, path] of Object.entries(ICON_MAP)) {
+    if (hint === k || hint.includes(k)) return path;
+  }
+  return 'mods/chat-layout/icons/bot.svg';
+};
+
+export const normalizeAgentRegistry = (raw) => {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const maxHops = Number.isInteger(obj.maxHops) && obj.maxHops > 0 ? obj.maxHops : 4;
+  const paused = Boolean(obj.paused);
+  const agents = (Array.isArray(obj.agents) ? obj.agents : [])
+    .filter((a) => a && typeof a === 'object' && String(a.id || a.name || '').trim())
+    .map((a) => {
+      const id = String(a.id || a.name).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+      return {
+        id,
+        name: String(a.name || a.displayName || id).trim(),
+        transport: String(a.transport || 'mcp').trim().toLowerCase(),
+        icon: String(a.icon || '').trim(),
+        enabled: a.enabled !== false,
+        maxHops: Number.isInteger(a.maxHops) && a.maxHops > 0 ? a.maxHops : maxHops,
+        room: String(a.room || '').trim(),
+      };
+    });
+  const rooms = (Array.isArray(obj.rooms) ? obj.rooms : [])
+    .filter((r) => r && typeof r === 'object' && String(r.id || r.name || '').trim())
+    .map((r) => ({
+      id: String(r.id || r.name).trim(),
+      name: String(r.name || r.id).trim(),
+      transport: String(r.transport || 'bus').trim().toLowerCase(),
+      channel: String(r.channel || '').trim(),
+    }));
+  return { maxHops, paused, agents, rooms, hasConfig: Boolean(obj.hasConfig || agents.length > 0 || rooms.length > 0) };
+};
+
+export const normalizeAgentBusMessages = (rawLines = [], defaultMaxHops = 4) => {
+  const list = Array.isArray(rawLines) ? rawLines : String(rawLines || '').split(/\r?\n/);
+  const out = [];
+  for (const item of list) {
+    let rec = item;
+    if (typeof item === 'string') {
+      const s = item.trim();
+      if (!s.startsWith('{')) continue;
+      try { rec = JSON.parse(s); } catch { continue; }
+    }
+    if (!rec || typeof rec !== 'object' || !String(rec.text || '').trim()) continue;
+    const hop = Number.isFinite(Number(rec.hop)) ? Math.max(0, Math.trunc(Number(rec.hop))) : 0;
+    const maxHops = Number.isFinite(Number(rec.maxHops)) && Number(rec.maxHops) > 0
+      ? Math.trunc(Number(rec.maxHops))
+      : defaultMaxHops;
+    out.push({
+      id: String(rec.id || `bus-${out.length}`),
+      at: String(rec.at || ''),
+      roomId: String(rec.roomId || rec.room || 'default').trim(),
+      threadId: String(rec.threadId || rec.thread || '').trim(),
+      fromAgent: String(rec.fromAgent || rec.sender || 'agent').trim(),
+      mentions: Array.isArray(rec.mentions) ? rec.mentions.map((m) => String(m).trim()).filter(Boolean) : [],
+      transport: String(rec.transport || 'bus').trim().toLowerCase(),
+      hop,
+      maxHops,
+      hopGuarded: hop >= maxHops,
+      text: String(rec.text || '').trim(),
+    });
+  }
+  return out;
+};
+
+export const buildAgentRoomSummary = (rawRoomData, query = '') => {
+  const reg = normalizeAgentRegistry(rawRoomData);
+  const allMsgs = normalizeAgentBusMessages(rawRoomData?.messages || [], reg.maxHops);
+  const q = String(query || '').trim().toLowerCase();
+  const agents = q
+    ? reg.agents.filter((a) => `${a.id} ${a.name} ${a.transport} ${a.room}`.toLowerCase().includes(q))
+    : reg.agents;
+  const messages = q
+    ? allMsgs.filter((m) => `${m.fromAgent} ${m.roomId} ${m.transport} ${m.text} ${m.mentions.join(' ')}`.toLowerCase().includes(q))
+    : allMsgs;
+  return {
+    ...reg,
+    agents,
+    allAgentCount: reg.agents.length,
+    enabledAgentCount: reg.agents.filter((a) => a.enabled).length,
+    messages,
+    allMessageCount: allMsgs.length,
+    recentMessages: [...messages].slice(-20).reverse(),
+  };
+};
+
+export const buildRoomMentionChips = (agents = []) => {
+  const enabled = (Array.isArray(agents) ? agents : []).filter((a) => a?.enabled !== false && a?.id);
+  if (enabled.length === 0) return [];
+  return [
+    { id: 'all', label: '@all', insert: '@all ' },
+    ...enabled.map((a) => ({ id: a.id, label: `@${a.id}`, name: a.name || a.id, insert: `@${a.id} ` })),
+  ];
+};
+
+export const formatRoomPostPayload = ({ roomId = 'default', mentions = [], text = '' } = {}) => {
+  const body = String(text || '').trim();
+  if (!body) return '';
+  const mTags = (Array.isArray(mentions) ? mentions : [])
+    .map((m) => String(m || '').trim().replace(/^@+/, ''))
+    .filter(Boolean)
+    .map((m) => `@${m}`);
+  const prefix = mTags.length > 0 ? `${mTags.join(' ')} ` : '';
+  return `[AgentRoom | ${String(roomId || 'default').trim()}]\n${prefix}${body}`;
+};

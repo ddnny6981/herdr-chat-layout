@@ -9,7 +9,7 @@ import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
 import { alpha } from '../lib/format.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { detectProvider } from '../providers/index.js';
-import { badge, dot, headerDivider, icon, miniBtn, viewModeToggle } from './primitives.js';
+import { badge, dot, headerDivider, icon, miniBtn, uiIcon, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
 
 const bareAddr = (addr) => {
@@ -59,12 +59,12 @@ export const renderThreadBar = (ctx) => {
           .child(dot(it.status, t))
           .child(div().max_w(110).truncate().text_size(11).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
           .child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(bareAddr(it.address)))
-          .child(div().id('th-close-chip-' + it.address).px(3).py(1).rounded(4).text_size(9.5)
+          .child(h_flex().id('th-close-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
             .bg(cl ? alpha(t.blocked, 0.25) : '#00000000').text_color(cl ? t.blocked : t.dim)
             .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
             .on_mouse_down('left', stop).on_mouse_up('left', stop)
             .on_click((_e, cx) => { cx.stop_propagation(); view.requestClose(ck, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1), cx); })
-            .child(cl ? '?' : '✕'));
+            .child(cl ? div().text_size(9.5).child('?') : uiIcon('x', 11, t.dim)));
       }))
       .when(subItems.length > 0, (e) => e.child(
         h_flex().id('th-sub-toggle').h(24).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
@@ -84,8 +84,8 @@ export const renderThreadBar = (ctx) => {
           .child(div().text_size(9).text_color(t.dim).child(bareAddr(sub.address)));
       }))
       .child(h_flex().id('th-new-tab').h(24).w(24).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-        .border(1).border_color(t.border).bg(t.surface).text_size(12).text_color(t.muted)
-        .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel)).child('+')))
+        .border(1).border_color(t.border).bg(t.surface).text_color(t.muted)
+        .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel)).child(uiIcon('plus', 12, t.muted))))
     .when(Boolean(liveDraft && activeTarget?.address), (e) => e.child(
       h_flex().id('th-live-draft').h(24).flex_shrink(0).px(6).gap(4).items_center().rounded(6)
         .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.5))

@@ -8,7 +8,7 @@ import { alpha } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
 import { effectiveSidebarWidth, groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
-import { badge, botAvatar, dot, miniStatusTag, sectionLabel } from './primitives.js';
+import { badge, botAvatar, dot, miniStatusTag, uiIcon } from './primitives.js';
 import { closeBtn, pinBtn, renderPinnedSection, renderSubRow } from './sidebar-pins.js';
 import { isCompactSidebar, renderSidebarRail } from './sidebar-rail.js';
 
@@ -190,18 +190,18 @@ export const renderSidebar = (ctx) => {
       .child(div().flex_1().min_w(0).truncate().text_size(17).font_semibold().child('Launch team'))
       .when(hasDef, (e) => e.child(
         h_flex().id('sidebar-quick-agent').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
-          .text_size(12).text_color(t.accent).hover((st) => st.bg(t.hover))
+          .text_color(t.accent).hover((st) => st.bg(t.hover))
           .on_click(() => quickLaunchDefault(channel))
-          .child('⚡')
+          .child(uiIcon('sparkles', 13, t.accent))
       ))
       .child(h_flex().id('sidebar-new-tab').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
         .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => openLauncherOverlay(channel))
-        .child('+'))
+        .child(uiIcon('plus', 13, t.muted)))
       .child(h_flex().id('sidebar-compact-btn').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
-        .text_size(12).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('layout.resize', { id: 'sidebar', px: 64 }))
-        .child('«')))
+        .child(uiIcon('panel', 13, t.muted))))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_y_scrollbar().pb(12)
       .when(showDori, (el) => el
         .child(sectionToggle('sec-direct-hdr', 'sec:direct', String(doriTarget.name || 'Dori').toUpperCase(), 1, true))

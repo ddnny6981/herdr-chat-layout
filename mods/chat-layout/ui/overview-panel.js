@@ -11,12 +11,13 @@ import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
 import { renderOverviewConfig } from './overview-config-card.js';
-import { badge, dot, miniBtn } from './primitives.js';
+import { badge, dot, miniBtn, uiIcon } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
 import { openImageModal } from './viewers.js';
 
-const secHeader = (id, title, countLabel, jumpTab, jumpLabel, t) =>
-  h_flex().w_full().min_w(0).gap(6).items_center()
+const secHeader = (id, title, countLabel, jumpTab, jumpLabel, t, iconName = '') =>
+  h_flex().w_full().min_w(0).gap(5).items_center()
+    .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 12, t.accent)))
     .child(div().text_size(10).font_semibold().text_color(t.muted).child(title))
     .when(Boolean(countLabel), (e) => e.child(badge(countLabel, t, false)))
     .child(div().flex_1())
@@ -57,7 +58,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
     .when(summary.config.visible, (e) => e.child(renderOverviewConfig(view, insp, summary, t)))
     .when(summary.todos.visible, (e) => e.child(
       v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
-        .child(secHeader('ov-jump-todos', '☑ 목표 · 플랜 · TODO', `${summary.todos.done}/${summary.todos.allTotal}`, 'todos', 'Todo 탭 →', t))
+        .child(secHeader('ov-jump-todos', '목표 · 플랜 · TODO', `${summary.todos.done}/${summary.todos.allTotal}`, 'todos', 'Todo 탭 →', t, 'list-checks'))
         .when(Boolean(summary.todos.goal), (x) => x.child(
           h_flex().px(7).py(5).rounded(6).bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.35)).gap(6).items_center()
             .child(badge(`GOAL ${summary.todos.goal.id}`, t, true))
@@ -86,7 +87,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
     ))
     .when(summary.subagents.visible, (e) => e.child(
       v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
-        .child(secHeader('ov-jump-subs', '◈ 서브에이전트 & HC 레인', `${summary.subagents.allLiveTotal} live`, 'subagents', 'Sub 탭 →', t))
+        .child(secHeader('ov-jump-subs', '서브에이전트 & HC 레인', `${summary.subagents.allLiveTotal} live`, 'subagents', 'Sub 탭 →', t, 'cpu'))
         .when(summary.subagents.live.length === 0 && summary.subagents.recent.length === 0, (x) => x.child(
           div().text_size(10.5).text_color(t.dim).child('활성 서브에이전트나 HC 보조 레인이 없습니다.')
         ))
@@ -122,7 +123,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
     .when(summary.git.visible, (e) => e.child(renderOverviewGitCard(view, summary.git, t)))
     .when(summary.artifacts.visible, (e) => e.child(
       v_flex().w_full().min_w(0).p(9).gap(4).rounded(8).bg(t.surface).border(1).border_color(t.border)
-        .child(secHeader('ov-jump-arts', '📄 아티팩트 & 이미지', `${summary.artifacts.total}`, 'artifacts', 'Art 탭 →', t))
+        .child(secHeader('ov-jump-arts', '아티팩트 & 이미지', `${summary.artifacts.total}`, 'artifacts', 'Art 탭 →', t, 'file-text'))
         .when(summary.artifacts.items.length === 0, (x) => x.child(
           div().text_size(10.5).text_color(t.dim).child('이 세션에 저장된 아티팩트나 이미지가 없습니다.')
         ))
@@ -137,14 +138,14 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
               setShared(SIDEBAR_PANEL_KEY, 'artifacts');
               nextCx.notify();
             })
-            .child(div().text_size(10.5).child(img ? '🖼' : '📄'))
+            .child(uiIcon(img ? 'image' : 'file-text', 12, img ? t.accent : t.muted))
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(item.name || baseName(item.path)))
-            .child(div().id(`ov-art-cp-${idx}`).px(4).py(1).rounded(4).text_size(9.5)
+            .child(h_flex().id(`ov-art-cp-${idx}`).px(4).py(1).rounded(4).items_center().justify_center()
               .text_color(view.copiedId === `ov-art-cp-${idx}` ? (t.done || t.accent) : t.muted)
               .hover((s) => s.bg(t.selected).text_color(t.accent))
               .on_click((_ev, nextCx) => { nextCx.stop_propagation(); copyArtifactAddress(view, `ov-art-cp-${idx}`, item.path, nextCx, notify); })
-              .child(view.copiedId === `ov-art-cp-${idx}` ? '✓' : '⧉'))
-            .child(div().id(`ov-art-pop-${idx}`).px(4).py(1).rounded(4).text_size(9.5).text_color(t.muted)
+              .child(uiIcon(view.copiedId === `ov-art-cp-${idx}` ? 'check' : 'copy', 11, view.copiedId === `ov-art-cp-${idx}` ? (t.done || t.accent) : t.muted)))
+            .child(h_flex().id(`ov-art-pop-${idx}`).px(4).py(1).rounded(4).items_center().justify_center().text_color(t.muted)
               .hover((s) => s.bg(t.selected).text_color(t.accent))
               .on_click((_ev, nextCx) => {
                 nextCx.stop_propagation();
@@ -153,7 +154,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
                 if (cached?.status === 'ready' && cached.rel) { openImageModal({ rel: cached.rel, label: item.name, src: item.path, machine: insp?.machine || null }); return; }
               }
               view.openArtifactModal({ path: item.path, name: item.name, kind: item.kind, machine: insp?.machine || null });
-            }).child('⤢'));
+            }).child(uiIcon('maximize', 11, t.muted)));
         }))
         .when(summary.artifacts.total > summary.artifacts.items.length, (x) => x.child(
           moreLink('ov-more-arts', `전체 아티팩트 ${summary.artifacts.total}개 보기 →`, 'artifacts', t)

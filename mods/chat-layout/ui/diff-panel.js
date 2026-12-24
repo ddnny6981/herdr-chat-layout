@@ -3,7 +3,7 @@ import { Scrollbar, h_flex, v_flex } from 'gpui-base';
 import { diffLineWidth, filterDiffFiles, parseDiffLines, summarizeDiffStats } from '../lib/diff-parse.js';
 import { alpha } from '../lib/format.js';
 import { probeWorkspaceDiff } from '../providers/tui-probes.js';
-import { badge } from './primitives.js';
+import { badge, uiIcon, uiSpinner } from './primitives.js';
 
 const loadDiff = (view, insp, filePath, cx, force = false) => {
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
@@ -69,11 +69,11 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
       .when(stats.additions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(t.done || t.accent).child(`+${stats.additions}`)))
       .when(stats.deletions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(t.blocked).child(`-${stats.deletions}`)))
       .child(div().flex_1())
-      .child(h_flex().id('rs-diff-reload').px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0)
-        .bg(t.surface).border(1).border_color(t.border).text_size(10).text_color(t.muted)
+      .child(h_flex().id('rs-diff-reload').px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+        .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, nextCx) => { loadDiff(view, insp, st.selected, nextCx, true); nextCx.notify(); })
-        .child(st.loading ? '…' : '↻')))
+        .child(st.loading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))))
     .when(st.loading && !data, (e) => e.child(
       div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('변경 사항을 확인하는 중…')
     ))
