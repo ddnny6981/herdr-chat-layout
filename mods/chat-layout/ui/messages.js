@@ -1,17 +1,17 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { openOverlay, setShared, shared } from 'herdr';
-import { parseDoriReplyPrefix } from '../lib/dori-state.js';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
-import { MEGA_MSG_CHARS, TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveDoriFeedTurns, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
-import { alpha, semanticTokens, shortTimeHHMM } from '../lib/format.js';
+import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveDoriFeedTurns, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
+import { alpha, semanticTokens } from '../lib/format.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { classifyRoomMessage } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { SUB_VIEW_KEY, getMainSubordinatesMemo, mergeMainChatTimeline, resolveSubViewState } from '../lib/subagent-feed.js';
-import { groupTurnParts, isSentEntryReflected } from '../lib/transcript.js';
+import { isSentEntryReflected } from '../lib/transcript.js';
+import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderWorkBlock } from './message-parts.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
@@ -90,12 +90,13 @@ export const buildFeedChildren = (ctx) => {
       children.push(renderSubordinateReportCard(turn, { view, t, mainPersona: persona, target, availW, targetMachine, idx }));
       return;
     }
-    const { work, text } = groupTurnParts(turn);
-    const msgKey = `turn-${addr}-${idx}`, turnTime = shortTimeHHMM(turn.at);
+    const msgKey = `turn-${addr}-${idx}`;
+    const expanded = isMsgExpanded(view, msgKey);
+    const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine });
+    const { work, text, turnTime, rp, showText, disp, showFold } = model;
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
     const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
     if (turn.role === 'user') {
-      const rp = target?.isDori ? parseDoriReplyPrefix(text) : null, showText = rp ? rp.body : text;
       const userSelCtx = { view, msgKey, machine: targetMachine, availW: userAvailW };
       children.push(
         h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
@@ -119,8 +120,6 @@ export const buildFeedChildren = (ctx) => {
     const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
     const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t);
     const artStrip = renderArtStrip(view, text, idx, targetMachine, t);
-    const expanded = isMsgExpanded(view, msgKey), disp = prepareMessageDisplay(text, expanded);
-    const showFold = Boolean(text && (disp.truncated || (text.length > MEGA_MSG_CHARS && expanded)));
     const agentSelCtx = { view, msgKey, machine: targetMachine, availW };
     const cls = !target?.isDori && text ? classifyRoomMessage({ turn, session: target }) : null;
     const isReport = cls?.kind === 'report';

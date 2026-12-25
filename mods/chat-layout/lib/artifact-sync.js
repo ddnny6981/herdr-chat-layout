@@ -14,6 +14,7 @@ import { extractDoriMediaArtifacts } from './dori-threads.js';
 import { baseName } from './format.js';
 import { IMG_EXT_RE, normalizeFilePath } from './media.js';
 import { collectProjectSessions, isRoomAddress, makeRoomTarget, roomSpaceIdFromAddress } from './project-room.js';
+import { sameArtifactBundle, sameInspectorBundle } from './perf-memo.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
 
 const getTerminalMode = () => Boolean(findNode(layout(), 'feed')?.hidden) && !Boolean(findNode(layout(), 'thread')?.hidden);
@@ -54,11 +55,13 @@ export const publishSessionArtifacts = (
   const provider = detectProvider(target);
   const doriItems = target.isDori ? extractDoriMediaArtifacts(shared(DORI_FEED_KEY)?.turns || []) : [];
   const items = target.isDori ? doriItems : (nativeState?.artifacts || []);
-  setShared(ARTIFACT_LIST_KEY, buildArtifactListBundle({ target, items, loading, provider }));
+  const nextBundle = buildArtifactListBundle({ target, items, loading, provider });
+  if (!sameArtifactBundle(shared(ARTIFACT_LIST_KEY), nextBundle)) setShared(ARTIFACT_LIST_KEY, nextBundle);
   if (nativeState || loading || shared(INSPECTOR_DATA_KEY)?.address !== target.address) {
-    setShared(INSPECTOR_DATA_KEY, buildInspectorBundle({ target, nativeState, loading, provider }));
+    const nextInsp = buildInspectorBundle({ target, nativeState, loading, provider });
+    if (!sameInspectorBundle(shared(INSPECTOR_DATA_KEY), nextInsp)) setShared(INSPECTOR_DATA_KEY, nextInsp);
   }
-  const bundle = shared(ARTIFACT_LIST_KEY);
+  const bundle = shared(ARTIFACT_LIST_KEY) || nextBundle;
   const prevArt = shared(ARTIFACT_KEY);
   const nextArt = reconcileSessionArtifact({
     sessionAddr: target.address,
@@ -119,18 +122,12 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
 };
 
 const clearLoadedPreview = (view) => {
-  view.artifactContent = '';
-  view.artifactError = null;
-  view.artifactLoadedKey = '';
-  view.artifactLoading = false;
+  view.artifactContent = ''; view.artifactError = null; view.artifactLoadedKey = ''; view.artifactLoading = false;
 };
 
 export const runStartArtifactSync = (view, cx) => {
-  view.sidebarSessionAddr = null;
-  view.selectedBySession = new Map();
-  view.sidebarProbingAddr = null;
-  view.sidebarLastProbeAt = new Map();
-  view.lastFocusedTerm = null;
+  view.sidebarSessionAddr = null; view.selectedBySession = new Map();
+  view.sidebarProbingAddr = null; view.sidebarLastProbeAt = new Map(); view.lastFocusedTerm = null;
 
   const probeSidebarSession = (target, force = false) => {
     if (checking() || !target?.address || detectProvider(target) === 'generic') return;
@@ -158,9 +155,11 @@ export const runStartArtifactSync = (view, cx) => {
     });
   };
 
-  cx.timer.every(500, (cx) => {
+  cx.timer.every(1000, (cx) => {
     if (checking() || appWindow()?.visible === false) return;
-    const terminalMode = getTerminalMode();
+    const tree = layout();
+    const sidebarHidden = Boolean(findNode(tree, 'artifact-pane')?.hidden);
+    const terminalMode = Boolean(findNode(tree, 'feed')?.hidden) && !Boolean(findNode(tree, 'thread')?.hidden);
     const focusedTerm = focused()?.terminal || null;
     if (terminalMode && focusedTerm && focusedTerm !== view.lastFocusedTerm) {
       view.lastFocusedTerm = focusedTerm;
@@ -171,6 +170,7 @@ export const runStartArtifactSync = (view, cx) => {
     } else if (!terminalMode) {
       view.lastFocusedTerm = focusedTerm;
     }
+    if (sidebarHidden) return;
 
     const cur = getFocusedSessionTarget();
     if (!cur?.address) {

@@ -24,6 +24,8 @@ import { syncMeasuredWidth } from './lib/sidebar-groups.js';
 import { FileCatalog, detectFileMention } from './lib/file-mentions.js';
 import { ImageCacheManager } from './lib/media.js';
 import { openContextMenu, openMoveDialog } from './lib/move-to.js';
+import { memoDetectPendingPrompt } from './lib/perf-memo.js';
+import { shouldForcePostTurnProbe } from './lib/turn-render-cache.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { hydrateVerboseMode, readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, detectSlashQuery, resolveCursorOffset, slashCacheKey } from './lib/slash.js';
@@ -103,23 +105,17 @@ export default class Chat extends View {
     cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() { releaseChatViewResources(this, releasePersonaEditor); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
-
   loadArtifact(cx, artOverride = null, force = false) { runLoadArtifact(this, cx, artOverride, props(), force); }
-
+  async close() { releaseChatViewResources(this, releasePersonaEditor); }
   isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) {
     if (this.isConfirming(key)) { this.confirmClose = null; actionFn(); cx.notify(); return; }
     this.confirmClose = { key, expiresAt: Date.now() + 4000 }; cx.notify();
     if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } });
   }
-
-  focusComposer(cx, force = false) {
-    if (!force && isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) return;
-    this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) this.ta?.focus(); });
-  }
+  focusComposer(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) return; this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) this.ta?.focus(); }); }
   scrollToBottom(cx, force = false) {
     if (!force && isInteractionLocked(this.answerDrafts, this.lastAddr)) { this.hasUnseenBelow = true; return; }
     if (!shouldFollowBottom(this.stickToBottom, force)) { this.hasUnseenBelow = true; return; }
@@ -127,7 +123,6 @@ export default class Chat extends View {
     const snap = () => { if (this.bottomIndex >= 0) this.scroll.scroll_to_item(this.bottomIndex); };
     snap(); cx?.timer?.after(30, snap); cx?.timer?.after(140, snap); cx?.timer?.after(350, snap);
   }
-
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
   refreshTranscript(cx, address, forceScroll = false) { runTranscriptRefresh(this, cx, address, forceScroll); }
   refreshSlash(cx, target, force = false) { runSlashRefresh(this, cx, target, force); }
@@ -187,15 +182,17 @@ export default class Chat extends View {
       syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' });
       const target = getCurrentTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
+      const finishedEdge = shouldForcePostTurnProbe(switched ? '' : (this.lastPolledStatus || ''), target.status);
+      this.lastPolledStatus = target.status || '';
+      if (finishedEdge) this.forceRefreshUntil = Math.max(this.forceRefreshUntil || 0, Date.now() + 2500);
       const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
       if (target.isRoom) { if (switched) { this.lastAddr = target.address; this.stickToBottom = true; publishSessionArtifacts(target, null, { loading: false, guardCurrent: true }); } this.refreshRoom(cx, switched); return; }
       if (target.isDori) { if (switched || (Date.now() - this.lastDoriPollAt) >= 2500) { this.lastAddr = target.address; this.lastDoriPollAt = Date.now(); this.refreshTranscript(cx, target.address, switched); } return; }
       const spId = activeSpace()?.id || '';
       if (spId && spId !== this._dutyWarmSpace) { this._dutyWarmSpace = spId; this.refreshRoom(cx, false); }
-      if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched); }
-      if (switched) this.stickToBottom = true;
-      if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 2500 : 8000))) this.refreshNative(cx, target, switched, switched);
-      if (switched) this.refreshSlash(cx, target, false);
+      if (switched || finishedEdge || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched || finishedEdge); }
+      if (switched) { this.stickToBottom = true; this.refreshSlash(cx, target, false); }
+      if (detectProvider(target) !== 'generic' && (switched || finishedEdge || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 1800 : 8000))) this.refreshNative(cx, target, switched || finishedEdge, switched || finishedEdge);
     });
   }
 
@@ -204,10 +201,10 @@ export default class Chat extends View {
     const rc = resolveRoomViewContext({ channel: sp, activeTarget: target, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
     runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) });
   }
-  startArtifactSync(cx) { runStartArtifactSync(this, cx); }
   openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, getCurrentTarget()?.address, openImageModal); }
   openArtifactViewer(art) { openSessionArtifactViewer(art, getCurrentTarget()?.address); }
   openArtifactModal(art) { openSessionArtifactModal(art); }
+  startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
   render(cx) {
     const t = theme(), role = props()?.role;
@@ -236,7 +233,7 @@ export default class Chat extends View {
     const provider = activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori && !activeTarget?.isRoom ? this.nativeData.get(activeTarget.address) : null;
     const transcript = activeTarget?.address && !activeTarget?.isRoom ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
     const menus = buildComposerMenuState({ view: this, activeTarget, channel, provider, nativeState, cx, spaceList: spaces(), allPanes, allAgents, liveTerminals, roomSessions: roomCtx.roomSessions, personaMap: roomCtx.personaMap });
-    const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw });
+    const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const feedCtx = {
       ...baseCtx, ...menus, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
       roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(activeTarget.spaceId) || []) : [],

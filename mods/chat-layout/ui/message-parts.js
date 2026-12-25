@@ -7,6 +7,7 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
 import { copyArtifactAddress, copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
+import { memoExtractArtifactLinks } from '../lib/perf-memo.js';
 import { isVerboseOn } from '../lib/settings-store.js';
 import { shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, dot, uiIcon, uiSpinner } from './primitives.js';
@@ -108,7 +109,7 @@ export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTu
 };
 
 export const renderArtStrip = (view, text, idx, targetMachine, t) => {
-  const links = extractArtifactLinks(text, targetMachine);
+  const links = memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks);
   if (!links.length) return null;
   const sem = semanticTokens(t);
   return h_flex().w_full().min_w(0).flex_wrap().gap(6).mt(4).children(links.map((a, ai) => {

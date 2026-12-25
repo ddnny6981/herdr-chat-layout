@@ -13,6 +13,8 @@ import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { emitFeedPulse } from './feed-sync.js';
 import { nowHHMM } from './format.js';
 import { extractImages, mergeTurnMedia } from './media.js';
+import { nativeSnapshotSig, shouldSkipNoopTranscript } from './perf-memo.js';
+import { createTrailingProbeCoalescer } from './turn-render-cache.js';
 import {
   activeSpace, selectTabByIndex as runSelectTabByIndex, stepAgentTarget as runStepAgent,
   stepSpaceTarget as runStepSpace, stepTabTarget as runStepTab, syncExternalSpaceTab as runSyncSpaceTab,
@@ -30,107 +32,73 @@ export {
 };
 
 export const isHidden = (id) => Boolean(findNode(layout(), id)?.hidden);
+const liveTerms = () => terminals().filter((tm) => tm.state === 'live');
 
 export const resolveRoomForAddr = (addr, allP, allA, live) => {
   if (!isRoomAddress(addr)) return null;
   const sp = spaces().find((s) => s.id === roomSpaceIdFromAddress(addr)) || activeSpace();
-  if (!sp) return null;
-  return makeRoomTarget(sp, collectProjectSessions({ space: sp, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_FEED_KEY)?.hc || null }));
+  return sp ? makeRoomTarget(sp, collectProjectSessions({ space: sp, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_FEED_KEY)?.hc || null })) : null;
 };
 
 export const runRoomRefresh = (view, cx, sessions, force = false) => {
-  const deps = {
-    hc, checking, visible: appWindow()?.visible, detectProvider, probeProvider, mergeProviderState,
-    parseScreenTranscript, ensureTurnImages, terminals, collectLiveChildren, describeSubTerminal, nowHHMM, shared, setShared,
-  };
-  if (force) return refreshRoomSessions(view, cx, sessions, deps, true);
-  return warmWorkspaceSessionDuties(view, cx, sessions, deps);
+  const deps = { hc, checking, visible: appWindow()?.visible, detectProvider, probeProvider, mergeProviderState, parseScreenTranscript, ensureTurnImages, terminals, collectLiveChildren, describeSubTerminal, nowHHMM, shared, setShared };
+  return force ? refreshRoomSessions(view, cx, sessions, deps, true) : warmWorkspaceSessionDuties(view, cx, sessions, deps);
 };
+
 export const getCurrentTarget = () => {
   const saved = shared(TARGET_KEY), dori = shared(DORI_INFO_KEY), channel = activeSpace();
-  const allP = panes(), allA = agents(), live = terminals().filter((tm) => tm.state === 'live');
-  const { allItems } = buildChannelItems(channel, allP, allA, live);
+  const allP = panes(), allA = agents(), live = liveTerms(), { allItems } = buildChannelItems(channel, allP, allA, live);
   const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, (a) => resolveRoomForAddr(a, allP, allA, live));
   return enrichDoriHcTarget(resolved, shared(DORI_FEED_KEY)?.hc, live, dori?.machine || null);
 };
+
+const showFeedPane = () => { if (!isHidden('thread')) run('layout.hide', { id: 'thread' }); if (isHidden('feed')) run('layout.show', { id: 'feed' }); };
+const showThreadPane = () => { if (!isHidden('feed')) run('layout.hide', { id: 'feed' }); if (isHidden('thread')) run('layout.show', { id: 'thread' }); };
 
 export const applyTargetView = (view, item, cx) => {
   if (!item) return;
   view.lastAutoSyncAddr = item.address;
   if (item.isDori || item.isRoom) {
     publishSessionArtifacts(item, null, { loading: false, guardCurrent: false });
-    if (!isHidden('thread')) run('layout.hide', { id: 'thread' });
-    if (isHidden('feed')) run('layout.show', { id: 'feed' });
-    if (view.ta) {
-      view.focusComposer(cx);
-      if (item.isDori) view.refreshTranscript(cx, item.address, true);
-      else {
-        const sp = spaces().find((s) => s.id === item.spaceId) || activeSpace();
-        runRoomRefresh(view, cx, collectProjectSessions({ space: sp, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriHcData: shared(DORI_FEED_KEY)?.hc || null }), true);
-      }
-      view.scrollToBottom(cx, true);
-    } else emitFeedPulse(item.address, { focus: true });
-    return;
-  }
-  if (view.nativeData?.has?.(item.address)) {
-    publishSessionArtifacts(item, view.nativeData.get(item.address), { loading: false, guardCurrent: false });
-  } else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) {
-    publishSessionArtifacts(item, null, { loading: detectProvider(item) !== 'generic', guardCurrent: false });
-  }
-  if (wantsTerminalView(item, getGlobalViewMode())) {
-    if (!isHidden('feed')) run('layout.hide', { id: 'feed' });
-    if (isHidden('thread')) run('layout.show', { id: 'thread' });
-    run('pane.focus', { terminal: item.address });
-    return;
-  }
-  if (!isHidden('thread')) run('layout.hide', { id: 'thread' });
-  if (isHidden('feed')) run('layout.show', { id: 'feed' });
-  if (view.ta) {
+    showFeedPane();
+    if (!view.ta) return emitFeedPulse(item.address, { focus: true });
     view.focusComposer(cx);
-    view.refreshTranscript(cx, item.address, true);
-    view.refreshNative(cx, item, true, true);
-    view.refreshSlash(cx, item, false);
+    if (item.isDori) view.refreshTranscript(cx, item.address, true);
+    else {
+      const sp = spaces().find((s) => s.id === item.spaceId) || activeSpace();
+      runRoomRefresh(view, cx, collectProjectSessions({ space: sp, allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms(), doriHcData: shared(DORI_FEED_KEY)?.hc || null }), true);
+    }
     view.scrollToBottom(cx, true);
-  } else {
-    emitFeedPulse(item.address, { focus: true });
+    return;
   }
+  if (view.nativeData?.has?.(item.address)) publishSessionArtifacts(item, view.nativeData.get(item.address), { loading: false, guardCurrent: false });
+  else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) publishSessionArtifacts(item, null, { loading: detectProvider(item) !== 'generic', guardCurrent: false });
+  if (wantsTerminalView(item, getGlobalViewMode())) { showThreadPane(); run('pane.focus', { terminal: item.address }); return; }
+  showFeedPane();
+  if (!view.ta) return emitFeedPulse(item.address, { focus: true });
+  view.focusComposer(cx); view.refreshTranscript(cx, item.address, true); view.refreshNative(cx, item, true, true); view.refreshSlash(cx, item, false); view.scrollToBottom(cx, true);
 };
 
 export const setExplicitView = (view, mode, cx) => {
   const target = getCurrentTarget();
   if ((target?.isDori || target?.isRoom) && mode === 'terminal') return;
   if (mode === 'terminal') {
-    if (target && (target.isSubAgent || !target.paneId)) {
-      if (target.address) run('terminal.peek', { terminal: target.address });
-      cx?.notify?.();
-      return;
-    }
-    setGlobalViewMode('terminal', cx);
-    if (!isHidden('feed')) run('layout.hide', { id: 'feed' });
-    if (isHidden('thread')) run('layout.show', { id: 'thread' });
+    if (target && (target.isSubAgent || !target.paneId)) { if (target.address) run('terminal.peek', { terminal: target.address }); cx?.notify?.(); return; }
+    setGlobalViewMode('terminal', cx); showThreadPane();
     if (target?.address) run('pane.focus', { terminal: target.address });
     cx?.notify?.();
     return;
   }
-  if (mode === 'chat') {
-    const wasTerm = isHidden('feed') || !isHidden('thread');
-    setGlobalViewMode('chat', cx);
-    if (!isHidden('thread')) run('layout.hide', { id: 'thread' });
-    if (isHidden('feed')) run('layout.show', { id: 'feed' });
-    if (wasTerm) {
-      if (view.ta) {
-        view.focusComposer(cx);
-        if (target) {
-          view.refreshTranscript(cx, target.address, true);
-          view.refreshNative(cx, target, true, true);
-          view.refreshSlash(cx, target, false);
-        }
-      } else {
-        emitFeedPulse(target?.address || '', { focus: true });
-      }
-    }
-    cx?.notify?.();
+  if (mode !== 'chat') return;
+  const wasTerm = isHidden('feed') || !isHidden('thread');
+  setGlobalViewMode('chat', cx); showFeedPane();
+  if (wasTerm) {
+    if (view.ta) {
+      view.focusComposer(cx);
+      if (target) { view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true); view.refreshSlash(cx, target, false); }
+    } else emitFeedPulse(target?.address || '', { focus: true });
   }
+  cx?.notify?.();
 };
 
 export const toggleExclusiveView = (view, cx) => {
@@ -181,40 +149,46 @@ export const ensureTurnImages = (view, cx, turns, address, cwdHint = null) => {
 
 export const runNativeRefresh = (view, cx, target, forceScroll = false, force = false) => {
   const provider = detectProvider(target);
-  if (checking() || !target?.address || provider === 'generic' || view.probingAddr === target.address) return;
+  if (checking() || !target?.address || provider === 'generic') return;
+  const probes = (view._probeQ ||= createTrailingProbeCoalescer());
+  if (probes.isBusy(target.address)) {
+    if (force || forceScroll) probes.tryBegin(target.address, { target, forceScroll });
+    return;
+  }
   if (!force && (Date.now() - (view.lastProbeAt.get(target.address) || 0)) < 3500) return;
+  probes.tryBegin(target.address, { target, forceScroll });
   view.probingAddr = target.address;
   view.lastProbeAt.set(target.address, Date.now());
   cx.spawn(async (cx) => {
+    let emitted = forceScroll;
     try {
       const kids = collectLiveChildren(target.address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, target));
       if (kids.length > 0) runRoomRefresh(view, cx, kids.slice(0, 4), false);
       const prev = view.nativeData.get(target.address);
-      const prevLast = prev?.turns?.[prev.turns.length - 1];
-      const prevKey = `${prev?.turns?.length || 0}:${prevLast?.text?.length || 0}:${prevLast?.work?.length || 0}:${prev?.pendingPrompt?.kind || ''}`;
+      const prevSig = nativeSnapshotSig(prev);
       const next = await probeProvider(target, view.transcripts.get(target.address)?.raw || '', kids);
       if (next) {
-        view.nativeData.set(target.address, next);
-        publishSessionDuty(target, next, view.transcripts.get(target.address) || null, { shared, setShared });
-        if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
-        const machine = resolveTargetMachine(target);
-        for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) {
-          const kind = machine ? 'remote' : 'local';
-          view.imgCache.ensure(cx, { key: `${kind}|${kind === 'remote' ? machine : ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
+        if (nativeSnapshotSig(next) !== prevSig || !prev) {
+          emitted = true;
+          view.nativeData.set(target.address, next);
+          publishSessionDuty(target, next, view.transcripts.get(target.address) || null, { shared, setShared });
+          if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
+          const machine = resolveTargetMachine(target), kind = machine ? 'remote' : 'local';
+          for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) {
+            view.imgCache.ensure(cx, { key: `${kind}|${machine || ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
+          }
+          publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
+          if (getCurrentTarget()?.address === target.address) view.scrollToBottom(cx, forceScroll);
         }
-        const nextLast = next.turns?.[next.turns.length - 1];
-        const nextKey = `${next.turns?.length || 0}:${nextLast?.text?.length || 0}:${nextLast?.work?.length || 0}:${next.pendingPrompt?.kind || ''}`;
-        publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
-        if (getCurrentTarget()?.address === target.address && (forceScroll || nextKey !== prevKey)) view.scrollToBottom(cx, forceScroll);
-      } else {
-        const curBundle = shared(ARTIFACT_LIST_KEY);
-        if (curBundle?.address === target.address && curBundle?.loading) {
-          publishSessionArtifacts(target, null, { loading: false, guardCurrent: true });
-        }
+      } else if (shared(ARTIFACT_LIST_KEY)?.address === target.address && shared(ARTIFACT_LIST_KEY)?.loading) {
+        emitted = true;
+        publishSessionArtifacts(target, null, { loading: false, guardCurrent: true });
       }
     } finally {
       if (view.probingAddr === target.address) view.probingAddr = null;
-      cx.notify();
+      if (emitted) cx.notify();
+      const pending = probes.finish(target.address);
+      if (pending?.target) runNativeRefresh(view, cx, pending.target, pending.forceScroll, true);
     }
   });
 };
@@ -232,10 +206,12 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
     cx.notify();
   }
   cx.spawn(async (cx) => {
-    let changed = forceScroll;
+    let changed = forceScroll, shouldNotify = forceScroll || !prev;
     try {
       const res = await hc(['read', '--lines', '140', address]);
       const raw = res.stdout || '';
+      if (shouldSkipNoopTranscript({ resCode: res.code, raw, prev, forceScroll })) return;
+      shouldNotify = true;
       const turns = res.code === 0 ? parseScreenTranscript(raw) : (prev?.turns || []);
       if (res.code === 0) ensureTurnImages(view, cx, turns, address);
       view.transcripts.set(address, {
@@ -248,12 +224,18 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
         const kids = collectLiveChildren(address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, cur));
         view.nativeData.set(address, mergeProviderState(detectProvider(cur), view.nativeData.get(address), raw, kids));
       }
-      if (raw !== prev?.raw) changed = true;
+      if (raw !== prev?.raw) {
+        changed = true;
+        if (res.code === 0 && cur?.address === address && detectProvider(cur) !== 'generic') {
+          view.refreshNative(cx, cur, false, true);
+        }
+      }
     } catch (err) {
+      shouldNotify = true;
       view.transcripts.set(address, { raw: prev?.raw || '', turns: prev?.turns || [], updatedAt: nowHHMM(), error: String(err?.message || err), loading: false });
     } finally {
       if (view.readingAddr === address) view.readingAddr = null;
-      cx.notify();
+      if (shouldNotify) cx.notify();
       if (changed && getCurrentTarget()?.address === address) view.scrollToBottom(cx, forceScroll);
     }
   });
