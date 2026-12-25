@@ -1,20 +1,37 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { openOverlay, setShared, shared } from 'herdr';
 import { parseDoriReplyPrefix } from '../lib/dori-state.js';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
 import { MEGA_MSG_CHARS, TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveDoriFeedTurns, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, semanticTokens, shortTimeHHMM } from '../lib/format.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
+import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
+import { classifyRoomMessage } from '../lib/project-room.js';
+import { openPersonaEditor } from '../lib/room-actions.js';
+import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { SUB_VIEW_KEY, getMainSubordinatesMemo, mergeMainChatTimeline, resolveSubViewState } from '../lib/subagent-feed.js';
 import { groupTurnParts, isSentEntryReflected } from '../lib/transcript.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderWorkBlock } from './message-parts.js';
+import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 import { badge, botAvatar, icon, uiIcon } from './primitives.js';
+import { buildProjectRoomChildren } from './project-room-feed.js';
+import { renderSubordinateReportCard } from './subagent-feed-cards.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 
 export const buildFeedChildren = (ctx) => {
+  if (ctx.target?.isRoom) return buildProjectRoomChildren(ctx);
   const { view, t, target, transcript, turns, targetMachine } = ctx;
   const sem = semanticTokens(t);
   const addr = target?.address || 'x';
+  const persona = (!target?.isDori && !target?.isRoom)
+    ? (ctx.activePersona || (target?.address ? resolveSessionPersona(target, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)) : null))
+    : null;
+  const accent = persona ? personaAccentColor(persona.colorIdx, t) : t.foreground;
+  const openEdit = persona
+    ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); }
+    : null;
   const userMaxW = computeUserBubbleMaxWidth(view.feedWidth);
   const availW = Math.max(260, (view.feedWidth || 640) - 92);
   const userAvailW = Math.max(220, userMaxW - 28);
@@ -29,10 +46,33 @@ export const buildFeedChildren = (ctx) => {
     children.push(div().w_full().min_w(0).overflow_hidden().p(12).rounded(8).bg(alpha(sem.blocked, 0.14)).border(1).border_color(sem.blocked).text_size(11.5).text_color(sem.blocked).child(`응답 읽기 오류: ${transcript.error}`));
   }
   if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
-    children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
+    children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${persona?.displayName || target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
 
-  const feedTurns = target?.isDori ? resolveDoriFeedTurns(view, turns, filterDoriChannelView) : turns;
+  const subordinates = (!target?.isDori && !target?.isRoom)
+    ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: shared(PERSONAS_KEY), dutyMap: shared(SESSION_DUTIES_KEY) })
+    : null;
+  const baseTurns = target?.isDori ? resolveDoriFeedTurns(view, turns, filterDoriChannelView) : turns;
+  const subView = resolveSubViewState(shared(SUB_VIEW_KEY), target?.address || '');
+  const merged = subordinates
+    ? mergeMainChatTimeline({ turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId })
+    : { items: baseTurns, totalSubReports: 0 };
+  const feedTurns = merged.items;
+  if (subView.filterSubId) {
+    const fltSub = subordinates?.byId?.get?.(subView.filterSubId);
+    const fltLabel = fltSub ? `${fltSub.displayName} (${fltSub.role}) 보고만 표시 중` : `서브 · 스웜 · DAG 보고만 표시 중 (${feedTurns.length}건)`;
+    children.push(
+      h_flex().id('sub-flt-banner').w_full().min_w(0).px(10).py(6).gap(8).items_center().rounded(7)
+        .bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.45))
+        .child(uiIcon('bot', 12, t.accent))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(fltLabel))
+        .child(h_flex().id('sub-flt-reset').h(22).px(8).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center()
+          .bg(t.raised).border(1).border_color(t.border).text_size(10).font_semibold().text_color(t.accent)
+          .hover((st) => st.bg(t.hover).border_color(t.accent))
+          .on_click((_e, cx) => { cx.stop_propagation(); setShared(SUB_VIEW_KEY, { showReports: true, filterSubId: '', targetAddr: target?.address || '' }); cx.notify(); })
+          .child('전체 대화 보기'))
+    );
+  }
   const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveTurnLimit(view, addr));
   if (hiddenCount > 0) {
     children.push(
@@ -46,6 +86,10 @@ export const buildFeedChildren = (ctx) => {
 
   visible.forEach((turn, localIdx) => {
     const idx = startIndex + localIdx;
+    if (turn?.isSubReport || turn?.role === 'subagent') {
+      children.push(renderSubordinateReportCard(turn, { view, t, mainPersona: persona, target, availW, targetMachine, idx }));
+      return;
+    }
     const { work, text } = groupTurnParts(turn);
     const msgKey = `turn-${addr}-${idx}`, turnTime = shortTimeHHMM(turn.at);
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
@@ -78,27 +122,42 @@ export const buildFeedChildren = (ctx) => {
     const expanded = isMsgExpanded(view, msgKey), disp = prepareMessageDisplay(text, expanded);
     const showFold = Boolean(text && (disp.truncated || (text.length > MEGA_MSG_CHARS && expanded)));
     const agentSelCtx = { view, msgKey, machine: targetMachine, availW };
+    const cls = !target?.isDori && text ? classifyRoomMessage({ turn, session: target }) : null;
+    const isReport = cls?.kind === 'report';
+    const bodyEl = text ? v_flex().w_full().min_w(0).overflow_hidden().text_size(12.5).text_color(t.foreground)
+      .on_mouse_down('right', onRightCopy(msgKey, text, view))
+      .child(renderMarkdownBlocks(msgKey, disp.text, t, agentSelCtx))
+      .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t))) : null;
     children.push(
       h_flex().w_full().min_w(0).gap(10).items_start()
-        .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, null, t) : icon(target?.program, t, 30))
+        .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 30, onClick: openEdit }) : icon(target?.program, t, 30)))
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
-            .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
+            .child(persona
+              ? div().cursor_pointer().px(3).rounded(4).text_size(12.5).font_bold().text_color(accent)
+                  .hover((st) => st.bg(alpha(accent, 0.14))).on_click(openEdit)
+                  .child(persona.displayName || target?.name || 'Agent')
+              : div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
+            .when(Boolean(persona?.role), (e) => e.child(personaRolePill(persona.role, accent, t)))
+            .when(Boolean(persona?.runtime && persona.runtime !== persona.role), (e) => e.child(badge(persona.runtime, t, false)))
+            .when(Boolean(persona), (e) => e.child(div().min_w(0).truncate().text_size(10).text_color(t.dim).child(`@${persona.handle} · ${persona.shortAddr}`)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
             .when(Boolean(turn.model), (e) => e.child(badge(turn.model, t, false)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime)))
             .when(turn.role === 'output', (e) => e.child(badge('LIVE SCREEN', t, false)))
             .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t))))
-          .when(Boolean(workEl), (e) => e.child(workEl))
-          .when(Boolean(text), (e) => e.child(
-            v_flex().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(8)
-              .bg(t.surface).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
-              .on_mouse_down('right', onRightCopy(msgKey, text, view))
-              .child(renderMarkdownBlocks(msgKey, disp.text, t, agentSelCtx))
-              .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t)))
-          ))
-          .when(Boolean(artStrip), (e) => e.child(artStrip))
-          .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
+          .when(isReport, (e) => e.child(renderEmbedFrame({
+            id: `dm-emb-${idx}`, accentColor: accent, badgeLabel: cls.badgeLabel, title: cls.title,
+            workEl, bodyEl, artEl: artStrip, imgEl: imgStrip, onRightClick: onRightCopy(msgKey, text, view), t,
+          })))
+          .when(!isReport, (e) => e
+            .when(Boolean(workEl), (x) => x.child(workEl))
+            .when(Boolean(bodyEl), (x) => x.child(
+              v_flex().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(8)
+                .bg(t.surface).border(1).border_color(t.border).child(bodyEl)
+            ))
+            .when(Boolean(artStrip), (x) => x.child(artStrip))
+            .when(Boolean(imgStrip), (x) => x.child(imgStrip))))
     );
   });
 

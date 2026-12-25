@@ -1,20 +1,25 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
-import { run, setShared, shared } from 'herdr';
-import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { openOverlay, run, setShared, shared } from 'herdr';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
+import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
+import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
+import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
+import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { renderDoriHcFeedHeader } from './dori-hc-header.js';
+import { personaAccentColor } from './persona-avatar.js';
+import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { pinBtn } from './sidebar-pins.js';
 
-const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneCountByTab, t, sem }) => {
+const shortTabChip = (view, it, { sel, persona, channel, orderedTabIds, activeDrag, paneCountByTab, t, sem }) => {
   const ck = `chip-tab-${it.address}`;
   const cl = view.isConfirming(ck);
   const stop = (_e, cx) => cx.stop_propagation();
@@ -22,6 +27,7 @@ const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneC
   const isDragged = Boolean(activeDrag && activeDrag.fromId === it.tabId && activeDrag.overId && activeDrag.overId !== it.tabId);
   const showBar = Boolean(activeDrag && activeDrag.overId === it.tabId && activeDrag.fromId !== it.tabId && dir);
   const shortId = bareAddr(it.address);
+  const acc = persona ? personaAccentColor(persona.colorIdx, t) : null;
   return h_flex().id('tab-chip-' + it.address).relative().h(26).flex_shrink(0).px(7).gap(5).items_center().rounded(6).cursor_pointer()
     .border(1).border_color(sel ? t.accent : alpha(t.border, 0.8))
     .bg(sel ? t.selected : t.surface)
@@ -38,8 +44,11 @@ const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneC
       else view.selectItem(it, false, cx);
     })
     .child(dot(it.status, t))
-    .child(div().max_w(116).truncate().text_size(11).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
-    .when(Boolean(shortId), (e) => e.child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(shortId)))
+    .when(Boolean(persona), (e) => e.child(div().size(14).rounded(3).flex_shrink(0).flex().items_center().justify_center()
+      .bg(alpha(acc, 0.22)).text_size(8).font_bold().text_color(acc).child(persona.monogram)))
+    .child(div().max_w(64).truncate().text_size(11).font_semibold().text_color(sel ? t.foreground : (acc || t.muted)).child(persona?.displayName || it.name))
+    .when(Boolean(sel && persona?.role && persona.role !== persona.runtime), (e) => e.child(div().max_w(84).truncate().text_size(9.5).text_color(t.muted).child(`· ${persona.role}`)))
+    .when(Boolean(shortId && (!persona || sel)), (e) => e.child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(shortId)))
     .child(h_flex().id('close-tab-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
       .bg(cl ? alpha(sem.blocked, 0.25) : '#00000000')
       .text_color(cl ? sem.blocked : t.dim)
@@ -62,6 +71,8 @@ export const renderFeedHeader = (ctx) => {
   const subsHidden = isCollapsed(col, subsKey, true);
   const orderedTabIds = tabItems.map((x) => x.tabId).filter(Boolean);
   const activeDrag = view.drag?.kind === 'tab' ? view.drag : null;
+  const personaMap = ctx.roomPersonas || resolveProjectPersonas([...tabItems, ...subItems], shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
+  const roomCount = (ctx.roomSessions || tabItems).length;
   const livePill = ctx.pendingPrompt?.kind === 'artifact-approval'
     ? statusPill('blocked', t, '승인 대기')
     : ((target?.status === 'blocked' || Boolean(ctx.pendingPrompt))
@@ -121,8 +132,17 @@ export const renderFeedHeader = (ctx) => {
     .bg(t.chrome).border_b(1).border_color(t.border)
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .child(h_flex().id('feed-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
-      .when(tabItems.length === 0, (e) => e.child(div().text_size(12.5).font_semibold().text_color(t.foreground).truncate().child(`# ${channel?.name || ''}`)))
-      .children(tabItems.map((it) => shortTabChip(view, it, { sel: target?.address === it.address, channel, orderedTabIds, activeDrag, paneCountByTab, t, sem })))
+      .when(Boolean(channel), (e) => e.child(
+        h_flex().id('feed-room-chip').h(26).flex_shrink(0).px(8).gap(5).items_center().rounded(6).cursor_pointer()
+          .bg(target?.isRoom ? alpha(t.accent, 0.2) : t.surface)
+          .border(1).border_color(target?.isRoom ? t.accent : alpha(t.border, 0.85))
+          .hover((st) => st.bg(target?.isRoom ? alpha(t.accent, 0.24) : t.hover).border_color(t.accent))
+          .on_click((_e, cx) => { cx.stop_propagation(); selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); })
+          .child(uiIcon('message', 11, target?.isRoom ? t.accent : t.muted))
+          .child(div().max_w(120).truncate().text_size(11).font_semibold().text_color(target?.isRoom ? t.accent : t.foreground).child(`# ${channel.name}`))
+          .child(badge(String(roomCount), t, Boolean(target?.isRoom)))
+      ))
+      .children(tabItems.map((it) => shortTabChip(view, it, { sel: target?.address === it.address, persona: personaMap.get(it.address), channel, orderedTabIds, activeDrag, paneCountByTab, t, sem })))
       .when(subItems.length > 0, (e) => e.child(
         h_flex().id('feed-sub-toggle').h(26).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(!subsHidden ? t.accent : t.border)
@@ -146,6 +166,16 @@ export const renderFeedHeader = (ctx) => {
         .child(uiIcon('plus', 12, t.muted))))
     .when(Boolean(livePill), (e) => e.child(livePill))
     .child(scrollBottomBtn)
+    .when(Boolean(!target?.isRoom && target?.address), (e) => e.child(
+      h_flex().id('feed-persona-edit').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
+        .bg(t.raised).border(1).border_color(alpha(t.border, 0.8))
+        .hover((s) => s.bg(t.hover).border_color(t.accent))
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          openPersonaEditor(target, personaMap.get(target.address) || resolveSessionPersona(target, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)), { openOverlay });
+        })
+        .child(uiIcon('pencil', 11, t.muted))
+    ))
     .child(h_flex().id('hdr-more-btn').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
       .bg(view.hdrActionsOpen ? t.selected : t.raised).border(1).border_color(view.hdrActionsOpen ? t.accent : alpha(t.border, 0.8))
       .hover((s) => s.bg(t.hover).border_color(t.accent))
@@ -169,31 +199,26 @@ export const renderFeedTabStrip = (ctx) => {
   const killOn = view.isConfirming(killKey);
   const tabOn = view.isConfirming(tabKey);
   const verboseOn = isVerboseOn();
+  const personaMap = ctx.roomPersonas || resolveProjectPersonas([...(ctx.tabItems || []), ...subItems], shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
   const meta = target ? [channel?.name ? `#${channel.name}` : '', target.branch, target.title].filter(Boolean).join(' · ') : '';
 
   return h_flex().w_full().min_w(0).flex_shrink(0).px(12).py(4).gap(5).items_center().flex_wrap()
     .border_b(1).border_color(t.border).bg(t.surface)
     .when(showSubs, (e) => e.children(subItems.map((sub) => {
       const sel = target?.address === sub.address;
-      const sk = `chip-sub-${sub.address}`;
-      const kl = view.isConfirming(sk);
+      const sp = personaMap.get(sub.address);
+      const sAcc = sp ? personaAccentColor(sp.colorIdx, t) : null;
       return h_flex().id('sub-chip-' + sub.address).h(24).px(6).gap(4).items_center().rounded(6).cursor_pointer()
         .border(1).border_color(sel ? t.accent : t.border).bg(sel ? t.selected : t.raised)
-        .on_click((_ev, cx) => view.selectItem(sub, false, cx))
+        .on_click((_ev, cx) => view.selectItem(sub, true, cx))
         .child(uiIcon('bot', 10, t.dim))
         .child(dot(sub.status, t))
-        .child(div().max_w(130).truncate().text_size(10.5).text_color(sel ? t.foreground : t.muted).child(sub.name))
+        .child(div().max_w(130).truncate().text_size(10.5).text_color(sel ? t.foreground : (sAcc || t.muted)).child(sp?.displayName || sub.name))
         .child(div().text_size(9).text_color(t.dim).child(bareAddr(sub.address)))
         .child(h_flex().id('peek-sub-' + sub.address).size(18).rounded(4).items_center().justify_center()
           .hover((st) => st.bg(t.hover))
           .on_click((_ev, cx) => { cx.stop_propagation(); view.selectItem(sub, true, cx); })
-          .child(uiIcon('corner-up-right', 10, t.muted)))
-        .child(h_flex().id('kill-sub-chip-' + sub.address).size(18).rounded(4).items_center().justify_center()
-          .bg(kl ? alpha(sem.blocked, 0.22) : '#00000000')
-          .text_color(kl ? sem.blocked : t.dim)
-          .hover((st) => st.bg(alpha(sem.blocked, 0.18)).text_color(sem.blocked))
-          .on_click((_ev, cx) => { cx.stop_propagation(); view.requestClose(sk, () => run('terminal.kill', { terminal: sub.address }), cx); })
-          .child(kl ? div().text_size(9.5).child('?') : uiIcon('x', 10, t.dim)));
+          .child(uiIcon('corner-up-right', 10, t.muted)));
     })))
     .when(showMore, (e) => e
       .when(Boolean(meta), (x) => x.child(div().flex_1().min_w(80).truncate().text_size(10).text_color(t.muted).child(meta)))

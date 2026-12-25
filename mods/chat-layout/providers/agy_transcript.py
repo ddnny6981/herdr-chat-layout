@@ -2,10 +2,11 @@ import json
 import os
 import re
 
+from agy_subagents import bind_subagent_cid, mark_subagent_messaged, parse_system_subagent_message, register_subagent_call
+
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
 RASTER_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 STEP_META_RE = re.compile(r"^\s*(?:Created At|Completed At|Duration):")
-CONV_ID_RE = re.compile(r"conversation_?[Ii]d[\"'=:\s]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 ART_SETTLED_RE = re.compile(r"Plan mode is off|Plan approved|User approved|Rejected", re.I)
 
 
@@ -175,7 +176,7 @@ def reduce_transcript(brain_dir, model_fallback):
             if isinstance(fobj, dict) and fobj.get("step_index") in need_full and isinstance(fobj.get("content"), str):
                 full_map[fobj["step_index"]] = fobj["content"]
     turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, None
-    pending_ask, awaiting_ask_answer = None, False
+    pending_ask, awaiting_ask_answer, cid_map, reported_cids = None, False, {}, set()
 
     def flush():
         nonlocal cur_asst
@@ -195,14 +196,17 @@ def reduce_transcript(brain_dir, model_fallback):
             txt = unwrap_user(obj.get("content") or "")
             if txt or media:
                 turns.append({"role": "user", "text": txt, "at": str(obj.get("created_at") or ""), "work": [], "media": media})
+        elif t == "SYSTEM_MESSAGE":
+            raw_c = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
+            sub_turn = parse_system_subagent_message(raw_c, obj.get("created_at") or "", subagents, cid_map, reported_cids)
+            if sub_turn:
+                flush()
+                turns.append(sub_turn)
         elif t == "GENERIC":
             if media and cur_asst is not None:
                 cur_asst["media"].extend(media)
             raw_c = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
-            if subagents and not subagents[-1].get("conversationId") and isinstance(raw_c, str):
-                cm = CONV_ID_RE.search(raw_c)
-                if cm:
-                    subagents[-1]["conversationId"] = cm.group(1)
+            bind_subagent_cid(subagents, cid_map, raw_c)
             ans = extract_ask_answer(raw_c)
             if ans and (awaiting_ask_answer or ans.startswith("A1:")):
                 flush()
@@ -240,9 +244,9 @@ def reduce_transcript(brain_dir, model_fallback):
                             cur_asst["at"] = str(obj.get("created_at") or cur_asst["at"])
                         pending_ask, awaiting_ask_answer = qs, True
                 elif nm == "invoke_subagent":
-                    role, tn = str(args.get("Role") or "").strip('"'), str(args.get("TypeName") or "").strip('"')
-                    if role or tn:
-                        subagents.append({"kind": "native-history", "name": role or tn, "role": tn, "model": str(args.get("Model") or "").strip('"'), "status": "delegated", "detail": ""})
+                    register_subagent_call(subagents, args, obj.get("created_at") or "")
+                elif nm == "send_message":
+                    mark_subagent_messaged(cid_map, reported_cids, args)
                 elif nm in ("write_file", "edit_file") and args.get("ArtifactMetadata"):
                     ap = str(args.get("Path") or "").strip('"')
                     if ap:
@@ -266,4 +270,4 @@ def reduce_transcript(brain_dir, model_fallback):
         pending = {"kind": "questions", "source": "agy_transcript", "questions": pending_ask}
     elif pending_art is not None:
         pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_art}
-    return turns[-20:], todos, subagents[-8:], art_paths, pending
+    return turns[-32:], todos, subagents[-16:], art_paths, pending

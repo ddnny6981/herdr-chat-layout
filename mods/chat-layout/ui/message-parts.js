@@ -137,13 +137,15 @@ export const renderFoldToggle = (view, msgKey, disp, expanded, t) =>
 
 export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
   const { view, t, target, transcript, nativeState, turns } = ctx;
+  if (target?.isRoom) return null;
   const sem = semanticTokens(t);
+  const dispName = ctx.activePersona?.displayName || target?.name;
   const liveAct = target?.isDori ? { hasActivity: false } : resolveLiveActivityMemo(view, turns, transcript?.raw || '', extractLiveActivity);
   const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {
     const verbose = isVerboseOn();
-    const label = target?.isDori ? `${target?.name || '어시스턴트'} 응답을 기다리는 중…` : `${target?.name || '에이전트'} 작업 진행 중…`;
+    const label = target?.isDori ? `${dispName || '어시스턴트'} 응답을 기다리는 중…` : `${dispName || '에이전트'} 작업 진행 중…`;
     const todoLine = cleanLiveLine(nativeState?.activeTodoPreview);
     const thoughtLine = cleanLiveLine(liveAct.thought);
     const runningLine = cleanLiveLine(liveAct.running);
@@ -202,7 +204,7 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
   if (isWaitingAnswer) {
     const label = ctx.pendingPrompt?.kind === 'artifact-approval'
       ? '아티팩트 승인을 기다리는 중입니다'
-      : `${target?.name || '에이전트'}가 응답을 기다리고 있습니다`;
+      : `${dispName || '에이전트'}가 응답을 기다리고 있습니다`;
     return h_flex().w_full().min_w(0).overflow_hidden().gap(8).items_center().px(12).py(8).rounded(8)
       .bg(alpha(sem.blocked, 0.1)).border(1).border_color(alpha(sem.blocked, 0.5))
       .child(dot('blocked', t))

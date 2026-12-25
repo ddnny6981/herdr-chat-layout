@@ -27,8 +27,8 @@ export const isDarkColor = (hex) => relativeLuminance(hex) < 0.35;
 
 export const contrastFg = (bgHex) => (relativeLuminance(bgHex) > 0.38 ? '#111827' : '#ffffff');
 
-const DARK_LANES = ['#7aa2f7', '#9ece6a', '#bb9af7', '#e0af68', '#7dcfff', '#f7768e', '#73daca', '#ff9e64'];
-const LIGHT_LANES = ['#1d4ed8', '#15803d', '#7e22ce', '#b45309', '#0369a1', '#be123c', '#0f766e', '#c2410c'];
+const DARK_LANES = ['#8ab4f8', '#9ece6a', '#c4a7ff', '#e8b86d', '#7dcfff', '#ff8fa3', '#73daca', '#ffa66b'];
+const LIGHT_LANES = ['#1d4ed8', '#146c32', '#7e22ce', '#9a4207', '#0369a1', '#be123c', '#0f766e', '#b93815'];
 
 const pickContrast = (candidate, dark, fallback) => {
   if (!candidate || typeof candidate !== 'string' || !candidate.startsWith('#')) return fallback;
@@ -46,9 +46,7 @@ export const semanticTokens = (t = {}) => {
   const idle = pickContrast(t?.idle || t?.dim, dark, dark ? '#64748b' : '#475569');
   const subtleText = pickContrast(t?.muted || t?.dim, dark, dark ? '#94a3b8' : '#4b5563');
   const dangerBg = dark ? '#dc2626' : '#be123c';
-  const laneColors = dark
-    ? [t?.accent || DARK_LANES[0], done, t?.ansi5 || DARK_LANES[2], working, t?.ansi6 || DARK_LANES[4], blocked, DARK_LANES[6], DARK_LANES[7]]
-    : [info, done, '#7e22ce', working, '#0369a1', blocked, '#0f766e', '#c2410c'];
+  const laneColors = dark ? [...DARK_LANES] : [...LIGHT_LANES];
   return { dark, working, blocked, done, info, idle, subtleText, dangerBg, laneColors, contrastFg };
 };
 

@@ -1,14 +1,19 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
-import { run, setShared, spaces } from 'herdr';
+import { openOverlay, run, setShared, shared, spaces } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
-import { alpha, semanticTokens } from '../lib/format.js';
+import { emitFeedPulse } from '../lib/feed-sync.js';
+import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
+import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
+import { selectProjectRoom } from '../lib/room-actions.js';
+import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
+import { personaAccentColor } from './persona-avatar.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
-import { closeBtn, pinBtn, renderSubRow } from './sidebar-pins.js';
+import { closeBtn, pinBtn, renderPersonaSidebarRow, renderSubRow } from './sidebar-pins.js';
 
 const statusCountTag = (label, color) =>
   h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
@@ -18,12 +23,15 @@ export const buildMachineRows = ({
   view, t, col, machineGroups, hasDef, pins, activeTarget, doriSelected,
 }) => {
   const sem = semanticTokens(t);
+  const personaStore = shared(PERSONAS_KEY), dutyMap = shared(SESSION_DUTIES_KEY);
   const rows = [];
+  const stop = (_e, cx) => cx.stop_propagation();
 
   const chevron = (id, key, defaultCollapsed = false) => {
     const hidden = isCollapsed(col, key, defaultCollapsed);
     return h_flex().id(id).size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
       .hover((st) => st.bg(t.hover))
+      .on_mouse_down('left', stop).on_mouse_up('left', stop)
       .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, key, defaultCollapsed); cx.notify(); })
       .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 10, t.muted));
   };
@@ -81,20 +89,30 @@ export const buildMachineRows = ({
 
     const spIds = mg.spaces.map((x) => x.space.id);
     const spDrag = view.drag?.kind === 'space' ? view.drag : null;
-    for (const { space: s, summary, workspaces } of mg.spaces) {
+    for (const { space: s, tabItems = [], subItems = [], summary, workspaces } of mg.spaces) {
       if (workspaces && workspaces.length >= 2) {
         for (const ws of workspaces) {
-          const isWsActive = Boolean(s.active && !doriSelected && activeTarget
-            && (ws.tabItems.some((it) => it.address === activeTarget.address) || ws.subItems.some((it) => it.address === activeTarget.address)));
+          const wsSessions = [...(ws.tabItems || []), ...(ws.subItems || [])];
+          const wsPMap = resolveProjectPersonas(wsSessions, personaStore, dutyMap);
+          const wsRoomOn = Boolean(s.active && !doriSelected && activeTarget?.isRoom);
+          const wsChildOn = Boolean(s.active && !doriSelected && activeTarget && wsSessions.some((it) => it.address === activeTarget.address));
+          const isWsActive = wsRoomOn || wsChildOn;
           const wsPinItem = ws.summary?.primaryItem;
           const wsPin = wsPinItem ? { ...makeItemPin(wsPinItem), label: ws.label } : null;
           const wsBlocked = ws.summary?.blockedCount || 0;
           const wsWorking = ws.summary?.workingCount || 0;
+          const wsMemKey = `ws-mem:${ws.key}`;
+          const wsHidden = isCollapsed(col, wsMemKey, !s.active);
           rows.push(
-            h_flex().id(`ws-${ws.key}`).h(30).ml(8).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-              .bg(isWsActive ? t.selected : '#00000000').border_l(2).border_color(isWsActive ? t.accent : '#00000000')
+            h_flex().id(`ws-${ws.key}`).h(30).ml(8).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+              .bg(wsRoomOn ? alpha(t.accent, 0.16) : (isWsActive ? t.selected : '#00000000')).border_l(2).border_color(isWsActive ? t.accent : '#00000000')
               .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
-              .on_click((_e, cx) => { if (wsPinItem) { view.selectItem(wsPinItem, false, cx); return; } setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh'); })
+              .on_click((_e, cx) => {
+                if (wsSessions.length >= 1) { selectProjectRoom(view, s, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); return; }
+                if (wsPinItem) { view.selectItem(wsPinItem, false, cx); return; }
+                setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh');
+              })
+              .when(wsSessions.length > 0, (e) => e.child(chevron(`ws-mem-tog-${ws.key}`, wsMemKey, !s.active)))
               .child(dot(ws.summary?.aggStatus || s.status || 'idle', t))
               .child(div().text_color(isWsActive ? t.accent : t.dim).text_size(12).child('#'))
               .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isWsActive ? t.foreground : t.muted).child(ws.label))
@@ -102,22 +120,32 @@ export const buildMachineRows = ({
               .when(wsWorking > 1, (e) => e.child(statusCountTag(`작업중 ${wsWorking}`, sem.working)))
               .when(Boolean(wsPin), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
           );
+          if (ws.tabItems?.length > 0 && !wsHidden) {
+            for (const sess of ws.tabItems.slice(0, 8)) rows.push(renderPersonaSidebarRow(sess, wsPMap.get(sess.address), { activeTarget, doriSelected, view, t, openOverlay }));
+          }
         }
         continue;
       }
+      const spSessions = [...tabItems, ...subItems];
+      const pMap = resolveProjectPersonas(spSessions, personaStore, dutyMap);
       const isSpActive = Boolean(s.active && !doriSelected);
+      const spRoomActive = Boolean(isSpActive && activeTarget?.isRoom);
+      const spChildActive = Boolean(isSpActive && activeTarget && spSessions.some((it) => it.address === activeTarget.address));
+      const spRowOn = spRoomActive || spChildActive || (isSpActive && !activeTarget);
       const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;
       const sameMach = Boolean(spDrag && (spDrag.meta?.machine ?? null) === (s.machine ?? null));
       const isDragged = Boolean(sameMach && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
       const showLine = Boolean(sameMach && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
       const spBlocked = summary?.blockedCount || 0;
       const spWorking = summary?.workingCount || 0;
+      const memKey = `sp-mem:${s.id}`;
+      const memHidden = isCollapsed(col, memKey, !s.active);
       rows.push(
-        h_flex().id(`space-${s.id}`).relative().h(30).ml(8).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-          .bg(isSpActive ? t.selected : '#00000000').border_l(2).border_color(isSpActive ? t.accent : '#00000000')
+        h_flex().id(`space-${s.id}`).relative().h(30).ml(8).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          .bg(spRoomActive ? alpha(t.accent, 0.16) : (spRowOn ? t.selected : '#00000000')).border_l(2).border_color(spRowOn ? t.accent : '#00000000')
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
-          .hover((st) => st.bg(isSpActive ? t.selected : t.hover))
+          .hover((st) => st.bg(spRowOn ? t.selected : t.hover))
           .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); view.openMenu('space', { id: s.id }, cx); })
           .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id, { machine: s.machine ?? null }); })
           .on_mouse_move((_e, cx) => hoverDrag(view, 'space', s.id, cx, (d) => (d.meta?.machine ?? null) === (s.machine ?? null)))
@@ -125,22 +153,30 @@ export const buildMachineRows = ({
             cx.stop_propagation();
             const res = finishDrag(view, 'space', s.id, cx);
             if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
+            if (spSessions.length >= 1) { selectProjectRoom(view, s, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); return; }
             if (summary?.primaryItem) { view.selectItem(summary.primaryItem, false, cx); return; }
             setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh');
           })
+          .when(spSessions.length > 0, (e) => e.child(chevron(`sp-mem-tog-${s.id}`, memKey, !s.active)))
           .child(dot(summary?.aggStatus || s.status || 'idle', t))
-          .child(div().text_color(isSpActive ? t.accent : t.dim).text_size(12).child('#'))
-          .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isSpActive ? t.foreground : t.muted).child(s.name))
+          .child(div().text_color(spRowOn ? t.accent : t.dim).text_size(12).child('#'))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(spRowOn ? t.foreground : t.muted).child(s.name))
           .when(spBlocked > 0, (e) => e.child(statusCountTag(spBlocked > 1 ? `대기 ${spBlocked}` : '대기', sem.blocked)))
           .when(spWorking > 1, (e) => e.child(statusCountTag(`작업중 ${spWorking}`, sem.working)))
           .child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t))
       );
+      if (tabItems.length > 0 && !memHidden) {
+        for (const sess of tabItems.slice(0, 8)) rows.push(renderPersonaSidebarRow(sess, pMap.get(sess.address), { activeTarget, doriSelected, view, t, openOverlay }));
+      }
     }
 
+    const orphanPMap = resolveProjectPersonas(mg.orphanAgents.map((x) => x.info), personaStore, dutyMap);
     for (const { info, children } of mg.orphanAgents) {
       const isSel = !doriSelected && activeTarget?.address === info.address;
       const oKey = `m-ag-${info.address}`;
       const subKey = `sub:${info.address}`;
+      const op = orphanPMap.get(info.address);
+      const opAcc = op ? personaAccentColor(op.colorIdx, t) : t.muted;
       rows.push(
         h_flex().id(oKey).h(30).ml(8).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
           .bg(isSel ? t.selected : '#00000000')
@@ -148,10 +184,10 @@ export const buildMachineRows = ({
           .hover((st) => st.bg(isSel ? t.selected : t.hover))
           .on_click((_e, cx) => view.selectItem(info, false, cx))
           .child(dot(info.status, t))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(info.name))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : opAcc).child(op?.displayName || info.name))
           .when(Boolean(miniStatusTag(info.status, t)), (e) => e.child(miniStatusTag(info.status, t)))
+          .child(badge(bareAddr(info.address), t, isSel).max_w(58).truncate())
           .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))
-          .child(badge(info.address.includes('/') ? info.address.split('/')[1] : info.address, t, isSel).max_w(58).truncate())
           .child(pinBtn(`pin-${oKey}`, makeItemPin(info), isPinned(pins, pinKeyForItem(info)), t))
           .child(closeBtn(`kill-${oKey}`, oKey, '?', view, t, () => run('terminal.kill', { terminal: info.address })))
       );

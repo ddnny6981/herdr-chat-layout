@@ -9,6 +9,8 @@ import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSession
 import { openConfigPanel } from './feed-sync.js';
 import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
 import { IMG_EXT_RE } from './media.js';
+import { PERSONAS_KEY, formatPersonaOutboundText, resolveSessionPersona } from './personas.js';
+import { sendRoomMessage } from './room-actions.js';
 
 export const MAX_ATTACHMENTS = 10;
 
@@ -105,9 +107,16 @@ export const makeSentEntry = (id, target, text, files) => ({
   error: null,
 });
 
-export const runSendMessage = (view, target, cx) => {
+export const runSendMessage = (view, target, cx, extra = {}) => {
   if (!view.ta || view.sending) return;
   if (view.attachments.some((a) => a.pending)) return;
+  if (target?.isRoom) {
+    sendRoomMessage(view, target, extra.roomSessions || [], extra.personaMap || new Map(), cx, {
+      uploadAndSend, hc, notify, setShared, clearSessionDraft, saveSessionDraft, saveSessionAttachments,
+      publishDraftMap, refreshRoom: extra.refreshRoom, nowHHMM,
+    });
+    return;
+  }
   const text = view.ta.value().trim();
   const files = [...view.attachments];
   if (!text && !files.length) return;
@@ -138,6 +147,8 @@ export const runSendMessage = (view, target, cx) => {
   setShared(TARGET_KEY, target.address);
   const directHc = target.isDori && view.doriHcTarget?.address ? view.doriHcTarget : null;
   const replyTarget = target.isDori && !directHc ? resolveEffectiveDoriReplyTarget(view, view.transcripts.get(target.address)?.turns || [], formatDoriSourceLabel) : null;
+  const persona = target.isDori ? null : (extra.activePersona || resolveSessionPersona(target, shared(PERSONAS_KEY)));
+  const outboundText = (target.isDori || text.startsWith('/')) ? text : formatPersonaOutboundText(text, persona);
   view.answerDrafts?.delete?.(target.address);
   const entry = makeSentEntry(view.nextMsgId++, directHc ? { address: directHc.address, name: directHc.title || directHc.key, tabLabel: directHc.key || '' } : target, text, files);
   if (!directHc) view.sent.set(target.address, [...(view.sent.get(target.address) || []).slice(-9), entry]);
@@ -149,7 +160,7 @@ export const runSendMessage = (view, target, cx) => {
         ? await uploadAndSend({ address: directHc.address, status: directHc.status || '' }, text, files, entry, { force: true })
         : (target.isDori
           ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget)
-          : await uploadAndSend(target, text, files, entry, { force: true }));
+          : await uploadAndSend(target, outboundText, files, entry, { force: true }));
       if (directHc && res.ok) {
         setShared(DORI_HC_SENT_KEY, { address: directHc.address, text: text || `${files.length}개 파일`, at: nowHHMM(), seq: Date.now() + Math.random() });
         notify({ title: `${directHc.title || directHc.key || directHc.address}로 전송됨`, body: text ? text.slice(0, 80) : `${files.length}개 파일 업로드`, level: 'info' });

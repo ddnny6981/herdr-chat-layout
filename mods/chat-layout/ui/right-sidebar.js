@@ -17,6 +17,7 @@ import { renderDiffPanel } from './diff-panel.js';
 import { renderDoriHcPanel } from './dori-hc-panel.js';
 import { renderDoriOverviewPanel, renderDoriSlackPanel } from './dori-sidebar-panel.js';
 import { renderGitPanel } from './git-panel.js';
+import { renderMembersPanel } from './members-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
 import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
 import { renderSwarmWorkerView } from './swarm-worker-view.js';
@@ -24,17 +25,12 @@ import { renderArtifactViewer } from './viewers.js';
 import { uiIcon } from './primitives.js';
 
 const SEARCH_PLACEHOLDERS = {
-  overview: '홈 검색… (설정 · Todo · 워커 · Git · 아티팩트)',
-  artifacts: '아티팩트 검색… (파일명 · 문서 · 이미지)',
-  todos: 'Todo 검색… (제목 · 상태)',
-  subagents: '서브에이전트 검색… (이름 · 모델 · 주소)',
-  dag: 'DAG · 보드 · 라이브러리 검색…',
-  diff: 'Diff 검색… (경로 · staged · unstaged)',
-  git: 'Git 검색… (커밋 · 브랜치 · PR · 이슈)',
-  config: '설정 항목 검색…',
-  slack: 'Slack 스레드 · 메시지 검색…',
-  hc: 'HC 세션 검색… (레인 · 주소 · 모델 · 상태)',
-  rooms: '룸 · 에이전트 검색…',
+  overview: '홈 검색… (설정 · Todo · 워커 · Git · 아티팩트)', members: '멤버 검색… (이름 · @핸들 · 역할 · 주소)',
+  artifacts: '아티팩트 검색… (파일명 · 문서 · 이미지)', todos: 'Todo 검색… (제목 · 상태)',
+  subagents: '서브에이전트 검색… (이름 · 모델 · 주소)', dag: 'DAG · 보드 · 라이브러리 검색…',
+  diff: 'Diff 검색… (경로 · staged · unstaged)', git: 'Git 검색… (커밋 · 브랜치 · PR · 이슈)',
+  config: '설정 항목 검색…', slack: 'Slack 스레드 · 메시지 검색…',
+  hc: 'HC 세션 검색… (레인 · 주소 · 모델 · 상태)', rooms: '룸 · 에이전트 검색…',
 };
 
 const getTabSearchInput = (view, tab) => {
@@ -83,8 +79,8 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
 
 export const renderRightSidebar = (ctx) => {
   const { view, t, cx } = ctx;
-  const rawTab = shared(SIDEBAR_PANEL_KEY) || DEFAULT_SIDEBAR_TAB;
   const insp = shared(INSPECTOR_DATA_KEY) || {};
+  const rawTab = shared(SIDEBAR_PANEL_KEY) || (insp.isRoom ? 'members' : DEFAULT_SIDEBAR_TAB);
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
   const activeTab = isDori
     ? (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
@@ -166,6 +162,7 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('rooms', '룸', 'bot'))
       .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
+      .child(tabBtn('members', '멤버', 'bot'))
       .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
       .child(tabBtn('todos', searching ? cntTab('Todo', todoFiltered) : (todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo'), 'list-checks'))
       .child(tabBtn('subagents', cntTab('Sub', searching ? subFiltered : subTotal), 'cpu'))
@@ -244,6 +241,7 @@ export const renderRightSidebar = (ctx) => {
       ? (view.subSelectedWorker
         ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
         : renderOverviewPanel(view, insp, artItems, 'all', t, q, cx))
+      : activeTab === 'members' ? renderMembersPanel(view, insp, t, q, cx)
       : activeTab === 'todos' ? renderTodoPanel(insp, t, q)
       : activeTab === 'subagents'
         ? (view.subSelectedWorker

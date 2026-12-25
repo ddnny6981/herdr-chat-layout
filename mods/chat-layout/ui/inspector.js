@@ -33,6 +33,18 @@ export const renderStatusInspector = (ctx) => {
   const sem = semanticTokens(t);
   const onResize = (sz, nextCx) => syncMeasuredWidth(view, 'statusBarWidth', sz?.width, settings()?.zoom, nextCx);
   if (target?.isDori) return isTerminalBar ? div().size_full().bg(t.chrome).border_t(1).border_color(t.border).on_size_change(onResize) : null;
+  if (target?.isRoom) {
+    return v_flex().w_full().min_w(0).when(isTerminalBar, (e) => e.h_full()).when(!isTerminalBar, (e) => e.h(32))
+      .justify_center().overflow_hidden().flex_shrink(0).border_t(1).border_color(t.border).bg(t.chrome).on_size_change(onResize)
+      .child(h_flex().w_full().min_w(0).px(12).gap(6).items_center().overflow_hidden()
+        .child(uiIcon('message', 11, t.accent))
+        .child(div().text_size(10.5).font_semibold().text_color(t.foreground).flex_shrink(0).child(`# ${target.spaceName || ''} 채널`))
+        .child(statusChip(t).child(div().text_size(9.5).text_color(t.muted).child(`${target.memberCount || 0}명 참여`)))
+        .when((target.workingCount || 0) > 0, (e) => e.child(statusChip(t, { bg: alpha(sem.working, 0.16) }).child(div().text_size(9.5).font_semibold().text_color(sem.working).child(`작업중 ${target.workingCount}`))))
+        .when((target.blockedCount || 0) > 0, (e) => e.child(statusChip(t, { bg: alpha(sem.blocked, 0.16) }).child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(`대기 ${target.blockedCount}`))))
+        .child(div().flex_1().min_w(0))
+        .child(div().min_w(0).truncate().text_size(9.5).text_color(t.dim).child('@이름 또는 To 바로 개별 세션 통신')));
+  }
   const sharedInsp = (!nativeState && target?.address)
     ? (shared(INSPECTOR_DATA_KEY)?.address === target.address ? shared(INSPECTOR_DATA_KEY) : null)
     : null;

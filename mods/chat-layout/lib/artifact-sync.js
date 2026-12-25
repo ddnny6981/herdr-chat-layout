@@ -13,19 +13,21 @@ import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { extractDoriMediaArtifacts } from './dori-threads.js';
 import { baseName } from './format.js';
 import { IMG_EXT_RE, normalizeFilePath } from './media.js';
+import { collectProjectSessions, isRoomAddress, makeRoomTarget, roomSpaceIdFromAddress } from './project-room.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
 
-const getTerminalMode = () => {
-  const tree = layout();
-  return Boolean(findNode(tree, 'feed')?.hidden) && !Boolean(findNode(tree, 'thread')?.hidden);
-};
+const getTerminalMode = () => Boolean(findNode(layout(), 'feed')?.hidden) && !Boolean(findNode(layout(), 'thread')?.hidden);
 
 export const getFocusedSessionTarget = () => {
   const savedAddr = shared(TARGET_KEY), doriInfo = shared(DORI_INFO_KEY), terminalMode = getTerminalMode();
   if (!terminalMode && isDoriAddress(savedAddr) && doriInfo?.detected) return makeDoriTarget(doriInfo);
-  const channel = spaces().find((s) => s.active);
-  const live = terminals().filter((tm) => tm.state === 'live');
-  const { allItems } = buildChannelItems(channel, panes(), agents(), live);
+  const allSpaces = spaces(), allP = panes(), allA = agents(), live = terminals().filter((tm) => tm.state === 'live');
+  if (!terminalMode && isRoomAddress(savedAddr)) {
+    const sp = allSpaces.find((s) => s.id === roomSpaceIdFromAddress(savedAddr)) || allSpaces.find((s) => s.active);
+    if (sp) return makeRoomTarget(sp, collectProjectSessions({ space: sp, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_FEED_KEY)?.hc || null }));
+  }
+  const channel = allSpaces.find((s) => s.active);
+  const { allItems } = buildChannelItems(channel, allP, allA, live);
   const resolved = resolveFocusedTarget({ channel, allItems, savedAddr, focusedTerm: focused()?.terminal, terminalMode });
   if (!terminalMode && savedAddr && resolved?.address !== savedAddr) {
     const headless = live.find((tm) => tm?.address === savedAddr);
@@ -147,14 +149,7 @@ export const runStartArtifactSync = (view, cx) => {
         const machine = resolveTargetMachine(target);
         for (const art of (next?.artifacts || []).filter((a) => a.kind === 'image').slice(0, 8)) {
           const kind = machine ? 'remote' : 'local';
-          view.imgCache.ensure(cx, {
-            key: `${kind}|${kind === 'remote' ? machine : ''}|${art.path}`,
-            src: art.path,
-            label: art.name,
-            kind,
-            machine,
-            explicit: true,
-          });
+          view.imgCache.ensure(cx, { key: `${kind}|${kind === 'remote' ? machine : ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
         }
       } finally {
         if (view.sidebarProbingAddr === target.address) view.sidebarProbingAddr = null;

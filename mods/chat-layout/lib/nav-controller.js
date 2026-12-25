@@ -3,6 +3,7 @@ import {
   TARGET_KEY, buildChannelItems, describeAgent, filterNavigableAgents, resolveTargetItem,
 } from './channels.js';
 import { DORI_INFO_KEY, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
+import { isRoomAddress, roomSpaceIdFromAddress } from './project-room.js';
 
 export const activeSpace = () => spaces().find((s) => s.active);
 
@@ -79,6 +80,8 @@ export const syncExternalSpaceTab = (view, cx, applyTargetView) => {
   if (!view.lastSpaceTabKey) { view.lastSpaceTabKey = key; return; }
   if (view.lastSpaceTabKey === key) return;
   view.lastSpaceTabKey = key;
+  const curSaved = shared(TARGET_KEY);
+  if (isRoomAddress(curSaved) && roomSpaceIdFromAddress(curSaved) === spaceId) return;
   const { tabItems, allItems } = buildChannelItems(ch, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
   const item = (activeTabId && tabItems.find((it) => it.tabId === activeTabId)) || tabItems[0] || allItems[0];
   if (item && shared(TARGET_KEY) !== item.address) {

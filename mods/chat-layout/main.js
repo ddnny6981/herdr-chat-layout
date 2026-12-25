@@ -7,16 +7,17 @@ import { ARTIFACT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, buildChanne
 import { pasteClipboardImage } from './lib/clipboard.js';
 import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { clearDrag } from './lib/drag-reorder.js';
-import { activeSpace, applyTargetView, getCurrentTarget, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setGlobalViewMode, stepAgentTarget, stepSpaceTarget, stepTabTarget, syncExternalSpaceTab, tickTopSync, toggleExclusiveView } from './lib/controller.js';
+import { activeSpace, applyTargetView, getCurrentTarget, isHidden, publishSessionArtifacts, resolveRoomForAddr, runLoadArtifact, runNativeRefresh, runRoomRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setGlobalViewMode, stepAgentTarget, stepSpaceTarget, stepTabTarget, tickTopSync, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
 import { enrichDoriHcTarget } from './lib/dori-hc-sessions.js';
-import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './lib/dori-state.js';
+import { DORI_INFO_KEY, makeDoriTarget } from './lib/dori-state.js';
 import { updateActiveDraft } from './lib/draft-sync.js';
-import { emitFeedPulse, syncFeedOnRender } from './lib/feed-sync.js';
+import { emitFeedPulse, initChatViewDefaults, openSessionArtifactModal, openSessionArtifactViewer, openSessionImageViewer, releaseChatViewResources, resolveRoomViewContext, syncFeedOnRender, toggleReportsFilter } from './lib/feed-sync.js';
 import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
-import { baseName } from './lib/format.js';
 import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
+import { hydratePersonas } from './lib/personas.js';
+import { openPersonaEditor, selectProjectRoom } from './lib/room-actions.js';
 import { hydratePins } from './lib/pins.js';
 import { buildComposerMenuState, refreshFileCatalog } from './lib/file-mention-actions.js';
 import { syncMeasuredWidth } from './lib/sidebar-groups.js';
@@ -39,6 +40,8 @@ import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
 import { buildFeedChildren } from './ui/messages.js';
+import { initPersonaEditor, releasePersonaEditor, renderPersonaEditorOverlay } from './ui/persona-editor.js';
+import { renderRoomFilterBar } from './ui/project-room-feed.js';
 import { renderSidebar } from './ui/sidebar.js';
 import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
@@ -47,27 +50,18 @@ import { openImageModal, renderArtifactViewer, renderImageViewer } from './ui/vi
 
 export default class Chat extends View {
   init(_props, cx) {
-    Object.assign(this, {
-      sent: new Map(), transcripts: new Map(), nativeData: new Map(), lastProbeAt: new Map(), answerDrafts: new Map(), collapsed: new Map(),
-      workToggles: new Map(), attachments: [], nextAttId: 1, nextMsgId: 1, sending: false, lastDoriPollAt: 0,
-      inputFocused: false, draft: '', scroll: ScrollHandle.new(), artifactScroll: ScrollHandle.new(), sidebarScroll: ScrollHandle.new(), sideScroll: ScrollHandle.new(),
-      appliedKeysVer: 0, bottomIndex: -1, stickToBottom: true, hasUnseenBelow: false, readingAddr: null, probingAddr: null,
-      lastAddr: null, lastRenderedAddr: null, lastPulseSeq: 0, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
-      inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
-      viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
-      slashManualOpen: false, slashDismissedAt: null, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '', mentionManualOpen: false, mentionSel: 0,
-      fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
-    });
+    initChatViewDefaults(this, props(), ScrollHandle);
     this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking }); this.slashCatalog = new SlashCatalog(); this.fileCatalog = new FileCatalog();
     const role = props()?.role;
     if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
-    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
+    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (role === 'switcher') initKeySettings(this, cx, { InputState, checking });
     if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
     if (role === 'image-viewer') initImageViewer(this, cx, props(), { appHome, exec, readTextFile, checking });
     if (role === 'artifact-sidebar') initArtifactSidebar(this, cx, { InputState, ScrollHandle, checking });
     if (role === 'slash-picker') this.initSlashOverlay(cx);
     if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
+    if (role === 'persona-editor') initPersonaEditor(this, cx, props(), { InputState, shared });
     if (!role || role === 'feed') this.initFeed(cx);
   }
 
@@ -82,9 +76,11 @@ export default class Chat extends View {
       updateActiveDraft(this, getCurrentTarget()?.address, this.ta.value(), { setShared }); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
       if (this.fileDismissedAt && this.fileDismissedAt !== this.draft) this.fileDismissedAt = null;
       if (this.slashDismissedAt && this.slashDismissedAt !== this.draft) this.slashDismissedAt = null;
-      const cur = resolveCursorOffset(this.ta, this.draft);
-      if (detectSlashQuery(this.draft, false, null, cur).open) this.refreshSlash(cx, getCurrentTarget(), false);
-      else if (detectFileMention(this.draft, false, null, cur).open) refreshFileCatalog(this, cx, getCurrentTarget(), activeSpace()?.folder || '', false);
+      if (this.personaMentionDismissedAt && this.personaMentionDismissedAt !== this.draft) this.personaMentionDismissedAt = null;
+      const cur = resolveCursorOffset(this.ta, this.draft), tgt = getCurrentTarget();
+      this.personaMentionSel = 0; this.personaMentionTop = 0;
+      if (detectSlashQuery(this.draft, false, null, cur).open) this.refreshSlash(cx, tgt, false);
+      else if (!tgt?.isRoom && detectFileMention(this.draft, false, null, cur).open) refreshFileCatalog(this, cx, tgt, activeSpace()?.folder || '', false);
       cx.notify();
     });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; applyComposerKeyBindings(this, cx, shared(SHORTCUTS_KEY)?.map || defaultShortcutMap(), 0, { isMac: appWindow()?.platform === 'macos' }); cx.notify(); });
@@ -93,7 +89,7 @@ export default class Chat extends View {
     applyComposerKeyBindings(this, cx, defaultShortcutMap(), 0, { isMac: appWindow()?.platform === 'macos' });
     if (checking()) return;
     hydrateChatShortcuts(this, cx, { appHome, checking, exec, readTextFile, setShared, shared, watchFolder, writeTextFile, isMac: () => appWindow()?.platform === 'macos' });
-    hydratePins({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
+    hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
     const target = getCurrentTarget();
     if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
   }
@@ -107,11 +103,7 @@ export default class Chat extends View {
     cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() {
-    const seen = new Set([this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.answerInput, this.keyEditInput, this.doriHcReplyInput]);
-    this._searchInputs?.forEach?.((inp) => seen.add(inp));
-    seen.forEach((x) => x?.release?.());
-  }
+  async close() { releaseChatViewResources(this, releasePersonaEditor); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 
@@ -148,7 +140,7 @@ export default class Chat extends View {
   openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
 
   selectItem(item, openTerminal, cx) {
-    setShared(TARGET_KEY, item.address); if (item.isDori) { applyTargetView(this, item, cx); return; }
+    setShared(TARGET_KEY, item.address); if (item.isDori || item.isRoom) { applyTargetView(this, item, cx); return; }
     if (openTerminal) { if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; } setGlobalViewMode('terminal', cx); }
     if (item.spaceId) run('space.select', { id: item.spaceId }); if (item.tabId) run('tab.select', { id: item.tabId });
     if (item.paneId && !openTerminal) run('pane.focus', { pane: item.paneId });
@@ -158,7 +150,7 @@ export default class Chat extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
-        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx), 'move-to': () => this.openMoveTo(cx), 'open-git': () => { setShared(SIDEBAR_PANEL_KEY, 'git'); run('layout.show', { id: 'artifact-pane' }); }, 'open-dag': () => { setShared(SIDEBAR_PANEL_KEY, 'dag'); run('layout.show', { id: 'artifact-pane' }); }, 'open-overview': () => { setShared(SIDEBAR_PANEL_KEY, 'overview'); run('layout.show', { id: 'artifact-pane' }); } };
+        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx), 'move-to': () => this.openMoveTo(cx), 'open-git': () => { setShared(SIDEBAR_PANEL_KEY, 'git'); run('layout.show', { id: 'artifact-pane' }); }, 'open-dag': () => { setShared(SIDEBAR_PANEL_KEY, 'dag'); run('layout.show', { id: 'artifact-pane' }); }, 'open-overview': () => { setShared(SIDEBAR_PANEL_KEY, 'overview'); run('layout.show', { id: 'artifact-pane' }); }, 'open-members': () => { setShared(SIDEBAR_PANEL_KEY, 'members'); run('layout.show', { id: 'artifact-pane' }); }, 'open-room': () => { const sp = activeSpace(); if (sp) selectProjectRoom(this, sp, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); }, 'open-persona-editor': () => { const cur = getCurrentTarget(), sp = activeSpace(), rc = resolveRoomViewContext({ channel: sp, activeTarget: cur, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') }), s = (cur && !cur.isRoom && !cur.isDori) ? cur : rc.roomSessions[0]; if (s) openPersonaEditor(s, rc.personaMap.get(s.address) || rc.activePersona, { openOverlay }); } };
         const tm = /^tab-([1-9])$/.exec(cmd); if (tm) this.selectTabNum(cx, Number(tm[1])); else if (nav[cmd]) nav[cmd](); else if (cmd === 'refresh' || cmd === 'focus-input' || cmd === 'focus') emitFeedPulse(getCurrentTarget()?.address || '', { focus: cmd !== 'refresh' });
         cx.notify();
       }
@@ -174,10 +166,19 @@ export default class Chat extends View {
         if (cmd === 'focus' || cmd === 'focus-input') this.focusComposer(cx);
         else if (cmd === 'voice-toggle') toggleVoiceInput(this, cx, { appHome, checking, exec, readTextFile, notify });
         else if (cmd === 'move-to') this.openMoveTo(cx);
+        else if (cmd === 'toggle-reports') toggleReportsFilter(this, getCurrentTarget());
+        else if (cmd === 'open-mention') { this.personaMentionManualOpen = !this.personaMentionManualOpen; this.personaMentionDismissedAt = null; this.personaMentionSel = 0; this.personaMentionTop = 0; this.focusComposer(cx); }
         else if (cmd === 'refresh') { const cur = getCurrentTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
         cx.notify();
       }
     });
+  }
+
+  refreshRoom(cx, force = false) {
+    const target = getCurrentTarget(), sp = (target?.spaceId && spaces().find((s) => s.id === target.spaceId)) || activeSpace();
+    if (!sp) return;
+    const { roomSessions } = resolveRoomViewContext({ channel: sp, activeTarget: target, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
+    runRoomRefresh(this, cx, roomSessions, force);
   }
 
   startPolling(cx) {
@@ -187,10 +188,10 @@ export default class Chat extends View {
       const target = getCurrentTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
       const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
-      if (target.isDori) {
-        if (switched || (Date.now() - this.lastDoriPollAt) >= 2500) { this.lastAddr = target.address; this.lastDoriPollAt = Date.now(); this.refreshTranscript(cx, target.address, switched); }
-        return;
-      }
+      if (target.isRoom) { if (switched) { this.lastAddr = target.address; this.stickToBottom = true; publishSessionArtifacts(target, null, { loading: false, guardCurrent: true }); } this.refreshRoom(cx, switched); return; }
+      if (target.isDori) { if (switched || (Date.now() - this.lastDoriPollAt) >= 2500) { this.lastAddr = target.address; this.lastDoriPollAt = Date.now(); this.refreshTranscript(cx, target.address, switched); } return; }
+      const spId = activeSpace()?.id || '';
+      if (spId && spId !== this._dutyWarmSpace) { this._dutyWarmSpace = spId; this.refreshRoom(cx, false); }
       if (switched || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched); }
       if (switched) this.stickToBottom = true;
       if (detectProvider(target) !== 'generic' && (switched || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 2500 : 8000))) this.refreshNative(cx, target, switched, switched);
@@ -198,15 +199,15 @@ export default class Chat extends View {
     });
   }
 
-  send(cx) { runSendMessage(this, getCurrentTarget(), cx); }
-  startArtifactSync(cx) { runStartArtifactSync(this, cx); }
-  openImageViewer(entry, ref) {
-    const p = entry?.src || ref?.src || ''; if (!p && !entry?.rel) return;
-    if (entry?.rel) return openImageModal({ rel: entry.rel, label: entry?.label || ref?.label || 'Image', src: p || entry.rel, machine: ref?.machine || null });
-    setShared(ARTIFACT_KEY, { path: p, name: entry?.label || ref?.label || 'Image', kind: 'image', session: getCurrentTarget()?.address || '', machine: ref?.machine || null, rel: '', pinned: true }); setShared(SIDEBAR_PANEL_KEY, 'artifacts'); run('layout.show', { id: 'artifact-pane' });
+  send(cx) {
+    const target = getCurrentTarget(), sp = (target?.spaceId && spaces().find((s) => s.id === target.spaceId)) || activeSpace();
+    const rc = resolveRoomViewContext({ channel: sp, activeTarget: target, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
+    runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) });
   }
-  openArtifactViewer(art) { if (art?.path) { setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: getCurrentTarget()?.address || '', machine: art.machine || null, pinned: true }); setShared(SIDEBAR_PANEL_KEY, 'artifacts'); run('layout.show', { id: 'artifact-pane' }); } }
-  openArtifactModal(art) { if (art?.path) { run('layout.hide', { id: 'artifact-pane' }); openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 }); } }
+  startArtifactSync(cx) { runStartArtifactSync(this, cx); }
+  openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, getCurrentTarget()?.address, openImageModal); }
+  openArtifactViewer(art) { openSessionArtifactViewer(art, getCurrentTarget()?.address); }
+  openArtifactModal(art) { openSessionArtifactModal(art); }
 
   render(cx) {
     const t = theme(), role = props()?.role;
@@ -216,26 +217,29 @@ export default class Chat extends View {
     if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null });
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'launcher') return renderLauncherOverlay({ view: this, t });
+    if (role === 'persona-editor') return renderPersonaEditorOverlay({ view: this, t });
     if (role === 'top') return renderTopBar({ view: this, t, sidebarHidden: isHidden('sidebar'), artifactHidden: isHidden('artifact-pane') });
     const allAgents = agents(), allPanes = panes(), paneCountByTab = new Map();
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
     const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
     const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
     const savedTarget = shared(TARGET_KEY), doriInfo = shared(DORI_INFO_KEY);
-    const rawTarget = resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals);
+    const rawTarget = resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals));
     const activeTarget = enrichDoriHcTarget(rawTarget, shared(DORI_FEED_KEY)?.hc, liveTerminals, doriInfo?.machine || null);
-    const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, artifactHidden: isHidden('artifact-pane') };
+    const roomCtx = resolveRoomViewContext({ channel, activeTarget, allPanes, allAgents, liveTerminals });
+    const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, ...roomCtx, artifactHidden: isHidden('artifact-pane') };
     if (role === 'sidebar') return renderSidebar(baseCtx);
     if (role === 'thread') return renderThreadBar(baseCtx);
-    if (role === 'statusbar') return renderStatusInspector({ ...baseCtx, target: activeTarget, provider: activeTarget?.isDori ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
+    if (role === 'statusbar') return renderStatusInspector({ ...baseCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
     if (role === 'pane') return renderPaneHeader(baseCtx);
     syncFeedOnRender(this, cx, activeTarget);
-    const provider = activeTarget?.isDori ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori ? this.nativeData.get(activeTarget.address) : null;
-    const transcript = activeTarget?.address ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
-    const menus = buildComposerMenuState({ view: this, activeTarget, channel, provider, nativeState, cx, spaceList: spaces(), allPanes, allAgents, liveTerminals });
-    const livePrompt = activeTarget?.isDori ? null : detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw });
+    const provider = activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori && !activeTarget?.isRoom ? this.nativeData.get(activeTarget.address) : null;
+    const transcript = activeTarget?.address && !activeTarget?.isRoom ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
+    const menus = buildComposerMenuState({ view: this, activeTarget, channel, provider, nativeState, cx, spaceList: spaces(), allPanes, allAgents, liveTerminals, roomSessions: roomCtx.roomSessions, personaMap: roomCtx.personaMap });
+    const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : detectPendingPrompt({ status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw });
     const feedCtx = {
       ...baseCtx, ...menus, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
+      roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(activeTarget.spaceId) || []) : [],
       turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
       targetMachine: resolveTargetMachine(activeTarget),
       canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending),
@@ -245,6 +249,7 @@ export default class Chat extends View {
     return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => clearDrag(this, cx)).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
       .child(renderFeedHeader(feedCtx)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
+      .when(Boolean(activeTarget?.isRoom), (el) => el.child(renderRoomFilterBar(feedCtx)))
       .when(!activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx) || div()))
       .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
         .on_scroll_wheel((e, cx) => {

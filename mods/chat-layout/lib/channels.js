@@ -27,6 +27,7 @@ export const resolveTargetMachine = (target) => {
   if (!target) return null;
   if (target.machine) return target.machine;
   const addr = String(target.address || '');
+  if (addr.startsWith('dori://') || addr.startsWith('room://')) return null;
   return addr.includes('/') ? addr.split('/')[0] : null;
 };
 
@@ -56,7 +57,7 @@ export const findNode = (node, id) => {
 export const isRealAgent = (a) => Boolean(a?.program?.agent);
 
 export const wantsTerminalView = (item, viewMode = 'chat') => {
-  if (!item || item.isDori || item.isSubAgent || item.paneId === null) return false;
+  if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
   return resolveViewMode(viewMode) === 'terminal';
 };
 
@@ -237,9 +238,13 @@ export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm) => 
     || allItems[0];
 };
 
-export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn, liveTerminals = []) => {
+export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn, liveTerminals = [], roomResolver = null) => {
   if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) {
     return makeDoriFn(doriInfo);
+  }
+  if (typeof savedAddr === 'string' && savedAddr.startsWith('room://') && typeof roomResolver === 'function') {
+    const rm = roomResolver(savedAddr);
+    if (rm) return rm;
   }
   if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
     const liveTm = (liveTerminals || []).find((tm) => tm?.address === savedAddr && tm.state === 'live') || null;

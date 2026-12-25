@@ -109,7 +109,7 @@ def install_files(repo_dir: Path, app_home: Path) -> int:
     shutil.copytree(
         repo_dir / "mods" / "chat-layout",
         mod_dst,
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "gpui-kit.d.ts", "jsconfig.json"),
     )
     theme_dst = app_home / "themes" / "tokyo-night.json"
     if not theme_dst.exists():
@@ -185,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
                 print("herdr-app check failed; rolled back.", file=sys.stderr)
             return proc.returncode
         check_status = "passed"
+        for gen in ("gpui-kit.d.ts", "ui/gpui-kit.d.ts", "jsconfig.json"):
+            gp = app_home / "mods" / "chat-layout" / gen
+            if gp.exists():
+                gp.unlink()
     elif not herdr_bin:
         check_status = "no-binary"
 

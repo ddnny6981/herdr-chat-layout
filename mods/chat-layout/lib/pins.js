@@ -32,7 +32,7 @@ export const normalizePins = (list) => {
     if (!raw || typeof raw !== 'object') continue;
     const kind = raw.kind === 'space' ? 'space' : (raw.kind === 'item' ? 'item' : '');
     const id = String(raw.id || '').trim();
-    if (id.startsWith('dori://')) continue;
+    if (id.startsWith('dori://') || id.startsWith('room://')) continue;
     const key = kind && id ? `${kind}:${id}` : '';
     if (!key || seen.has(key)) continue;
     seen.add(key);

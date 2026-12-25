@@ -61,9 +61,9 @@ export const sameArtifactRef = (a, b) => {
 export const buildInspectorBundle = ({ target, nativeState, loading = false, provider = 'generic' } = {}) => {
   if (!target?.address) {
     return {
-      address: '', convId: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', isDori: false, loading: false,
+      address: '', convId: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', isDori: false, isRoom: false, spaceId: '', spaceName: '', loading: false,
       model: '', cycleMode: '', approvalPolicy: '', ctxPct: null, quotas: [], statuslinePrefs: null, keywords: [], ulwArmed: false,
-      mem: null, dags: [], activeTodoPreview: '',
+      mem: null, dags: [], dagReports: [], activeTodoPreview: '',
       todos: [], todoDone: 0, todoTotal: 0, goal: null, plan: null,
       liveSubagents: [], hcLanes: [], recentSubagents: [], swarm: null,
     };
@@ -88,10 +88,14 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     ulwArmed: Boolean(st.ulwArmed),
     mem: st.mem || null,
     dags: Array.isArray(st.dags) ? st.dags : [],
+    dagReports: Array.isArray(st.dagReports) ? st.dagReports : [],
     activeTodoPreview: activeTodo,
     machine,
     provider: st.provider || provider,
     isDori: Boolean(target.isDori),
+    isRoom: Boolean(target.isRoom),
+    spaceId: target.spaceId || '',
+    spaceName: target.spaceName || '',
     loading: Boolean(loading),
     todos,
     todoDone: st.todoDone ?? todos.filter((x) => x?.status === 'done').length,

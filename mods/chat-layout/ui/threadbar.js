@@ -7,8 +7,11 @@ import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
+import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
+import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { detectProvider } from '../providers/index.js';
+import { personaAccentColor } from './persona-avatar.js';
 import { badge, dot, headerDivider, icon, miniBtn, uiIcon, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
 
@@ -22,6 +25,7 @@ export const renderThreadBar = (ctx) => {
   const subsHidden = isCollapsed(col, subsKey, true);
   const orderedTabIds = tabItems.map((x) => x.tabId).filter(Boolean);
   const activeDrag = view.drag?.kind === 'tab' ? view.drag : null;
+  const personaMap = resolveProjectPersonas([...tabItems, ...subItems], shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
   const stop = (_e, cx) => cx.stop_propagation();
   const liveDraft = activeTarget?.address ? String(shared(DRAFTS_KEY)?.[activeTarget.address] || '').trim() : '';
   const draftPreview = liveDraft.replace(/\s+/g, ' ').slice(0, 28) + (liveDraft.length > 28 ? '…' : '');
@@ -32,6 +36,8 @@ export const renderThreadBar = (ctx) => {
     .child(h_flex().id('th-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
       .children(tabItems.map((it) => {
         const sel = activeTarget?.address === it.address;
+        const p = personaMap.get(it.address);
+        const acc = p ? personaAccentColor(p.colorIdx, t) : null;
         const ck = `th-chip-tab-${it.address}`;
         const cl = view.isConfirming(ck);
         const dir = activeDrag && it.tabId ? dragDirection(orderedTabIds, activeDrag.fromId, it.tabId) : null;
@@ -53,7 +59,10 @@ export const renderThreadBar = (ctx) => {
             else view.selectItem(it, false, cx);
           })
           .child(dot(it.status, t))
-          .child(div().max_w(110).truncate().text_size(11).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
+          .when(Boolean(p), (e) => e.child(div().size(14).rounded(3).flex_shrink(0).flex().items_center().justify_center()
+            .bg(alpha(acc, 0.22)).text_size(8).font_bold().text_color(acc).child(p.monogram)))
+          .child(div().max_w(72).truncate().text_size(11).font_semibold().text_color(sel ? t.foreground : (acc || t.muted)).child(p?.displayName || it.name))
+          .when(Boolean(p?.role && p.role !== p.runtime), (e) => e.child(div().max_w(82).truncate().text_size(9.5).text_color(t.muted).child(`· ${p.role}`)))
           .child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(bareAddr(it.address)))
           .child(h_flex().id('th-close-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
             .bg(cl ? alpha(sem.blocked, 0.25) : '#00000000').text_color(cl ? sem.blocked : t.dim)
@@ -74,11 +83,13 @@ export const renderThreadBar = (ctx) => {
       ))
       .children(subsHidden ? [] : subItems.map((sub) => {
         const sel = activeTarget?.address === sub.address;
+        const sp = personaMap.get(sub.address);
+        const sAcc = sp ? personaAccentColor(sp.colorIdx, t) : null;
         return h_flex().id('th-sub-chip-' + sub.address).h(26).flex_shrink(0).px(6).gap(4).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(sel ? t.accent : t.border).bg(sel ? t.selected : t.raised)
           .on_click((_e, cx) => view.selectItem(sub, false, cx))
           .child(dot(sub.status, t))
-          .child(div().max_w(100).truncate().text_size(10.5).text_color(sel ? t.foreground : t.muted).child(sub.name))
+          .child(div().max_w(100).truncate().text_size(10.5).text_color(sel ? t.foreground : (sAcc || t.muted)).child(sp?.displayName || sub.name))
           .child(div().text_size(9).text_color(t.dim).child(bareAddr(sub.address)));
       }))
       .child(h_flex().id('th-new-tab').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()

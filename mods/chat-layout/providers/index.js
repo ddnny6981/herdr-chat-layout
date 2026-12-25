@@ -11,7 +11,7 @@ export const runRemotePy = async (src, args, machine = null, timeout = 10000, sc
   execPythonProbe({ exec, scriptPath: !machine ? scriptPath : '', source: src, args, machine, timeout, appHomePath: appHome() });
 
 export const detectProvider = (target) => {
-  if (!target) return 'generic';
+  if (!target || target.isRoom || target.isDori) return 'generic';
   const key = String(target.program?.key || '').toLowerCase();
   const name = String(target.program?.name || target.name || '').toLowerCase();
   const title = String(target.title || '').toLowerCase();
@@ -47,14 +47,14 @@ const loadProbeScript = async (provider) => {
   const dir = providerDir(appHome);
   let src = await readTextFile(`${dir}/${provider}_probe.py`);
   if (src && provider === 'agy') {
+    const subHelper = await readTextFile(`${dir}/agy_subagents.py`);
     const helper = await readTextFile(`${dir}/agy_transcript.py`);
     const swarm = await readTextFile(`${dir}/agy_swarm.py`);
     if (helper) {
-      const stripped = src
-        .replace(/^sys\.path\.insert\(.*$/m, '')
-        .replace(/^from agy_transcript import .*$/m, '')
-        .replace(/^from agy_swarm import .*$/m, '');
-      src = `${helper}\n${swarm || ''}\n${stripped}`;
+      const stripImports = (s) => s
+        .replace(/^sys\.path\.insert\(.*$/gm, '')
+        .replace(/^from agy_(?:subagents|transcript|swarm) import .*$/gm, '');
+      src = `${subHelper || ''}\n${stripImports(helper)}\n${swarm || ''}\n${stripImports(src)}`;
     }
   } else if (src && (provider === 'omo' || provider === 'codex')) {
     const mod = `${provider}_transcript`;

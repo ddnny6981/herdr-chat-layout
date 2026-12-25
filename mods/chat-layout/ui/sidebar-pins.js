@@ -4,9 +4,13 @@ import { h_flex, v_flex } from 'gpui-base';
 import { appHome, run, setShared, shared } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
-import { alpha, semanticTokens } from '../lib/format.js';
+import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
+import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem, reorderPinList, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
+import { openPersonaEditor } from '../lib/room-actions.js';
+import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, botAvatar, dot, miniStatusTag, uiIcon } from './primitives.js';
 
 export const closeBtn = (id, key, label, view, t, onConfirm) => {
@@ -25,10 +29,41 @@ export const closeBtn = (id, key, label, view, t, onConfirm) => {
     .child(confirming ? div().text_size(9.5).child(label) : uiIcon('x', 11, t.dim));
 };
 
+export const renderPersonaSidebarRow = (sess, persona, { activeTarget, doriSelected, view, t, openOverlay }) => {
+  const isSel = !doriSelected && activeTarget?.address === sess.address;
+  const p = persona || resolveSessionPersona(sess, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY));
+  const acc = personaAccentColor(p?.colorIdx, t);
+  const tag = miniStatusTag(sess.status, t);
+  const shortId = bareAddr(sess.address);
+  const dutyLine = p?.duty || (p?.role && p.role !== p.runtime ? p.role : '') || p?.runtime || '';
+  const showRt = Boolean(p?.runtime && dutyLine && p.runtime !== dutyLine && p.runtime !== p.role);
+  return h_flex().id(`sp-persona-${sess.address}`).ml(16).mr(6).px(6).py(4).gap(7)
+    .items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+    .bg(isSel ? t.selected : '#00000000').border_l(2).border_color(isSel ? t.accent : '#00000000')
+    .hover((st) => st.bg(isSel ? t.selected : t.hover))
+    .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(sess, false, cx); })
+    .child(personaAvatar(p, sess.status, t, {
+      size: 26, bgCutout: t.chrome, id: `sp-p-av-${sess.address}`,
+      onClick: (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(sess, p, { openOverlay }); },
+    }))
+    .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(1)
+      .child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold()
+          .text_color(isSel ? t.foreground : acc).child(p?.displayName || sess.name))
+        .when(Boolean(sess.subCount > 0), (e) => e.child(badge(`서브 ${sess.subCount}`, t, false)))
+        .when(Boolean(tag), (e) => e.child(tag))
+        .when(Boolean(shortId), (e) => e.child(div().flex_shrink(0).text_size(9).text_color(isSel ? t.accent : t.dim).child(shortId))))
+      .when(Boolean(dutyLine), (e) => e.child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(isSel ? t.foreground : t.muted).child(dutyLine))
+        .when(showRt, (r) => r.child(div().flex_shrink(0).text_size(8.5).text_color(t.dim).child(p.runtime))))));
+};
+
 export const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
   const isSel = activeTarget?.address === sub.address;
   const key = `${prefix}-sub-${sub.address}`;
   const tag = miniStatusTag(sub.status, t);
+  const p = sub?.address ? resolveSessionPersona(sub, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)) : null;
   return h_flex().id(key).h(28).ml(24).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
     .bg(isSel ? t.selected : '#00000000')
     .border_l(2).border_color(isSel ? t.accent : t.border)
@@ -36,7 +71,7 @@ export const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
     .on_click((_e, cx) => view.selectItem(sub, false, cx))
     .child(uiIcon('corner-up-right', 10, t.dim))
     .child(dot(sub.status, t))
-    .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(sub.name))
+    .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(p?.displayName || sub.name))
     .when(Boolean(tag), (e) => e.child(tag))
     .child(badge(sub.address, t, isSel).max_w(64).truncate())
     .child(pinBtn(`pin-${key}`, makeItemPin(sub), isPinned(pins, pinKeyForItem(sub)), t))
@@ -142,9 +177,10 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
       const isSel = live.isDori ? doriSelected : (!doriSelected && activeTarget?.address === live.address);
       const tag = live.isDori ? null : miniStatusTag(live.status, t);
       const shortAddr = live.isDori ? (live.machine || 'local') : (live.address.includes('/') ? live.address.split('/')[1] : live.address);
+      const baseName = live.isDori ? (live.name || live.tabLabel) : (resolveSessionPersona(live, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)).displayName || live.name || live.tabLabel);
       const itemLabel = live.folder && live.folder !== '~' && live.folder.toLowerCase() !== String(live.name || '').toLowerCase()
-        ? `${live.name} · ${live.folder}`
-        : (live.name || live.tabLabel);
+        ? `${baseName} · ${live.folder}`
+        : baseName;
       return dragBind(h_flex().id(`pin-it-${live.address}`).h(30).mx(8).px(7).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
         .bg(isSel ? t.selected : t.surface)
         .border(1).border_color(isSel ? t.accent : t.border)

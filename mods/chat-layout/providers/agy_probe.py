@@ -1,6 +1,7 @@
 import hashlib, json, os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from agy_subagents import collect_dag_reports
 from agy_swarm import collect_dags_summary, collect_statusline_prefs, collect_swarm
 from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transcript
 
@@ -170,7 +171,7 @@ def collect_artifacts(brain_dir, art_paths):
     return artifacts[:80]
 
 
-def collect_workspace(cwd_arg, conv_id, home, now):
+def collect_workspace(cwd_arg, conv_id, home, now, surface_base="", brain_dir=""):
     goal, plan, dags, mem = None, None, [], None
     cur = os.path.abspath(cwd_arg) if cwd_arg and os.path.isdir(cwd_arg) else ""
     roots = [cur] if cur else []
@@ -205,7 +206,7 @@ def collect_workspace(cwd_arg, conv_id, home, now):
             if u > 0:
                 plan = {"name": str(bdoc.get("plan_name") or os.path.basename(ap)), "done": c, "total": c + u}
     dags = collect_dags_summary(roots)
-    return goal, plan, dags, mem
+    return goal, plan, dags, collect_dag_reports(roots, conv_id, surface_base, brain_dir), mem
 
 
 def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
@@ -265,10 +266,10 @@ def main():
     safe_b = re.sub(r"[^A-Za-z0-9._-]+", "_", bare_addr).strip("._")
     hc_lanes = [{"kind": "hc", "address": str(ln["address"]), "name": str(ln.get("name") or ln.get("role") or ln["address"]), "model": str(ln.get("model") or ""), "category": str(ln.get("category") or ln.get("template") or ""), "status": str(ln.get("status") or "idle"), "detail": str(ln.get("summary") or ln.get("title") or "")}
                 for ln in ((read_json(os.path.join(surface_base, f"_hc_live_{safe_b}.json")) or {}).get("lanes") or []) if safe_b and isinstance(ln, dict) and ln.get("address")]
-    goal, plan, dags, mem = collect_workspace(eff_cwd or cwd_arg, conv_id, home, now)
+    goal, plan, dags, dag_reports, mem = collect_workspace(eff_cwd or cwd_arg, conv_id, home, now, surface_base, brain_dir)
     tl = todos or []
     act_todo = next((str(x.get("title") or "") for x in tl if isinstance(x, dict) and x.get("status") == "in_progress" and x.get("title")), "")
-    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "statuslinePrefs": collect_statusline_prefs(agy_dir), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
+    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "statuslinePrefs": collect_statusline_prefs(agy_dir), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dag_reports, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
 
 
 if __name__ == "__main__":

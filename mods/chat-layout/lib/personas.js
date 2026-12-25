@@ -1,0 +1,267 @@
+import { bareAddr } from './format.js';
+import { inferSessionDuty, isGenericLabel } from './session-duty.js';
+
+export const PERSONAS_KEY = 'chat-layout.personas';
+export const PERSONA_NAMES = [
+  'Nova', 'Sora', 'Kairo', 'Mina', 'Theo', 'Lina', 'Vega', 'Riku',
+  'Hana', 'Bora', 'Juni', 'Taro', 'Sera', 'Nori', 'Aira', 'Kodi',
+  'Yuna', 'Orin', 'Milo', 'Cora', 'Sion', 'Rina', 'Toby', 'Zara',
+];
+export const PERSONA_ICONS = [
+  'monogram', 'sparkles', 'bot', 'cpu', 'code', 'shield', 'wrench', 'book', 'globe', 'terminal', 'message',
+];
+export const PERSONA_COLOR_COUNT = 8;
+const MAX_PERSONA_ENTRIES = 200;
+
+export const hashString = (str) => {
+  const s = String(str ?? '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i += 1) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h >>> 0;
+};
+
+const cleanHandleRaw = (name) => String(name ?? '')
+  .trim().replace(/^@+/, '').toLowerCase()
+  .replace(/[^a-z0-9가-힣_-]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '')
+  .slice(0, 24).replace(/-+$/g, '');
+
+export const slugifyHandle = (name, fallback = 'agent') =>
+  cleanHandleRaw(name) || cleanHandleRaw(fallback) || 'agent';
+
+export const makeMonogram = (name) => {
+  const parts = String(name ?? '').trim().replace(/^[#@]+/, '')
+    .replace(/[^a-zA-Z0-9가-힣\s\-_/]/g, '').split(/[\s\-_/]+/).filter(Boolean);
+  if (!parts.length) return '?';
+  const [first, second] = parts;
+  if (/[가-힣]/.test(first)) return second && /[가-힣]/.test(second) ? `${first[0]}${second[0]}` : first.slice(0, 2);
+  return second ? `${first[0]}${second[0]}`.toUpperCase() : first.slice(0, 2).toUpperCase();
+};
+
+export const inferSessionRole = (session) => {
+  if (!session || typeof session !== 'object') return 'Session';
+  const key = String(session.program?.key || '').toLowerCase();
+  const prog = String(session.program?.name || '').toLowerCase();
+  const hay = [key, session.app, session.tmAgent, session.tmTemplate, session.doriHcKind, prog, session.name]
+    .filter(Boolean).join(' ').toLowerCase();
+  if (/(\bagy\b|antigravity)/.test(hay) || String(session.tmTemplate || '').toLowerCase().startsWith('agy')) return 'AGY';
+  if (hay.includes('codex')) return 'Codex';
+  if (/\b(omo|omp|senpi)\b/.test(hay) || hay.includes('omo-ai')) return 'OmO';
+  if (hay.includes('claude')) return 'Claude';
+  if (/\b(worker|subagent)\b/.test(hay)) return 'Worker';
+  if (session.isShell || /\b(zsh|bash|fish|sh|shell|nu|pwsh)\b/.test(`${key} ${prog}`)) return 'Shell';
+  return String(session.program?.name || session.tmAgent || session.doriHcKind || '').trim().slice(0, 24) || 'Session';
+};
+
+export const inferProviderKey = (session, runtime = '') => {
+  const rt = String(runtime || inferSessionRole(session)).toLowerCase();
+  if (rt === 'agy' || rt.includes('antigravity')) return 'agy';
+  if (rt.includes('codex')) return 'codex';
+  if (rt.includes('claude')) return 'claude';
+  if (rt === 'omo' || rt.includes('omp') || rt.includes('senpi')) return 'omo';
+  if (rt === 'shell') return 'shell';
+  return 'generic';
+};
+
+export const normalizePersonaOverride = (raw) => {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const upd = Number(src.updatedAt);
+  return {
+    displayName: typeof src.displayName === 'string' ? src.displayName.trim().slice(0, 36) : '',
+    handle: typeof src.handle === 'string' ? cleanHandleRaw(src.handle) : '',
+    role: typeof src.role === 'string' ? src.role.trim().slice(0, 32) : '',
+    bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, 120) : '',
+    colorIdx: Number.isInteger(src.colorIdx) && src.colorIdx >= 0 && src.colorIdx < PERSONA_COLOR_COUNT ? src.colorIdx : null,
+    avatarIcon: typeof src.avatarIcon === 'string' && PERSONA_ICONS.includes(src.avatarIcon) ? src.avatarIcon : '',
+    includeContext: Boolean(src.includeContext),
+    seedOffset: Number.isInteger(src.seedOffset) && src.seedOffset >= 0 ? src.seedOffset : 0,
+    updatedAt: Number.isFinite(upd) && upd > 0 ? Math.floor(upd) : 0,
+  };
+};
+
+export const normalizePersonaStore = (raw) => {
+  const src = raw && typeof raw === 'object' && raw.byAddress && typeof raw.byAddress === 'object' ? raw.byAddress : {};
+  const entries = [];
+  for (const [k, v] of Object.entries(src)) {
+    const addr = String(k || '').trim();
+    if (addr && v && typeof v === 'object') entries.push([addr, normalizePersonaOverride(v)]);
+  }
+  if (entries.length > MAX_PERSONA_ENTRIES) {
+    entries.sort((a, b) => (b[1].updatedAt - a[1].updatedAt) || a[0].localeCompare(b[0]));
+    entries.length = MAX_PERSONA_ENTRIES;
+  }
+  return { version: 1, byAddress: Object.fromEntries(entries) };
+};
+
+const pickUniqueName = (seed, offset, usedNames) => {
+  const n = PERSONA_NAMES.length;
+  const base = PERSONA_NAMES[(seed + offset) % n];
+  if (!(usedNames instanceof Set) || !usedNames.has(base.toLowerCase())) return base;
+  for (let i = 1; i < n; i += 1) {
+    const cand = PERSONA_NAMES[(seed + offset + i) % n];
+    if (!usedNames.has(cand.toLowerCase())) return cand;
+  }
+  for (let k = 2; ; k += 1) {
+    const cand = `${base} ${k}`;
+    if (!usedNames.has(cand.toLowerCase())) return cand;
+  }
+};
+
+const pickUniqueHandle = (baseHandle, usedHandles) => {
+  if (!(usedHandles instanceof Set) || !usedHandles.has(baseHandle)) return baseHandle;
+  for (let k = 2; ; k += 1) {
+    const suffix = `-${k}`;
+    const cand = `${baseHandle.slice(0, Math.max(1, 24 - suffix.length))}${suffix}`;
+    if (!usedHandles.has(cand)) return cand;
+  }
+};
+
+export const resolveSessionPersona = (session, store = null, usedNames = null, usedHandles = null, dutyMap = null) => {
+  const address = String(session?.address || session?.id || '').trim();
+  const shortAddr = bareAddr(address) || address;
+  const rawName = String(session?.name || session?.tabLabel || session?.program?.name || shortAddr || 'Session');
+  const rawOv = address ? store?.byAddress?.[address] : null;
+  const ov = rawOv && typeof rawOv === 'object' ? normalizePersonaOverride(rawOv) : null;
+  const seedOffset = ov?.seedOffset || 0;
+  const seed = hashString(address || rawName);
+  const displayName = ov?.displayName || pickUniqueName(seed, seedOffset, usedNames);
+  if (usedNames instanceof Set) usedNames.add(displayName.toLowerCase());
+  const handle = pickUniqueHandle(slugifyHandle(ov?.handle || displayName, 'agent'), usedHandles);
+  if (usedHandles instanceof Set) usedHandles.add(handle);
+  const colorIdx = ov?.colorIdx !== null && ov?.colorIdx !== undefined ? ov.colorIdx : (seed + seedOffset) % PERSONA_COLOR_COUNT;
+  const includeContext = Boolean(ov?.includeContext);
+  const isCustom = Boolean(ov && (ov.displayName || ov.handle || ov.role || ov.bio || ov.colorIdx !== null || ov.avatarIcon || includeContext || seedOffset > 0));
+  const runtime = inferSessionRole(session);
+  const provider = inferProviderKey(session, runtime);
+  const cachedDuty = address && dutyMap ? (typeof dutyMap.get === 'function' ? dutyMap.get(address) : dutyMap[address]) : null;
+  const cachedClean = cachedDuty && (!isGenericLabel(cachedDuty.jobTitle || cachedDuty.role, address) || !isGenericLabel(cachedDuty.sessionTitle || cachedDuty.duty, address)) ? cachedDuty : null;
+  const autoDuty = cachedClean || inferSessionDuty({ session });
+  const rawJob = ov?.role || (cachedClean && !isGenericLabel(cachedClean.jobTitle || cachedClean.role, address) ? (cachedClean.jobTitle || cachedClean.role) : '') || autoDuty?.jobTitle || autoDuty?.role || runtime;
+  const rawTitle = (cachedClean && !isGenericLabel(cachedClean.sessionTitle || cachedClean.duty, address) ? (cachedClean.sessionTitle || cachedClean.duty) : '') || autoDuty?.sessionTitle || autoDuty?.duty || '';
+  const jobTitle = isGenericLabel(rawJob, address) ? runtime : rawJob;
+  const sessionTitle = isGenericLabel(rawTitle, address) ? '' : rawTitle;
+  return {
+    address, shortAddr, displayName, handle,
+    role: jobTitle,
+    jobTitle,
+    sessionTitle,
+    duty: ov?.bio || sessionTitle,
+    runtime,
+    provider,
+    program: session?.program || null,
+    bio: ov?.bio || '',
+    colorIdx,
+    avatarIcon: ov?.avatarIcon || 'monogram',
+    monogram: makeMonogram(displayName),
+    includeContext,
+    isCustom,
+    seedOffset,
+    rawName,
+  };
+};
+
+export const resolveProjectPersonas = (sessions = [], store = null, dutyMap = null) => {
+  const sorted = [...(Array.isArray(sessions) ? sessions : [])]
+    .filter((s) => s && (s.address || s.id))
+    .sort((a, b) => String(a.address || a.id).localeCompare(String(b.address || b.id)));
+  const usedNames = new Set();
+  const usedHandles = new Set();
+  const resolved = new Map();
+  const isCustomAddr = (s) => {
+    const ov = store?.byAddress?.[String(s.address || s.id).trim()];
+    return Boolean(ov && (ov.displayName || ov.handle));
+  };
+  for (const s of [...sorted.filter(isCustomAddr), ...sorted.filter((s) => !isCustomAddr(s))]) {
+    const p = resolveSessionPersona(s, store, usedNames, usedHandles, dutyMap);
+    if (p.address) resolved.set(p.address, p);
+  }
+  const ordered = new Map();
+  for (const s of sorted) {
+    const addr = String(s.address || s.id).trim();
+    if (resolved.has(addr)) ordered.set(addr, resolved.get(addr));
+  }
+  return ordered;
+};
+
+export const upsertPersonaOverride = (store, address, patch) => {
+  const addr = String(address || '').trim();
+  const base = normalizePersonaStore(store);
+  if (!addr) return base;
+  const prev = base.byAddress[addr] || normalizePersonaOverride(null);
+  const nextEntry = normalizePersonaOverride({ ...prev, ...(patch || {}), updatedAt: Date.now() });
+  return normalizePersonaStore({ ...base, byAddress: { ...base.byAddress, [addr]: nextEntry } });
+};
+
+export const buildPersonaEditorSavePatch = ({
+  existingOverride = null, name = '', handle = '', role = '', bio = '',
+  colorIdx = 0, avatarIcon = 'monogram', includeContext = false, seedOffset = 0, roleTouched = false,
+} = {}) => ({
+  displayName: String(name || '').trim(),
+  handle: slugifyHandle(handle || name, 'agent'),
+  role: roleTouched ? String(role || '').trim() : String(existingOverride?.role || '').trim(),
+  bio: String(bio || '').trim(),
+  colorIdx: Number.isInteger(colorIdx) ? colorIdx : 0,
+  avatarIcon: PERSONA_ICONS.includes(avatarIcon) ? avatarIcon : 'monogram',
+  includeContext: Boolean(includeContext),
+  seedOffset: Number.isInteger(seedOffset) && seedOffset >= 0 ? seedOffset : 0,
+});
+
+export const rerollPersona = (store, session, usedNames = null) => {
+  const addr = String(session?.address || session?.id || '').trim();
+  const base = normalizePersonaStore(store);
+  if (!addr) return base;
+  const cur = resolveSessionPersona(session, base);
+  const prev = base.byAddress[addr] || normalizePersonaOverride(null);
+  const seed = hashString(addr || cur.rawName);
+  let nextOffset = (prev.seedOffset || 0) + 1;
+  for (let i = 0; i < PERSONA_NAMES.length; i += 1) {
+    const cand = PERSONA_NAMES[(seed + nextOffset) % PERSONA_NAMES.length];
+    if (cand !== cur.displayName && !(usedNames instanceof Set && usedNames.has(cand.toLowerCase()))) break;
+    nextOffset += 1;
+  }
+  const nextEntry = normalizePersonaOverride({
+    ...prev, displayName: '', handle: '', seedOffset: nextOffset,
+    colorIdx: (cur.colorIdx + 1) % PERSONA_COLOR_COUNT, updatedAt: Date.now(),
+  });
+  return normalizePersonaStore({ ...base, byAddress: { ...base.byAddress, [addr]: nextEntry } });
+};
+
+export const resetPersona = (store, address) => {
+  const addr = String(address || '').trim();
+  const base = normalizePersonaStore(store);
+  if (!addr || !base.byAddress[addr]) return base;
+  const nextByAddress = { ...base.byAddress };
+  delete nextByAddress[addr];
+  return normalizePersonaStore({ ...base, byAddress: nextByAddress });
+};
+
+export const formatPersonaOutboundText = (text, persona) => {
+  const body = String(text ?? '');
+  if (!persona?.includeContext || !body.trim()) return body;
+  const rolePart = persona.role ? ` (${persona.role})` : '';
+  const bioPart = persona.bio ? ` — ${persona.bio}` : '';
+  return `[To: ${persona.displayName}${rolePart}${bioPart}]\n${body}`;
+};
+
+const personasFile = (appHome) => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/personas.json`;
+
+export const hydratePersonas = async ({ appHome, readTextFile, setShared, checking }) => {
+  if (checking?.()) return normalizePersonaStore(null);
+  try {
+    const raw = await readTextFile(personasFile(appHome));
+    if (!raw) return normalizePersonaStore(null);
+    const next = normalizePersonaStore(JSON.parse(raw));
+    setShared?.(PERSONAS_KEY, next);
+    return next;
+  } catch {
+    return normalizePersonaStore(null);
+  }
+};
+
+export const savePersonas = async (store, { appHome, fs, setShared }) => {
+  const next = normalizePersonaStore(store);
+  setShared?.(PERSONAS_KEY, next);
+  const dir = `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout`;
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(`${dir}/personas.json`, JSON.stringify(next, null, 2), 'utf8');
+  return next;
+};

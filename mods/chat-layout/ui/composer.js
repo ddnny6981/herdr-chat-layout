@@ -12,10 +12,13 @@ import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 import { insertMention, moveMentionSel } from '../lib/mentions.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { toggleVoiceInput } from '../lib/voice.js';
+import { insertPersonaMention, movePersonaMentionSel } from '../lib/room-actions.js';
 import { renderDoriReplyBanner } from './dori-bar.js';
 import { renderDoriHcTargetBanner } from './dori-hc-header.js';
 import { renderFileMentionMenu } from './file-mention-menu.js';
 import { renderMentionMenu } from './mention-menu.js';
+import { personaAccentColor, personaAvatar } from './persona-avatar.js';
+import { renderPersonaMentionMenu, renderRoomComposerBar } from './persona-mention-menu.js';
 import { badge, botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
 import { renderSlashMenu } from './slash-menu.js';
 
@@ -26,11 +29,13 @@ export const renderComposer = (ctx) => {
   const {
     view, t, target, channel, canSend, provider, slashOpen,
     mentionOpen, mentionItems = [], mentionDet,
+    personaMentionOpen, personaMentionItems = [], personaMentionDet, activePersona,
     fileOpen, fileItems = [], fileDet,
   } = ctx;
   const sem = semanticTokens(t);
-  const anyMenu = Boolean(slashOpen || mentionOpen || fileOpen);
-  const showTargetBar = !target || Boolean(target.isSubAgent) || Boolean(target.isDori);
+  const anyMenu = Boolean(slashOpen || mentionOpen || personaMentionOpen || fileOpen);
+  const showTargetBar = !target || (!target.isRoom && Boolean(target.isSubAgent || target.isDori || activePersona));
+  const pCol = activePersona ? personaAccentColor(activePersona.colorIdx, t) : t.foreground;
   let lastUserText = '';
   const turnList = ctx.turns || [];
   for (let i = turnList.length - 1; i >= 0; i -= 1) {
@@ -108,6 +113,7 @@ export const renderComposer = (ctx) => {
     ))
     .when(slashOpen, (e) => e.child(renderSlashMenu(ctx)))
     .when(Boolean(mentionOpen), (e) => e.child(renderMentionMenu(ctx)))
+    .when(Boolean(personaMentionOpen), (e) => e.child(renderPersonaMentionMenu(ctx)))
     .when(Boolean(fileOpen), (e) => e.child(renderFileMentionMenu(ctx)))
     .when(Boolean(termDraft), (e) => e.child(
       h_flex().id('term-draft-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
@@ -117,30 +123,25 @@ export const renderComposer = (ctx) => {
           .bg(alpha(t.accent, 0.24)).border(1).border_color(t.accent).text_size(10.5).font_semibold().text_color(t.foreground)
           .hover((st) => st.bg(alpha(t.accent, 0.36)))
           .on_click((_e, cx) => {
-            cx.stop_propagation();
-            view.syncingDraft = true;
+            cx.stop_propagation(); view.syncingDraft = true;
             try { view.ta?.set_value?.(termDraft); } finally { view.syncingDraft = false; }
-            updateActiveDraft(view, target?.address, termDraft, { setShared });
-            view.ta?.focus?.();
-            cx.notify();
-          })
-          .child('가져오기'))
+            updateActiveDraft(view, target?.address, termDraft, { setShared }); view.ta?.focus?.(); cx.notify();
+          }).child('가져오기'))
     ))
     .when(Boolean(target?.isDori && view.doriHcTarget?.address), (e) => e.child(renderDoriHcTargetBanner(ctx)))
     .when(Boolean(target?.isDori && !view.doriHcTarget?.address && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
+    .when(Boolean(target?.isRoom), (e) => e.child(renderRoomComposerBar(ctx)))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(8)
-        .border(1).border_color(view.inputFocused ? t.accent : t.input)
-        .bg(t.surface)
-        .on_drop((e, cx) => {
-          if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); }
-        })
+        .border(1).border_color(view.inputFocused ? t.accent : t.input).bg(t.surface)
+        .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
         .when(showTargetBar, (el) => el.child(
           h_flex().w_full().min_w(0).h(24).overflow_hidden().px(12).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.5))
             .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.muted).child('To'))
             .when(Boolean(target), (e) => e
-              .child(target.avatarRel ? botAvatar(target.avatarRel, 16, null, t) : icon(target.program, t, 16))
-              .child(div().min_w(0).max_w(140).text_size(11).font_semibold().text_color(t.foreground).truncate().child(target.isDori && view.doriHcTarget?.address ? (view.doriHcTarget.title || view.doriHcTarget.key || view.doriHcTarget.address) : target.name))
+              .child(target.avatarRel ? botAvatar(target.avatarRel, 16, null, t) : (activePersona ? personaAvatar(activePersona, target.status, t, { size: 16, showPresence: false }) : icon(target.program, t, 16)))
+              .child(div().min_w(0).max_w(140).text_size(11).font_semibold().text_color(activePersona && !target.isDori ? pCol : t.foreground).truncate().child(target.isDori && view.doriHcTarget?.address ? (view.doriHcTarget.title || view.doriHcTarget.key || view.doriHcTarget.address) : ((!target.isDori && activePersona?.displayName) || target.name)))
+              .when(Boolean(!target.isDori && activePersona?.handle), (s) => s.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(`@${activePersona.handle}`)))
               .when(Boolean(target.isDori && view.doriHcTarget?.address), (s) => s.child(badge(view.doriHcTarget.address, t, true)).child(badge('HC 직접', t, true)))
               .when(!target.isDori && target.isSubAgent, (s) => s.child(badge(target.address, t, true)).child(badge(target.isDoriHc ? 'HC' : 'SUB', t, Boolean(target.isDoriHc))))
               .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(target.isDori ? (view.doriHcTarget?.address ? '직접 전송 (HC 세션)' : '다이렉트 채널') : (target.isDoriHc ? (target.folder || 'Dori HC 세션') : `#${target.spaceName} · ${target.tabLabel}`)))
@@ -157,16 +158,18 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps()))
             .on_action('chat_layout_voice_toggle', (_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
             .on_action('chat_layout_move_to', (_e, cx) => view.openMoveTo(cx))
-            .on_action('chat_layout_slash_up', (_e, cx) => fileOpen ? moveFileSel(view, fileItems, -1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx)))
-            .on_action('chat_layout_slash_down', (_e, cx) => fileOpen ? moveFileSel(view, fileItems, 1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx)))
-            .on_action('chat_layout_slash_tab', (_e, cx) => fileOpen ? insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx) : (mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false)))
+            .on_action('chat_layout_slash_up', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, -1, cx) : (fileOpen ? moveFileSel(view, fileItems, -1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx))))
+            .on_action('chat_layout_slash_down', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, 1, cx) : (fileOpen ? moveFileSel(view, fileItems, 1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx))))
+            .on_action('chat_layout_slash_tab', (_e, cx) => personaMentionOpen ? insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared }) : (fileOpen ? insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx) : (mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false))))
             .on_action('chat_layout_slash_enter', (_e, cx) => {
+              if (personaMentionOpen) { if (personaMentionItems.length) insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared }); else view.send(cx); return; }
               if (fileOpen) { if (fileItems.length) insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx); else view.send(cx); return; }
               if (mentionOpen) { if (mentionItems.length) insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx); else view.send(cx); return; }
               view.confirmSlashSel(cx, true);
             })
             .on_action('chat_layout_slash_esc', (_e, cx) => {
-              if (fileOpen) { view.fileManualOpen = false; view.fileDismissedAt = view.draft; cx.notify(); }
+              if (personaMentionOpen) { view.personaMentionManualOpen = false; view.personaMentionDismissedAt = view.draft; cx.notify(); }
+              else if (fileOpen) { view.fileManualOpen = false; view.fileDismissedAt = view.draft; cx.notify(); }
               else if (mentionOpen) { view.mentionManualOpen = false; cx.notify(); }
               else view.closeSlashMenu(cx);
             })
@@ -191,56 +194,48 @@ export const renderComposer = (ctx) => {
         .child(
           h_flex().w_full().min_w(0).overflow_hidden().px(12).py(6).items_center().gap(6).border_t(1).border_color(alpha(t.border, 0.5))
             .child(h_flex().id('attach-btn').h(26).px(8).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg(t.raised).border(1).border_color(t.border)
-              .text_size(11).font_medium().text_color(t.muted)
-              .hover((st) => st.bg(t.hover).text_color(t.foreground))
-              .on_click((_e, cx) => pickAndAttachFiles(view, cx))
-              .child(uiIcon('file-plus', 12, t.muted))
-              .child('Attach'))
+              .bg(t.raised).border(1).border_color(t.border).text_size(11).font_medium().text_color(t.muted)
+              .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pickAndAttachFiles(view, cx))
+              .child(uiIcon('file-plus', 12, t.muted)).child('Attach'))
             .child(h_flex().id('voice-btn').h(26).px(8).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(isRec ? alpha(sem.blocked, 0.2) : (isTr ? alpha(t.accent, 0.16) : t.raised))
               .border(1).border_color(isRec ? sem.blocked : (isTr ? t.accent : t.border))
-              .text_size(11).font_medium()
-              .text_color(isRec ? sem.blocked : (isTr ? t.accent : t.muted))
-              .hover((st) => st.bg(t.hover).text_color(t.foreground))
-              .on_click((_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
+              .text_size(11).font_medium().text_color(isRec ? sem.blocked : (isTr ? t.accent : t.muted))
+              .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
               .child(isRec ? dot('blocked', t) : (isTr ? uiSpinner(11, t.accent) : uiIcon('mic', 12, t.muted)))
               .when(isRec || isTr, (e) => e.child(isRec ? '녹음 중' : '변환 중…')))
             .child(h_flex().id('file-mention-btn').h(26).px(8).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg(fileOpen ? t.selected : t.raised)
-              .border(1).border_color(fileOpen ? t.accent : t.border)
-              .text_size(11).font_semibold().text_color(fileOpen ? t.accent : t.muted)
+              .bg((target?.isRoom ? personaMentionOpen : fileOpen) ? t.selected : t.raised)
+              .border(1).border_color((target?.isRoom ? personaMentionOpen : fileOpen) ? t.accent : t.border)
+              .text_size(11).font_semibold().text_color((target?.isRoom ? personaMentionOpen : fileOpen) ? t.accent : t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
-              .on_click((_e, cx) => toggleFileMenu(view, target, channel?.folder || '', cx))
-              .child('@'))
+              .on_click((_e, cx) => {
+                if (!target?.isRoom) { toggleFileMenu(view, target, channel?.folder || '', cx); return; }
+                if ((view.personaMentionManualOpen = !view.personaMentionManualOpen)) {
+                  view.personaMentionDismissedAt = null; view.slashManualOpen = false; view.mentionManualOpen = false; view.personaMentionSel = 0; view.personaMentionTop = 0; view.focusComposer?.(cx);
+                }
+                cx.notify();
+              }).child('@'))
             .when(provider !== 'generic', (e) => e.child(
               h_flex().id('slash-btn').h(26).px(8).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-                .bg(slashOpen ? t.selected : t.raised)
-                .border(1).border_color(slashOpen ? t.accent : t.border)
+                .bg(slashOpen ? t.selected : t.raised).border(1).border_color(slashOpen ? t.accent : t.border)
                 .text_size(11).font_semibold().text_color(slashOpen ? t.accent : t.muted)
-                .hover((st) => st.bg(t.hover).text_color(t.foreground))
-                .on_click((_e, cx) => view.toggleSlashMenu(cx))
-                .child('/')
+                .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => view.toggleSlashMenu(cx)).child('/')
             ))
             .when(Boolean(target?.isDori), (e) => e.child(
               h_flex().id('mention-btn').h(26).px(8).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-                .bg(mentionOpen ? t.selected : t.raised)
-                .border(1).border_color(mentionOpen ? t.accent : t.border)
+                .bg(mentionOpen ? t.selected : t.raised).border(1).border_color(mentionOpen ? t.accent : t.border)
                 .text_size(11).font_semibold().text_color(mentionOpen ? t.accent : t.muted)
                 .hover((st) => st.bg(t.hover).text_color(t.foreground))
-                .on_click((_e, cx) => { view.mentionManualOpen = !view.mentionManualOpen; view.mentionSel = 0; view.mentionTop = 0; cx.notify(); })
-                .child('#')
+                .on_click((_e, cx) => { view.mentionManualOpen = !view.mentionManualOpen; view.mentionSel = 0; view.mentionTop = 0; cx.notify(); }).child('#')
             ))
             .child(div().flex_1())
             .child(h_flex().id('send-btn').h(26).px(11).gap(5).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg(canSend ? t.solid : t.raised)
-              .text_color(canSend ? t.solid_foreground : t.dim)
-              .text_size(11.5).font_semibold()
+              .bg(canSend ? t.solid : t.raised).text_color(canSend ? t.solid_foreground : t.dim).text_size(11.5).font_semibold()
               .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
               .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })
               .on_click((_e, cx) => { cx.stop_propagation(); view.send(cx); })
-              .child(uiIcon('arrow-up', 12, canSend ? t.solid_foreground : t.dim))
-              .child(view.sending ? 'Sending…' : 'Send'))
+              .child(uiIcon('arrow-up', 12, canSend ? t.solid_foreground : t.dim)).child(view.sending ? 'Sending…' : 'Send'))
         )
     );
 };

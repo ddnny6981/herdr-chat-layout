@@ -7,6 +7,7 @@ import {
   spliceFileMention,
 } from './file-mentions.js';
 import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates } from './mentions.js';
+import { buildPersonaMentionCandidates, detectPersonaMention, filterPersonaMentions } from './project-room.js';
 import { detectSlashQuery, filterSlashCommands, resolveCursorOffset, slashCacheKey } from './slash.js';
 
 const MAX_ROWS = 8;
@@ -68,6 +69,7 @@ export const toggleFileMenu = (view, target, fallbackCwd, cx) => {
 
 export const buildComposerMenuState = ({
   view, activeTarget, channel, provider, nativeState, cx, spaceList, allPanes, allAgents, liveTerminals,
+  roomSessions = [], personaMap = null,
 }) => {
   const nativeCwd = nativeState?.resolvedCwd || '';
   const cursor = resolveCursorOffset(view.ta, view.draft);
@@ -78,15 +80,23 @@ export const buildComposerMenuState = ({
   if (slashOpen && cx && !view.slashCatalog?.getFresh?.(slashKey) && !slashLoading) {
     cx.timer?.after?.(0, (c) => view.refreshSlash?.(c, activeTarget, false));
   }
+  const isRoom = Boolean(activeTarget?.isRoom);
   const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen, cursor);
   const mentionOpen = Boolean(!slashOpen && activeTarget?.isDori && mentionDet.open);
   const mentionItems = mentionOpen
     ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals }), mentionDet.query)
     : [];
+  const personaMentionDet = isRoom
+    ? detectPersonaMention(view.draft, view.personaMentionManualOpen, view.personaMentionDismissedAt, cursor)
+    : { open: false, query: '', startIndex: -1, endIndex: -1 };
+  const personaMentionOpen = Boolean(isRoom && !slashOpen && personaMentionDet.open);
+  const personaMentionItems = personaMentionOpen
+    ? filterPersonaMentions(buildPersonaMentionCandidates(roomSessions, personaMap), personaMentionDet.query)
+    : [];
   const fileDet = detectFileMention(view.draft, view.fileManualOpen, view.fileDismissedAt, cursor);
   const fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
-  const fileOpen = Boolean(!slashOpen && !mentionOpen && fileDet.open);
-  let fileLoading = Boolean(view.fileCatalog?.isLoading?.(fileKey));
+  const fileOpen = Boolean(!isRoom && !slashOpen && !mentionOpen && fileDet.open);
+  let fileLoading = Boolean(!isRoom && view.fileCatalog?.isLoading?.(fileKey));
   if (fileOpen && cx && !view.fileCatalog?.getFresh?.(fileKey) && !fileLoading) {
     fileLoading = true;
     cx.timer?.after?.(0, (c) => refreshFileCatalog(view, c, activeTarget, channel?.folder || '', false, nativeCwd));
@@ -99,6 +109,9 @@ export const buildComposerMenuState = ({
     mentionDet,
     mentionOpen,
     mentionItems,
+    personaMentionDet,
+    personaMentionOpen,
+    personaMentionItems,
     fileDet,
     fileOpen,
     fileLoading,
