@@ -68,8 +68,8 @@ export const botAvatar = (avatarRel, size, fallbackChar, t) => {
           : uiIcon('sparkles', Math.max(11, Math.round(size * 0.58)), t.accent));
 };
 
-export const reloadBtn = (id, loading, t, onClick) =>
-  h_flex().id(id).h(26).px(7).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+export const reloadBtn = (id, loading, t, onClick, tip = '새로고침') =>
+  h_flex().id(id).tooltip(tip).h(26).px(7).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.75))
     .hover((s) => s.bg(t.hover).border_color(t.accent))
     .on_click(onClick)
@@ -80,9 +80,9 @@ export const headerDivider = (t) =>
 
 export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
   const cur = typeof modeOrIsTerminal === 'string' ? modeOrIsTerminal : (modeOrIsTerminal ? 'terminal' : 'chat');
-  const seg = (id, label, iconName, mode) => {
+  const seg = (id, label, iconName, mode, tip) => {
     const active = cur === mode;
-    return h_flex().id(`${idPrefix}-${id}`).flex_1().h_full().gap(3).items_center().justify_center().rounded(5).cursor_pointer()
+    return h_flex().id(`${idPrefix}-${id}`).tooltip(tip).flex_1().h_full().gap(3).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(active ? t.selected : '#00000000')
       .text_size(10.5).font_medium()
       .text_color(active ? t.foreground : t.muted)
@@ -97,9 +97,9 @@ export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
 
   return h_flex().id(`${idPrefix}-mode-seg`).w(174).h(26).flex_shrink(0).p(2).gap(2).items_center()
     .rounded(7).bg(t.raised).border(1).border_color(t.border)
-    .child(seg('chat', 'Chat', 'message', 'chat'))
-    .child(seg('split', 'Split', 'panel-right', 'split'))
-    .child(seg('term', 'Term', 'terminal', 'terminal'));
+    .child(seg('chat', 'Chat', 'message', 'chat', '채팅 모드로 보기'))
+    .child(seg('split', 'Split', 'panel-right', 'split', '채팅 + 터미널 나란히 보기'))
+    .child(seg('term', 'Term', 'terminal', 'terminal', '터미널 모드로 보기'));
 };
 
 export const chipBtn = (id, label, active, t, onClick) =>
@@ -110,8 +110,8 @@ export const chipBtn = (id, label, active, t, onClick) =>
     .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
     .on_click(onClick).child(label);
 
-export const miniBtn = (id, label, accent, t, onClick) =>
-  h_flex().id(id).h(26).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+export const miniBtn = (id, label, accent, t, onClick, tip = '') =>
+  h_flex().id(id).when(Boolean(tip), (e) => e.tooltip(tip)).h(26).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.8))
     .text_size(10).font_medium().text_color(accent ? t.accent : t.muted)
     .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(accent ? t.accent : t.foreground))

@@ -68,7 +68,7 @@ export const renderSplitDropOverlay = ({ view, paneId, drag, t, onDrop, onCancel
         .child(uiIcon('panel-right', 12, t.accent))
         .child(div().text_size(11.5).font_semibold().text_color(t.foreground).child(`${drag.label || '세션'} — 좌 · 우 · 상 · 하 클릭/드롭해 분할`)))))
     .child(zones)
-    .child(h_flex().id(`split-cancel-${paneId}`).absolute().top(6).right(6).size(22).rounded(6)
+    .child(h_flex().id(`split-cancel-${paneId}`).tooltip('화면 분할 취소').absolute().top(6).right(6).size(22).rounded(6)
       .items_center().justify_center().cursor_pointer()
       .bg(t.raised).border(1).border_color(t.border)
       .hover((s) => s.bg(t.hover).border_color(t.accent))
@@ -79,18 +79,16 @@ export const renderSplitDropOverlay = ({ view, paneId, drag, t, onDrop, onCancel
 
 export const renderSplitPaneControls = ({ paneId, splitCount, isActivePane, t, onSplitRight, onSplitDown, onClosePane }) => {
   const stop = (_e, cx) => cx.stop_propagation();
-  const btn = (id, iconName, onPress) => h_flex().id(id).size(22).rounded(5).flex_shrink(0)
-    .items_center().justify_center().cursor_pointer()
-    .hover((s) => s.bg(t.hover))
+  const btn = (id, iconName, label, tip, onPress) => h_flex().id(id).tooltip(tip).h(24).px(6).gap(3).rounded(5).flex_shrink(0)
+    .items_center().justify_center().cursor_pointer().bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
+    .text_size(10).font_medium().text_color(isActivePane ? t.muted : t.dim)
+    .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
     .on_mouse_down('left', stop).on_mouse_up('left', stop)
-    .on_click((_e, cx) => {
-      cx.stop_propagation();
-      onPress(cx);
-    })
-    .child(uiIcon(iconName, 12, isActivePane ? t.foreground : t.dim));
+    .on_click((_e, cx) => { cx.stop_propagation(); onPress(cx); })
+    .child(uiIcon(iconName, 11, isActivePane ? t.muted : t.dim)).child(label);
 
-  return h_flex().id(`split-controls-${paneId}`).gap(2).flex_shrink(0).items_center()
-    .child(btn(`split-r-${paneId}`, 'panel-right', onSplitRight))
-    .child(btn(`split-d-${paneId}`, 'panel', onSplitDown))
-    .when(splitCount > 1, (e) => e.child(btn(`split-x-${paneId}`, 'x', onClosePane)));
+  return h_flex().id(`split-controls-${paneId}`).gap(3).flex_shrink(0).items_center()
+    .child(btn(`split-r-${paneId}`, 'panel-right', '좌우', '오른쪽으로 화면 분할 (다른 세션 나란히 보기)', onSplitRight))
+    .child(btn(`split-d-${paneId}`, 'panel', '상하', '아래쪽으로 화면 분할 (위아래로 보기)', onSplitDown))
+    .when(splitCount > 1, (e) => e.child(btn(`split-x-${paneId}`, 'x', '닫기', '현재 분할 창 닫기', onClosePane)));
 };

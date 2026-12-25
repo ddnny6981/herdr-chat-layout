@@ -12,7 +12,7 @@ import { runInitDori } from './lib/dori-client.js';
 import { enrichDoriHcTarget } from './lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from './lib/dori-state.js';
 import { updateActiveDraft } from './lib/draft-sync.js';
-import { buildFeedSplitProps, resolveFeedPaneAddress } from './lib/feed-split-actions.js';
+import { buildFeedSplitProps, resolveFeedPaneAddress, resolveOwnFeedContext } from './lib/feed-split-actions.js';
 import { emitFeedPulse, initChatViewDefaults, openSessionArtifactModal, openSessionArtifactViewer, openSessionImageViewer, releaseChatViewResources, resolveRoomViewContext, syncFeedOnRender, toggleReportsFilter } from './lib/feed-sync.js';
 import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
 import { initImageViewer } from './lib/image-zoom.js';
@@ -75,17 +75,25 @@ export default class Chat extends View {
 
   initDori(cx) { runInitDori(cx, { machinesList: machines(), depsAddrList: [...agents().map((a) => a?.address), ...terminals().map((t) => t?.address)], appHome, readTextFile, exec, hc, checking, shared, setShared }, this); }
 
+  ownTarget() {
+    const allA = agents(), allP = panes(), live = terminals().filter((tm) => tm.state === 'live'), dori = shared(DORI_INFO_KEY);
+    const hit = resolveOwnFeedContext({ role: props()?.role, paneId: props()?.paneId, layoutTree: layout(), shared, allSpaces: spaces(), allPanes: allP, allAgents: allA, liveTerminals: live, doriInfo: dori, doriHc: shared(DORI_FEED_KEY)?.hc, makeDoriTarget, resolveRoomForAddr: (a) => resolveRoomForAddr(a, allP, allA, live), enrichDoriHcTarget });
+    return hit?.target || getCurrentTarget();
+  }
+
   initFeed(cx) {
-    this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: getCurrentTarget });
+    const own = () => this.ownTarget();
+    this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: own });
     this.ta = TextareaState.new({ placeholder: '메시지 입력…' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;
-      updateActiveDraft(this, getCurrentTarget()?.address, this.ta.value(), { setShared }); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
+      const tgt = own();
+      updateActiveDraft(this, tgt?.address, this.ta.value(), { setShared }); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
       if (this.fileDismissedAt && this.fileDismissedAt !== this.draft) this.fileDismissedAt = null;
       if (this.slashDismissedAt && this.slashDismissedAt !== this.draft) this.slashDismissedAt = null;
       if (this.personaMentionDismissedAt && this.personaMentionDismissedAt !== this.draft) this.personaMentionDismissedAt = null;
-      const cur = resolveCursorOffset(this.ta, this.draft), tgt = getCurrentTarget();
+      const cur = resolveCursorOffset(this.ta, this.draft);
       this.personaMentionSel = 0; this.personaMentionTop = 0;
       if (detectSlashQuery(this.draft, false, null, cur).open) this.refreshSlash(cx, tgt, false);
       else if (!tgt?.isRoom && detectFileMention(this.draft, false, null, cur).open) refreshFileCatalog(this, cx, tgt, activeSpace()?.folder || '', false);
@@ -93,12 +101,12 @@ export default class Chat extends View {
     });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; applyComposerKeyBindings(this, cx, shared(SHORTCUTS_KEY)?.map || defaultShortcutMap(), 0, { isMac: appWindow()?.platform === 'macos' }); cx.notify(); });
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
-    this.ta.on('paste_other', (_e, cx) => pasteClipboardImage(this, cx, { appHome, checking, exec, fs, notify, shared, getTargetAddress: () => resolveFeedPaneAddress(props()?.paneId || PRIMARY_FEED_ID, { shared }) }));
+    this.ta.on('paste_other', (_e, cx) => pasteClipboardImage(this, cx, { appHome, checking, exec, fs, notify, shared, getTargetAddress: () => own()?.address || resolveFeedPaneAddress(props()?.paneId || PRIMARY_FEED_ID, { shared, isSplit: hasFeedSplits(layout()) }) }));
     applyComposerKeyBindings(this, cx, defaultShortcutMap(), 0, { isMac: appWindow()?.platform === 'macos' });
     if (checking()) return;
     hydrateChatShortcuts(this, cx, { appHome, checking, exec, readTextFile, setShared, shared, watchFolder, writeTextFile, isMac: () => appWindow()?.platform === 'macos' });
     hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
-    const target = getCurrentTarget();
+    const target = own();
     if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
   }
 
@@ -110,25 +118,26 @@ export default class Chat extends View {
   async close() { stopWorkspaceWatcher(this); this.sidebarSearchInput?.release?.(); releaseChatViewResources(this, releasePersonaEditor); }
   isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) { if (this.isConfirming(key)) { this.confirmClose = null; actionFn(); cx.notify(); return; } this.confirmClose = { key, expiresAt: Date.now() + 4000 }; cx.notify(); if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } }); }
-  focusComposer(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) return; this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, getCurrentTarget()?.address)) this.ta?.focus(); }); }
+  focusComposer(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) return; this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) this.ta?.focus(); }); }
   scrollToBottom(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.lastAddr)) { this.hasUnseenBelow = true; return; } if (!shouldFollowBottom(this.stickToBottom, force)) { this.hasUnseenBelow = true; return; } this.stickToBottom = true; this.hasUnseenBelow = false; const snap = () => { if (this.bottomIndex >= 0) this.scroll.scroll_to_item(this.bottomIndex); }; snap(); cx?.timer?.after(30, snap); cx?.timer?.after(140, snap); cx?.timer?.after(350, snap); }
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
   refreshTranscript(cx, address, forceScroll = false) { runTranscriptRefresh(this, cx, address, forceScroll); }
   refreshSlash(cx, target, force = false) { runSlashRefresh(this, cx, target, force); }
-  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx, getCurrentTarget()?.address || ''); } sendSlashCommand(name, cx) { runSlashSend(this, name, getCurrentTarget(), cx); }
-  toggleSlashMenu(cx) { toggleSlashMenu(this, getCurrentTarget(), cx); } closeSlashMenu(cx) { this.slashManualOpen = false; this.slashDismissedAt = this.draft; cx.notify(); }
-  moveSlashSel(delta, cx) { moveSlashSel(this, getCurrentTarget(), delta, cx); } confirmSlashSel(cx, runNow) { confirmSlashSel(this, getCurrentTarget(), cx, runNow); }
+  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx, this.ownTarget()?.address || ''); } sendSlashCommand(name, cx) { runSlashSend(this, name, this.ownTarget(), cx); }
+  toggleSlashMenu(cx) { toggleSlashMenu(this, this.ownTarget(), cx); } closeSlashMenu(cx) { this.slashManualOpen = false; this.slashDismissedAt = this.draft; cx.notify(); }
+  moveSlashSel(delta, cx) { moveSlashSel(this, this.ownTarget(), delta, cx); } confirmSlashSel(cx, runNow) { confirmSlashSel(this, this.ownTarget(), cx, runNow); }
   setViewMode(mode, cx) { setExplicitView(this, mode, cx); } toggleChatTerminal(cx) { toggleExclusiveView(this, cx); }
   stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); } stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); } stepTab(cx, delta) { stepTabTarget(this, cx, delta); } selectTabNum(cx, n) { selectTabByIndex(this, cx, n); }
-  openMoveTo(cx, target = null) { openMoveDialog(target || getCurrentTarget(), cx, { appHome, checking, openOverlay, readTextFile, notify }); }
-  openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
+  openMoveTo(cx, target = null) { openMoveDialog(target || this.ownTarget(), cx, { appHome, checking, openOverlay, readTextFile, notify }); } openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
+  openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, this.ownTarget()?.address, openImageModal); } openArtifactViewer(art) { openSessionArtifactViewer(art, this.ownTarget()?.address); } openArtifactModal(art) { openSessionArtifactModal(art); } startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
   selectItem(item, openTerminal, cx) {
-    const activePane = shared(SPLIT_ACTIVE_PANE_KEY) || PRIMARY_FEED_ID;
-    if (!openTerminal && activePane !== PRIMARY_FEED_ID && hasFeedSplits(layout())) {
-      setPaneTarget(activePane, item.address, { shared, setShared }); setShared(TARGET_KEY, item.address); emitFeedPulse(item.address, { focus: true }); cx.notify(); return;
+    const role = props()?.role, split = hasFeedSplits(layout());
+    if (!openTerminal && split) {
+      const targetPane = (!role || role === 'feed') ? (props()?.paneId || PRIMARY_FEED_ID) : (shared(SPLIT_ACTIVE_PANE_KEY) || PRIMARY_FEED_ID);
+      setPaneTarget(targetPane, item.address, { shared, setShared }); setShared(SPLIT_ACTIVE_PANE_KEY, targetPane); setShared(TARGET_KEY, item.address); emitFeedPulse(item.address, { focus: true }); cx.notify(); return;
     }
-    setShared(TARGET_KEY, item.address); if (hasFeedSplits(layout())) setPaneTarget(PRIMARY_FEED_ID, item.address, { shared, setShared });
+    setShared(TARGET_KEY, item.address);
     if (item.isDori || item.isRoom) { applyTargetView(this, item, cx); return; }
     if (openTerminal) { if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; } setGlobalViewMode('terminal', cx); }
     if (item.spaceId) run('space.select', { id: item.spaceId }); if (item.tabId) run('tab.select', { id: item.tabId });
@@ -155,16 +164,16 @@ export default class Chat extends View {
         if (cmd === 'focus' || cmd === 'focus-input') this.focusComposer(cx);
         else if (cmd === 'voice-toggle') toggleVoiceInput(this, cx, { appHome, checking, exec, readTextFile, notify });
         else if (cmd === 'move-to') this.openMoveTo(cx);
-        else if (cmd === 'toggle-reports') toggleReportsFilter(this, getCurrentTarget());
+        else if (cmd === 'toggle-reports') toggleReportsFilter(this, this.ownTarget());
         else if (cmd === 'open-mention') { this.personaMentionManualOpen = !this.personaMentionManualOpen; this.personaMentionDismissedAt = null; this.personaMentionSel = 0; this.personaMentionTop = 0; this.focusComposer(cx); }
-        else if (cmd === 'refresh') { const cur = getCurrentTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
+        else if (cmd === 'refresh') { const cur = this.ownTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
         cx.notify();
       }
     });
   }
 
   refreshRoom(cx, force = false) {
-    const target = getCurrentTarget(), sp = (target?.spaceId && spaces().find((s) => s.id === target.spaceId)) || activeSpace();
+    const target = this.ownTarget(), sp = (target?.spaceId && spaces().find((s) => s.id === target.spaceId)) || activeSpace();
     if (!sp) return;
     const { roomSessions } = resolveRoomViewContext({ channel: sp, activeTarget: target, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
     runRoomRefresh(this, cx, roomSessions, force);
@@ -174,7 +183,7 @@ export default class Chat extends View {
     cx.timer.every(1500, (cx) => {
       if (checking() || appWindow()?.visible === false) return;
       syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' });
-      const target = getCurrentTarget(); if (!target?.address) return;
+      const target = this.ownTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
       const finishedEdge = shouldForcePostTurnProbe(switched ? '' : (this.lastPolledStatus || ''), target.status);
       this.lastPolledStatus = target.status || '';
@@ -191,14 +200,10 @@ export default class Chat extends View {
   }
 
   send(cx) {
-    const target = getCurrentTarget(), sp = (target?.spaceId && spaces().find((s) => s.id === target.spaceId)) || activeSpace();
+    const target = this.ownTarget(), sp = (target?.spaceId && spaces().find((s) => s.id === target.spaceId)) || activeSpace();
     const rc = resolveRoomViewContext({ channel: sp, activeTarget: target, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
     runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) });
   }
-  openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, getCurrentTarget()?.address, openImageModal); }
-  openArtifactViewer(art) { openSessionArtifactViewer(art, getCurrentTarget()?.address); }
-  openArtifactModal(art) { openSessionArtifactModal(art); }
-  startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
   render(cx) {
     const t = theme(), role = props()?.role;
@@ -212,15 +217,15 @@ export default class Chat extends View {
     if (role === 'top') return renderTopBar({ view: this, t, sidebarHidden: isHidden('sidebar'), artifactHidden: isHidden('artifact-pane') });
     const allAgents = agents(), allPanes = panes(), paneCountByTab = new Map();
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
-    const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
-    const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
-    const paneId = props()?.paneId || PRIMARY_FEED_ID;
-    const savedTarget = (!role || role === 'feed') ? resolveFeedPaneAddress(paneId, { shared }) : shared(TARGET_KEY);
-    const doriInfo = shared(DORI_INFO_KEY);
-    const rawTarget = resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals));
-    const activeTarget = enrichDoriHcTarget(rawTarget, shared(DORI_FEED_KEY)?.hc, liveTerminals, doriInfo?.machine || null);
-    const roomCtx = resolveRoomViewContext({ channel, activeTarget, allPanes, allAgents, liveTerminals });
-    const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, ...roomCtx, artifactHidden: isHidden('artifact-pane') };
+    const allSpaces = spaces(), liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
+    let { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals), viewChannel = channel;
+    const paneId = props()?.paneId || PRIMARY_FEED_ID, isFeed = !role || role === 'feed', doriInfo = shared(DORI_INFO_KEY);
+    const paneHit = resolveOwnFeedContext({ role, paneId, layoutTree: layout(), shared, allSpaces, allPanes, allAgents, liveTerminals, doriInfo, doriHc: shared(DORI_FEED_KEY)?.hc, makeDoriTarget, resolveRoomForAddr: (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals), enrichDoriHcTarget });
+    if (paneHit?.channel) { viewChannel = paneHit.channel; tabItems = paneHit.tabItems; subItems = paneHit.subItems; }
+    const savedTarget = isFeed ? resolveFeedPaneAddress(paneId, { shared, isSplit: hasFeedSplits(layout()) }) : shared(TARGET_KEY);
+    const activeTarget = paneHit?.target || enrichDoriHcTarget(resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals)), shared(DORI_FEED_KEY)?.hc, liveTerminals, doriInfo?.machine || null);
+    const roomCtx = resolveRoomViewContext({ channel: viewChannel, activeTarget, allPanes, allAgents, liveTerminals });
+    const baseCtx = { view: this, t, channel: viewChannel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, ...roomCtx, artifactHidden: isHidden('artifact-pane') };
     if (role === 'sidebar') return renderSidebar(baseCtx);
     if (role === 'thread') return renderThreadBar(baseCtx);
     if (role === 'statusbar') return renderStatusInspector({ ...baseCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
@@ -228,9 +233,9 @@ export default class Chat extends View {
     syncFeedOnRender(this, cx, activeTarget);
     const provider = activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori && !activeTarget?.isRoom ? this.nativeData.get(activeTarget.address) : null;
     const transcript = activeTarget?.address && !activeTarget?.isRoom ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
-    const menus = buildComposerMenuState({ view: this, activeTarget, channel, provider, nativeState, cx, spaceList: spaces(), allPanes, allAgents, liveTerminals, roomSessions: roomCtx.roomSessions, personaMap: roomCtx.personaMap });
+    const menus = buildComposerMenuState({ view: this, activeTarget, channel: viewChannel, provider, nativeState, cx, spaceList: allSpaces, allPanes, allAgents, liveTerminals, roomSessions: roomCtx.roomSessions, personaMap: roomCtx.personaMap });
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
-    const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared });
+    const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared, allSpaces, allPanes, allAgents, liveTerminals });
     const feedCtx = { ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(activeTarget.spaceId) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
     const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null;
     const splitOverlay = renderSplitDropOverlay({ view: this, paneId, drag: getSplitDrag({ shared }), t, onDrop: sp.onDrop, onCancel: sp.onCancel });

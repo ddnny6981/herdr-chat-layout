@@ -34,6 +34,20 @@ test('deriveSessionTitle prefers target title, then first user prompt, then duty
     deriveSessionTitle({ target, persona: { duty: 'Refactor sidebar archive' } }),
     'Refactor sidebar archive',
   );
+  assert.equal(
+    deriveSessionTitle({
+      target: { ...target, title: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' },
+      nativeState: { convTitle: 'Fix Herdr chat clipboard image paste' },
+    }),
+    'Fix Herdr chat clipboard image paste',
+  );
+  assert.equal(
+    deriveSessionTitle({
+      target: { ...target, title: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', tabLabel: 'marines-vs-bugs' },
+      nativeState: { turns: [{ role: 'user', text: '화면 분할 수정해줘' }] },
+    }),
+    '화면 분할 수정해줘',
+  );
 
   const store = {};
   const shared = (k) => store[k];

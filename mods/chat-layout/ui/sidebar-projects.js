@@ -36,9 +36,9 @@ export const saveSidebarState = (cx, action) => {
   cx.notify();
 };
 
-export const iconBtn = (id, iconName, t, onClick, color = t.muted) => {
+export const iconBtn = (id, iconName, t, onClick, color = t.muted, tip = '') => {
   const stop = (_e, cx) => cx.stop_propagation();
-  return h_flex().id(id).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+  return h_flex().id(id).when(Boolean(tip), (e) => e.tooltip(tip)).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
     .hover((st) => st.bg(t.hover))
     .on_mouse_down('left', stop).on_mouse_up('left', stop)
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
@@ -46,7 +46,7 @@ export const iconBtn = (id, iconName, t, onClick, color = t.muted) => {
 };
 
 export const archiveBtn = (id, entry, t, archived = false) =>
-  iconBtn(id, archived ? 'eye' : 'eye-off', t, (cx) => saveSidebarState(cx, (d) => toggleArchiveAndSave(entry, d)), t.dim);
+  iconBtn(id, archived ? 'eye' : 'eye-off', t, (cx) => saveSidebarState(cx, (d) => toggleArchiveAndSave(entry, d)), t.dim, archived ? '아카이브에서 복원' : '목록에서 아카이브');
 
 const openLauncherIn = (project) => openOverlay({
   mod: 'chat-layout',
@@ -79,15 +79,15 @@ const openItem = (view, item, cx) => {
 };
 
 export const renderViewModeSwitch = (mode, t, onSetMode) => {
-  const seg = (id, label, value) => h_flex().id(id).flex_1().min_w(0).h_full().items_center().justify_center()
+  const seg = (id, label, value, tip) => h_flex().id(id).tooltip(tip).flex_1().min_w(0).h_full().items_center().justify_center()
     .rounded(5).cursor_pointer().bg(mode === value ? t.selected : '#00000000')
     .text_size(11).font_medium().text_color(mode === value ? t.foreground : t.muted)
     .on_click((_e, cx) => onSetMode(value, cx))
     .child(div().min_w(0).truncate().child(label));
   return h_flex().id('sidebar-view-mode').h(24).p(2).gap(2).w_full().min_w(0).items_center()
     .rounded(7).bg(t.raised).border(1).border_color(t.border)
-    .child(seg('sidebar-view-projects', '프로젝트', 'projects'))
-    .child(seg('sidebar-view-machines', '머신', 'machines'));
+    .child(seg('sidebar-view-projects', '프로젝트', 'projects', '프로젝트별 묶어 보기'))
+    .child(seg('sidebar-view-machines', '머신', 'machines', '머신별 묶어 보기'));
 };
 
 export const renderSearchBar = (input, t, onClose) =>
@@ -95,7 +95,7 @@ export const renderSearchBar = (input, t, onClose) =>
     .rounded(6).bg(t.raised).border(1).border_color(t.border)
     .child(uiIcon('search', 11, t.muted))
     .child(Input.new(input).flex_1().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000'))
-    .child(iconBtn('sidebar-search-close', 'x', t, onClose));
+    .child(iconBtn('sidebar-search-close', 'x', t, onClose, t.muted, '검색 닫기'));
 
 const itemPin = (item) => {
   if (item.kind === 'space') return makeSpacePin(item.space);
@@ -123,8 +123,8 @@ export const buildProjectRows = ({
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(project.label))
         .when(Boolean(project.machine), (e) => e.child(badge(project.machineLabel, t, false).max_w(56).truncate()))
         .child(badge(String(project.items.length), t, project.workingCount > 0))
-        .when(hasDef, (e) => e.child(iconBtn(`pj-quick-${project.key}`, 'sparkles', t, () => quickLaunchIn(project))))
-        .child(iconBtn(`pj-add-${project.key}`, 'plus', t, () => openLauncherIn(project)))
+        .when(hasDef, (e) => e.child(iconBtn(`pj-quick-${project.key}`, 'sparkles', t, () => quickLaunchIn(project), t.muted, '이 프로젝트에서 기본 에이전트 실행')))
+        .child(iconBtn(`pj-add-${project.key}`, 'plus', t, () => openLauncherIn(project), t.muted, '이 프로젝트에 새 세션 열기'))
     );
     if (hidden) continue;
 
@@ -166,7 +166,7 @@ export const buildProjectRows = ({
           .when(item.isWorktree, (e) => e.child(badge('wt', t, false)))
           .when(!item.isWorktree && Boolean(item.branch), (e) => e.child(badge(item.branch, t, false).max_w(64).truncate()))
           .when(Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))
-          .when(Boolean(dragPayload), (e) => e.child(iconBtn(`pj-split-${item.key}`, 'panel-right', t, (cx) => { startSplitDrag(dragPayload, { setShared }); cx.notify(); }, t.dim)))
+          .when(Boolean(dragPayload), (e) => e.child(iconBtn(`pj-split-${item.key}`, 'panel-right', t, (cx) => { startSplitDrag(dragPayload, { setShared }); cx.notify(); }, t.dim, '화면 분할로 열기 (또는 행을 드래그)')))
           .when(Boolean(pin), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
           .child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key)))
       );
@@ -204,6 +204,6 @@ export const renderArchivedSection = ({ view, t, col, entries, liveItems }) => {
       .child(uiIcon(entry.branch ? 'git-branch' : 'folder', 10, t.dim))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(entry.branch || entry.label))
       .when(!live, (e) => e.child(badge('종료', t, false)))
-      .child(iconBtn(`restore-${entry.key}`, 'rotate', t, restore));
+      .child(iconBtn(`restore-${entry.key}`, 'rotate', t, restore, t.muted, '아카이브에서 복원'));
   })];
 };

@@ -59,7 +59,7 @@ export const renderComposer = (ctx) => {
         .children(view.attachments.map((att) => {
           const cached = att.cacheKey ? view.imgCache.get(att.cacheKey) : null;
           const thumbReady = att.isImage && !att.pending && cached?.status === 'ready' && cached.rel;
-          const removeBtn = h_flex().id('att-rm-' + att.id).size(18).rounded(4).cursor_pointer().items_center().justify_center().flex_shrink(0)
+          const removeBtn = h_flex().id('att-rm-' + att.id).tooltip('첨부 제거').size(18).rounded(4).cursor_pointer().items_center().justify_center().flex_shrink(0)
             .hover((st) => st.bg(alpha(sem.blocked, 0.2)))
             .on_click((_e, cx) => {
               view.attachments = view.attachments.filter((x) => x.id !== att.id);
@@ -195,22 +195,23 @@ export const renderComposer = (ctx) => {
         )
         .child(
           h_flex().w_full().min_w(0).overflow_hidden().px(10).py(6).items_center().gap(4)
-            .child(h_flex().id('attach-btn').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+            .child(h_flex().id('attach-btn').tooltip('파일 첨부').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
               .text_size(11).font_medium().text_color(t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pickAndAttachFiles(view, cx))
-              .child(uiIcon('file-plus', 12, t.muted)).child('Attach'))
-            .child(h_flex().id('paste-img-btn').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .hover((st) => st.bg(t.hover)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
-              .child(uiIcon('image', 12, t.muted)))
-            .child(h_flex().id('voice-btn').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              .child(uiIcon('file-plus', 12, t.muted)).child('파일'))
+            .child(h_flex().id('paste-img-btn').tooltip('클립보드 이미지 붙여넣기 (Ctrl+V)').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              .text_size(11).font_medium().text_color(t.muted)
+              .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
+              .child(uiIcon('image', 12, t.muted)).child('이미지'))
+            .child(h_flex().id('voice-btn').tooltip(isRec ? '음성 녹음 중지 및 변환' : '음성 입력 시작').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(isRec ? alpha(sem.blocked, 0.16) : (isTr ? alpha(t.accent, 0.14) : '#00000000'))
               .text_size(11).font_medium().text_color(isRec ? sem.blocked : (isTr ? t.accent : t.muted))
               .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
               .child(isRec ? dot('blocked', t) : (isTr ? uiSpinner(11, t.accent) : uiIcon('mic', 12, t.muted)))
-              .when(isRec || isTr, (e) => e.child(isRec ? '녹음 중' : '변환 중…')))
-            .child(h_flex().id('file-mention-btn').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              .child(isRec ? '녹음 중' : (isTr ? '변환 중…' : '음성')))
+            .child(h_flex().id('file-mention-btn').tooltip(target?.isRoom ? '세션 @멘션' : '파일 경로 @첨부').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
               .bg((target?.isRoom ? personaMentionOpen : fileOpen) ? t.selected : '#00000000')
-              .text_size(11.5).font_medium().text_color((target?.isRoom ? personaMentionOpen : fileOpen) ? t.foreground : t.muted)
+              .text_size(11).font_medium().text_color((target?.isRoom ? personaMentionOpen : fileOpen) ? t.foreground : t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => {
                 if (!target?.isRoom) { toggleFileMenu(view, target, channel?.folder || '', cx); return; }
@@ -218,22 +219,22 @@ export const renderComposer = (ctx) => {
                   view.personaMentionDismissedAt = null; view.slashManualOpen = false; view.mentionManualOpen = false; view.personaMentionSel = 0; view.personaMentionTop = 0; view.focusComposer?.(cx);
                 }
                 cx.notify();
-              }).child('@'))
+              }).child(target?.isRoom ? '@ 멘션' : '@ 파일'))
             .when(provider !== 'generic', (e) => e.child(
-              h_flex().id('slash-btn').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              h_flex().id('slash-btn').tooltip('슬래시 커맨드 (/) 열기').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
                 .bg(slashOpen ? t.selected : '#00000000')
-                .text_size(11.5).font_medium().text_color(slashOpen ? t.foreground : t.muted)
-                .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => view.toggleSlashMenu(cx)).child('/')
+                .text_size(11).font_medium().text_color(slashOpen ? t.foreground : t.muted)
+                .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => view.toggleSlashMenu(cx)).child('/ 명령')
             ))
             .when(Boolean(target?.isDori), (e) => e.child(
-              h_flex().id('mention-btn').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              h_flex().id('mention-btn').tooltip('대상 #멘션').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
                 .bg(mentionOpen ? t.selected : '#00000000')
                 .text_size(11.5).font_medium().text_color(mentionOpen ? t.foreground : t.muted)
                 .hover((st) => st.bg(t.hover).text_color(t.foreground))
                 .on_click((_e, cx) => { view.mentionManualOpen = !view.mentionManualOpen; view.mentionSel = 0; view.mentionTop = 0; cx.notify(); }).child('#')
             ))
             .child(div().flex_1())
-            .child(h_flex().id('send-btn').size(28).flex_shrink(0).rounded(14).items_center().justify_center().cursor_pointer()
+            .child(h_flex().id('send-btn').tooltip('메시지 전송 (Enter)').size(28).flex_shrink(0).rounded(14).items_center().justify_center().cursor_pointer()
               .bg(canSend ? t.solid : t.raised)
               .when(canSend, (e) => e.hover((st) => st.opacity(0.86)))
               .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })

@@ -195,7 +195,7 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
             view.imgCache.ensure(cx, { key: `${kind}|${machine || ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
           }
           publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
-          if (getCurrentTarget()?.address === target.address) view.scrollToBottom(cx, forceScroll);
+          if ((view.ownTarget?.() || getCurrentTarget())?.address === target.address) view.scrollToBottom(cx, forceScroll);
         }
       } else if (shared(ARTIFACT_LIST_KEY)?.address === target.address && shared(ARTIFACT_LIST_KEY)?.loading) {
         emitted = true;
@@ -236,7 +236,7 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
         error: res.code === 0 ? null : (res.stderr || `hc read exited with ${res.code}`).trim(),
         loading: false,
       });
-      const cur = getCurrentTarget();
+      const cur = view.ownTarget?.() || getCurrentTarget();
       if (res.code === 0 && cur?.address === address && view.nativeData.has(address)) {
         const kids = collectLiveChildren(address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, cur));
         view.nativeData.set(address, mergeProviderState(detectProvider(cur), view.nativeData.get(address), raw, kids));
@@ -253,7 +253,7 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
     } finally {
       if (view.readingAddr === address) view.readingAddr = null;
       if (shouldNotify) cx.notify();
-      if (changed && getCurrentTarget()?.address === address) view.scrollToBottom(cx, forceScroll);
+      if (changed && (view.ownTarget?.() || getCurrentTarget())?.address === address) view.scrollToBottom(cx, forceScroll);
     }
   });
 };

@@ -7,6 +7,10 @@ import {
   listFeedBlockIds, nextSplitBlockId, prunePaneTargets, removePaneTarget, resetFeedSplits,
   setPaneTarget, splitFeedLayoutTree, startSplitDrag,
 } from '../mods/chat-layout/lib/split-layout.js';
+import {
+  pickAlternateSessionAddress, resolveFeedPaneAddress, resolvePaneSessionTarget,
+} from '../mods/chat-layout/lib/split-resolve.js';
+import { TARGET_KEY } from '../mods/chat-layout/lib/channels.js';
 
 const baseTree = () => JSON.parse(fs.readFileSync(new URL('../layouts/chat.json', import.meta.url), 'utf8'));
 const find = (node, id) => (node.id === id ? node : (node.children || []).map((c) => find(c, id)).find(Boolean) || null);
@@ -190,4 +194,37 @@ test('pane targets are set, removed and pruned without mutating or redundant wri
   assert.deepEqual(s.map.get(SPLIT_TARGETS_KEY), { 'feed-s1': 't2' });
   removePaneTarget('feed-s1', s);
   assert.deepEqual(s.map.get(SPLIT_TARGETS_KEY), {});
+});
+
+test('split panes resolve independent sessions across spaces and pick distinct alternate sessions', () => {
+  const s = fakeStore();
+  s.setShared(TARGET_KEY, 't2');
+  setPaneTarget('feed', 't1', s);
+  setPaneTarget('feed-s1', 't2', s);
+  assert.equal(resolveFeedPaneAddress('feed', { shared: s.shared, isSplit: true }), 't1');
+  assert.equal(resolveFeedPaneAddress('feed-s1', { shared: s.shared, isSplit: true }), 't2');
+  assert.equal(resolveFeedPaneAddress('feed', { shared: s.shared, isSplit: false }), 't2');
+
+  const allSpaces = [
+    { id: 'sp1', name: 'proj-a', active: true, tabs: [{ id: 'tab1', index: 1, name: 'agy', active: true }] },
+    { id: 'sp2', name: 'proj-b', active: false, tabs: [{ id: 'tab2', index: 1, name: 'claude', active: true }] },
+  ];
+  const allPanes = [
+    { pane: 'p1', tab: 'tab1', terminal: 't1', cwd: '/proj-a', program: { name: 'agy', agent: true } },
+    { pane: 'p2', tab: 'tab2', terminal: 't2', cwd: '/proj-b', program: { name: 'claude', agent: true } },
+  ];
+  const allAgents = [
+    { address: 't1', space: 'sp1', tab: 'tab1', pane: 'p1', space_name: 'proj-a', tab_name: 'agy', program: { name: 'agy', agent: true } },
+    { address: 't2', space: 'sp2', tab: 'tab2', pane: 'p2', space_name: 'proj-b', tab_name: 'claude', program: { name: 'claude', agent: true } },
+  ];
+  const liveTerminals = [{ address: 't1', state: 'live', cwd: '/proj-a' }, { address: 't2', state: 'live', cwd: '/proj-b' }];
+
+  const hit1 = resolvePaneSessionTarget('t1', { allSpaces, allPanes, allAgents, liveTerminals });
+  const hit2 = resolvePaneSessionTarget('t2', { allSpaces, allPanes, allAgents, liveTerminals });
+  assert.equal(hit1.target.address, 't1');
+  assert.equal(hit1.channel.id, 'sp1');
+  assert.equal(hit2.target.address, 't2');
+  assert.equal(hit2.channel.id, 'sp2');
+  assert.equal(pickAlternateSessionAddress(['t1'], { allSpaces, allPanes, allAgents, liveTerminals }), 't2');
+  assert.equal(pickAlternateSessionAddress(['t1', 't2'], { allSpaces, allPanes, allAgents, liveTerminals }), '');
 });

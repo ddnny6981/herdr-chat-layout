@@ -45,7 +45,7 @@ export const renderThreadBar = (ctx) => {
         const dir = activeDrag && it.tabId ? dragDirection(orderedTabIds, activeDrag.fromId, it.tabId) : null;
         const isDragged = Boolean(activeDrag && activeDrag.fromId === it.tabId && activeDrag.overId && activeDrag.overId !== it.tabId);
         const showBar = Boolean(activeDrag && activeDrag.overId === it.tabId && activeDrag.fromId !== it.tabId && dir);
-        return h_flex().id('th-tab-chip-' + it.address).relative().h(26).flex_shrink(0).px(7).gap(5).items_center().rounded(6).cursor_pointer()
+        return h_flex().id('th-tab-chip-' + it.address).tooltip(`${formatSessionDisplayLabel(it, p)} (${bareAddr(it.address)}) · 클릭해 전환, 드래그해 순서 변경`).relative().h(26).flex_shrink(0).px(7).gap(5).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(sel ? t.accent : alpha(t.border, 0.8))
           .bg(sel ? t.selected : t.surface)
           .when(isDragged, (e) => e.opacity(0.5))
@@ -66,7 +66,7 @@ export const renderThreadBar = (ctx) => {
           .child(div().max_w(110).truncate().text_size(11).font_semibold().text_color(sel ? t.foreground : (acc || t.muted)).child(formatSessionDisplayLabel(it, p)))
           .when(Boolean(p?.role && p.role !== p.runtime), (e) => e.child(div().max_w(82).truncate().text_size(9.5).text_color(t.muted).child(`· ${p.role}`)))
           .child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(bareAddr(it.address)))
-          .child(h_flex().id('th-close-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
+          .child(h_flex().id('th-close-chip-' + it.address).tooltip('탭 닫기').px(3).py(1).rounded(4).items_center().justify_center()
             .bg(cl ? alpha(sem.blocked, 0.25) : '#00000000').text_color(cl ? sem.blocked : t.dim)
             .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
             .on_mouse_down('left', stop).on_mouse_up('left', stop)
@@ -74,7 +74,7 @@ export const renderThreadBar = (ctx) => {
             .child(cl ? div().text_size(9.5).child('?') : uiIcon('x', 11, t.dim)));
       }))
       .when(subItems.length > 0, (e) => e.child(
-        h_flex().id('th-sub-toggle').h(26).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
+        h_flex().id('th-sub-toggle').tooltip(subsHidden ? '서브에이전트 펼치기' : '서브에이전트 접기').h(26).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(!subsHidden ? t.accent : t.border)
           .bg(!subsHidden ? alpha(t.accent, 0.16) : t.raised)
           .text_size(10).font_semibold().text_color(!subsHidden ? t.accent : t.muted)
@@ -94,7 +94,7 @@ export const renderThreadBar = (ctx) => {
           .child(div().max_w(100).truncate().text_size(10.5).text_color(sel ? t.foreground : (sAcc || t.muted)).child(formatSessionDisplayLabel(sub, sp)))
           .child(div().text_size(9).text_color(t.dim).child(bareAddr(sub.address)));
       }))
-      .child(h_flex().id('th-new-tab').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+      .child(h_flex().id('th-new-tab').tooltip('새 에이전트 / 터미널 열기').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
         .border(1).border_color(t.border).bg(t.surface).text_color(t.muted)
         .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel)).child(uiIcon('plus', 12, t.muted))))
     .when(Boolean(liveDraft && activeTarget?.address), (e) => e.child(
@@ -102,9 +102,9 @@ export const renderThreadBar = (ctx) => {
         .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.5))
         .child(uiIcon('pencil', 10, t.accent))
         .child(div().max_w(130).truncate().text_size(10).text_color(t.foreground).child(draftPreview))
-        .child(h_flex().id('th-draft-send').h(18).px(5).rounded(4).items_center().justify_center().cursor_pointer().bg(t.solid).text_size(9.5).font_semibold().text_color(t.solid_foreground)
+        .child(h_flex().id('th-draft-send').tooltip('채팅 초안을 터미널로 즉시 전송').h(18).px(5).rounded(4).items_center().justify_center().cursor_pointer().bg(t.solid).text_size(9.5).font_semibold().text_color(t.solid_foreground)
           .on_click((_e, cx) => { cx.stop_propagation(); const txt = liveDraft; removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); cx.spawn(async () => { const r = await sendWithForceRetry(hc, activeTarget.address, txt, { status: activeTarget.status }); if (r.code !== 0) notify({ title: '전송 실패', body: (r.stderr || r.stdout || '').trim(), level: 'error' }); }); }).child('전송'))
-        .child(h_flex().id('th-draft-clear').size(18).rounded(4).items_center().justify_center().cursor_pointer()
+        .child(h_flex().id('th-draft-clear').tooltip('초안 지우기').size(18).rounded(4).items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(t.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); })
           .child(uiIcon('x', 10, t.muted)))
@@ -114,10 +114,10 @@ export const renderThreadBar = (ctx) => {
         mod: 'chat-layout',
         props: { role: 'slash-picker', address: activeTarget.address, provider: termProvider, cwd: activeTarget.cwd || '', machine: termMachine },
         kind: 'dialog', width: 540, height: 460,
-      }))
+      }), '슬래시 커맨드 (/) 열기')
     ))
     .when(Boolean(activeTarget && !activeTarget.isSubAgent && (activeTarget.paneId || activeTarget.tabId)), (e) => e.child(
-      miniBtn('th-move-tab', 'Move', false, t, (_e, cx) => { cx.stop_propagation(); view.openMoveTo(cx, activeTarget); })
+      miniBtn('th-move-tab', 'Move', false, t, (_e, cx) => { cx.stop_propagation(); view.openMoveTo(cx, activeTarget); }, '다른 프로젝트/머신으로 이동')
     ))
     .child(headerDivider(t))
     .child(viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
@@ -137,7 +137,7 @@ export const renderPaneHeader = (ctx) => {
     .child(div().flex_1().min_w(4))
     .child(dot(p?.status, t))
     .when(Boolean(p?.pane), (e) => e.child(
-      h_flex().id('close-pane-' + p.pane).h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+      h_flex().id('close-pane-' + p.pane).tooltip(paneClosing ? '한 번 더 클릭해 닫기' : '터미널 팬 닫기').h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
         .bg(paneClosing ? alpha(sem.blocked, 0.25) : '#00000000').text_color(paneClosing ? sem.blocked : t.dim)
         .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
         .on_click((_e, cx) => { cx.stop_propagation(); view.requestClose(paneCloseKey, () => run('pane.close', { pane: p.pane }), cx); })

@@ -6,7 +6,11 @@ const MAX_TITLES = 120;
 const AUTO_TAB_RE = /^tab\s*#\d+$/i;
 const SUB_TAB_RE = /^sub\s+of\b/i;
 const PATH_ONLY_RE = /^(?:[A-Za-z]:[\\/]|\\\\|~\/|\/)\S+$/;
+const EXE_PATH_RE = /^(?:[A-Za-z]:[\\/]|\\\\|\/).+\.(?:exe|cmd|bat|ps1|com|sh|app)$/i;
+const SHELL_EXE_RE = /(?:^|[\\/])(?:pwsh|powershell|cmd|bash|zsh|fish|sh|wsl|wt|conhost|node|python3?)(?:\.exe)?$/i;
 const GENERIC_TITLE_RE = /^(?:agent|session|terminal|shell|powershell|pwsh|cmd|bash|zsh|fish|agy|claude|codex|omo)$/i;
+
+const isNoiseTitle = (s) => !s || PATH_ONLY_RE.test(s) || EXE_PATH_RE.test(s) || SHELL_EXE_RE.test(s) || GENERIC_TITLE_RE.test(s);
 
 const cleanLine = (raw, maxLen = 58) => {
   const line = String(raw || '')
@@ -14,7 +18,7 @@ const cleanLine = (raw, maxLen = 58) => {
     .replace(/[`*_#]+/g, ' ')
     .split(/\r?\n/)
     .map((s) => s.trim())
-    .find((s) => s && !PATH_ONLY_RE.test(s) && !s.startsWith('[hc]')) || '';
+    .find((s) => s && !PATH_ONLY_RE.test(s) && !EXE_PATH_RE.test(s) && !SHELL_EXE_RE.test(s) && !s.startsWith('[hc]')) || '';
   const collapsed = line.replace(/\s+/g, ' ').trim();
   if (!collapsed) return '';
   return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen - 1).trimEnd()}…` : collapsed;
@@ -57,14 +61,16 @@ export const deriveSessionTitle = ({ target = null, nativeState = null, transcri
   if (!target) return channel?.name ? `# ${channel.name}` : '';
   if (target.isDori) return target.name || 'Dori';
   if (target.isRoom) return `# ${channel?.name || target.spaceName || target.name || 'Room'}`;
+  const convTitle = cleanLine(nativeState?.convTitle, 56);
+  if (!isNoiseTitle(convTitle)) return convTitle;
   const rawTitle = cleanLine(target.title, 56);
-  if (rawTitle && !GENERIC_TITLE_RE.test(rawTitle)) return rawTitle;
+  if (!isNoiseTitle(rawTitle)) return rawTitle;
   const fromNative = firstUserSnippet(nativeState?.turns);
   if (fromNative) return fromNative;
   const fromTranscript = firstUserSnippet(transcript?.turns);
   if (fromTranscript) return fromTranscript;
   const duty = cleanLine(persona?.duty, 56);
-  if (duty && !GENERIC_TITLE_RE.test(duty)) return duty;
+  if (!isNoiseTitle(duty)) return duty;
   const base = formatSessionDisplayLabel(target, persona);
   const branch = String(target.branch || '').trim();
   return branch && !base.includes(branch) ? `${base} (${branch})` : base;

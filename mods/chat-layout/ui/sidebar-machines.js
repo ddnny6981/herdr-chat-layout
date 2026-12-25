@@ -68,13 +68,13 @@ export const buildMachineRows = ({
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(mg.label))
         .child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(String(mg.sessionCount)))
         .when(hasDef && mg.ready, (e) => e.child(
-          h_flex().id(`m-quick-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+          h_flex().id(`m-quick-${mg.id}`).tooltip('이 머신에서 기본 에이전트 실행').size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
             .hover((st) => st.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); quickLaunchDefault(launchCtx); })
             .child(uiIcon('sparkles', 11, t.muted))
         ))
         .when(mg.ready || mg.status !== 'unavailable', (e) => e.child(
-          h_flex().id(`m-add-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+          h_flex().id(`m-add-${mg.id}`).tooltip('이 머신에 새 세션 열기').size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
             .hover((st) => st.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(launchCtx); })
             .child(uiIcon('plus', 11, t.muted))

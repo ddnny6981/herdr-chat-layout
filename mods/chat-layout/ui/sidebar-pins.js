@@ -19,7 +19,7 @@ export const closeBtn = (id, key, label, view, t, onConfirm) => {
   const sem = semanticTokens(t);
   const confirming = view.isConfirming(key);
   const stop = (_e, cx) => cx.stop_propagation();
-  return h_flex().id(id).h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+  return h_flex().id(id).tooltip(confirming ? '한 번 더 클릭해 종료' : '세션 종료').h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .bg(confirming ? alpha(sem.blocked, 0.25) : '#00000000')
     .text_color(confirming ? sem.blocked : t.dim)
     .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
@@ -67,7 +67,7 @@ export const renderPersonaSidebarRow = (sess, persona, { activeTarget, doriSelec
       .when(Boolean(dutyLine), (e) => e.child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(isSel ? t.foreground : t.muted).child(dutyLine))
         .when(showRt, (r) => r.child(div().flex_shrink(0).text_size(8.5).text_color(t.dim).child(p.runtime))))))
-    .child(h_flex().id(`sp-split-${sess.address}`).size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id(`sp-split-${sess.address}`).tooltip('화면 분할로 열기 (또는 행을 드래그)').size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_mouse_down('left', (_e, cx) => cx.stop_propagation()).on_mouse_up('left', (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); startSplitDrag(dragPayload, { setShared }); cx.notify(); })
@@ -117,7 +117,7 @@ export const triggerReorderPins = (fromKey, toKey, cx) => {
 
 export const pinBtn = (id, entry, pinned, t) => {
   const stop = (_e, cx) => cx.stop_propagation();
-  return h_flex().id(id).size(20).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+  return h_flex().id(id).tooltip(pinned ? '고정 해제' : '상단에 고정').size(20).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .opacity(pinned ? 1 : 0.45)
     .hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)))
     .on_mouse_down('left', stop).on_mouse_up('left', stop)
