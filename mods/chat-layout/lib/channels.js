@@ -241,29 +241,14 @@ export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm) => 
 };
 
 export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn, liveTerminals = [], roomResolver = null) => {
-  if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) {
-    return makeDoriFn(doriInfo);
-  }
-  if (typeof savedAddr === 'string' && savedAddr.startsWith('room://') && typeof roomResolver === 'function') {
-    const rm = roomResolver(savedAddr);
-    if (rm) return rm;
-  }
+  if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) return makeDoriFn(doriInfo);
+  if (typeof savedAddr === 'string' && savedAddr.startsWith('room://') && typeof roomResolver === 'function') { const rm = roomResolver(savedAddr); if (rm) return rm; }
   if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
     const liveTm = (liveTerminals || []).find((tm) => tm?.address === savedAddr && tm.state === 'live') || null;
     const orphan = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
     if (orphan && !orphan.space && (!orphan.pane || !paneMap?.has(orphan.pane))) {
-      const base = describeAgent(orphan, paneMap || new Map());
-      const cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
-      return {
-        ...base,
-        paneId: paneMap?.has(orphan.pane) ? base.paneId : null,
-        cwd,
-        folder: shortPath(cwd) || base.folder,
-        fgPid: liveTm?.foreground?.pid || null,
-        createdMs: liveTm?.created_ms || null,
-        tmAgent: liveTm?.agent || null,
-        tmTemplate: liveTm?.template || null,
-      };
+      const base = describeAgent(orphan, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
+      return { ...base, paneId: paneMap?.has(orphan.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
     }
     if (liveTm) return describeSubTerminal(liveTm, null);
   }

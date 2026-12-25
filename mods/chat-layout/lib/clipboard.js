@@ -1,51 +1,37 @@
+import { TARGET_KEY } from './channels.js';
+import { buildWinClipboardCommand, buildWinClipboardScript } from './clipboard-win.js';
+import { updateActiveAttachments } from './draft-sync.js';
 import { slashed } from './format.js';
 
+export { buildWinClipboardScript };
 export const MAX_CLIPBOARD_ATTACHMENTS = 10;
-
-const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-const encodeBase64 = (bytes) => {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    out += B64_CHARS[a >> 2]
-      + B64_CHARS[((a & 3) << 4) | (b >> 4)]
-      + (i + 1 < bytes.length ? B64_CHARS[((b & 15) << 2) | (c >> 6)] : '=')
-      + (i + 2 < bytes.length ? B64_CHARS[c & 63] : '=');
-  }
-  return out;
-};
-
-const utf8Bytes = (str) => {
-  const out = [];
-  for (let i = 0; i < str.length; i += 1) {
-    const cp = str.codePointAt(i);
-    if (cp > 0xffff) i += 1;
-    if (cp < 0x80) out.push(cp);
-    else if (cp < 0x800) out.push(0xc0 | (cp >> 6), 0x80 | (cp & 63));
-    else if (cp < 0x10000) out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
-    else out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
-  }
-  return out;
-};
-
-const utf16LeBytes = (str) => {
-  const out = new Uint8Array(str.length * 2);
-  for (let i = 0; i < str.length; i += 1) {
-    const code = str.charCodeAt(i);
-    out[i * 2] = code & 0xff;
-    out[i * 2 + 1] = code >> 8;
-  }
-  return out;
-};
 
 export const detectPlatform = (homePath = '') => {
   const s = String(homePath || '');
   if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(s)) return 'win32';
   if (s.startsWith('/Users/')) return 'darwin';
   return 'linux';
+};
+
+const IMAGE_PATH_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+// A single local image path (e.g. Explorer "Copy as path"), or null so the text is pasted as text.
+export const extractImageFilePathFromText = (text) => {
+  let s = String(text ?? '').trim();
+  if (/[\r\n]/.test(s)) return null;
+  const quoted = /^(["'])(.*)\1$/.exec(s);
+  if (quoted) s = quoted[2].trim();
+  if (/^file:\/\//i.test(s)) {
+    try { s = decodeURIComponent(s.slice(7)); } catch { return null; }
+    s = s.replace(/^localhost(?=\/)/i, '').replace(/^\/(?=[A-Za-z]:)/, '');
+    if (!/^([A-Za-z]:|\/)/.test(s)) s = `//${s}`;
+  }
+  if (!IMAGE_PATH_RE.test(s) || !/^([A-Za-z]:[\\/]|\\\\|~?\/)/.test(s)) return null;
+  if (/["<>|]/.test(s)) return null;
+  // Slash commands ("/review shot.png") and several paths on one line are ordinary text.
+  if (/^\/[^/\s]+\s/.test(s) || /\s([A-Za-z]:[\\/]|\\\\)/.test(s)) return null;
+  if (/\.(png|jpe?g|gif|webp|bmp)\s+~?\//i.test(s)) return null;
+  return s;
 };
 
 export const isValidImageBytes = (buf) => {
@@ -90,102 +76,9 @@ const DARWIN_SCRIPT = [
   'exit 1',
 ].join('\n');
 
-export const buildWinClipboardScript = (outPath) => {
-  const outB64 = encodeBase64(utf8Bytes(String(outPath ?? '')));
-  return [
-    "$ProgressPreference = 'SilentlyContinue'",
-    "$ErrorActionPreference = 'Stop'",
-    `$out = [System.IO.Path]::GetFullPath([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${outB64}')))`,
-    '$dir = [System.IO.Path]::GetDirectoryName($out)',
-    'if ($dir -and -not (Test-Path -LiteralPath $dir)) { [System.IO.Directory]::CreateDirectory($dir) | Out-Null }',
-    'Add-Type -AssemblyName System.Windows.Forms',
-    'Add-Type -AssemblyName System.Drawing',
-    'function Try-SaveClipboardImage([string]$dest) {',
-    "  if ([System.Windows.Forms.Clipboard]::ContainsData('PNG')) {",
-    "    $data = [System.Windows.Forms.Clipboard]::GetData('PNG')",
-    '    $bytes = $null',
-    '    if ($data -is [System.IO.Stream]) {',
-    '      try {',
-    '        $ms = New-Object System.IO.MemoryStream',
-    '        try {',
-    '          if ($data.CanSeek) { $data.Position = 0 }',
-    '          $data.CopyTo($ms)',
-    '          $bytes = $ms.ToArray()',
-    '        } finally { $ms.Dispose() }',
-    '      } finally { $data.Dispose() }',
-    '    } elseif ($data -is [byte[]]) {',
-    '      $bytes = $data',
-    '    }',
-    '    if ($null -ne $bytes -and $bytes.Length -ge 8 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $bytes[2] -eq 0x4E -and $bytes[3] -eq 0x47) {',
-    '      [System.IO.File]::WriteAllBytes($dest, $bytes)',
-    '      return $true',
-    '    }',
-    '  }',
-    '  $img = [System.Windows.Forms.Clipboard]::GetImage()',
-    '  if ($null -ne $img) {',
-    '    try {',
-    '      $img.Save($dest, [System.Drawing.Imaging.ImageFormat]::Png)',
-    '      return $true',
-    '    } finally { $img.Dispose() }',
-    '  }',
-    '  try {',
-    '    Add-Type -AssemblyName PresentationCore -ErrorAction Stop',
-    '    $bmp = [System.Windows.Clipboard]::GetImage()',
-    '    if ($null -ne $bmp) {',
-    '      $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder',
-    '      $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bmp))',
-    '      $fs = [System.IO.File]::Open($dest, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write)',
-    '      try { $enc.Save($fs) } finally { $fs.Dispose() }',
-    '      return $true',
-    '    }',
-    '  } catch {}',
-    '  if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {',
-    '    foreach ($f in [System.Windows.Forms.Clipboard]::GetFileDropList()) {',
-    "      if ($f -and (Test-Path -LiteralPath $f -PathType Leaf) -and ($f -match '\\.(png|jpe?g|gif|webp|bmp)$')) {",
-    "        if ($f -match '\\.png$') {",
-    '          [System.IO.File]::Copy($f, $dest, $true)',
-    '          return $true',
-    '        }',
-    '        try {',
-    '          $fileImg = [System.Drawing.Image]::FromFile($f)',
-    '          try {',
-    '            $fileImg.Save($dest, [System.Drawing.Imaging.ImageFormat]::Png)',
-    '            return $true',
-    '          } finally { $fileImg.Dispose() }',
-    '        } catch {',
-    "          if ($f -notmatch '\\.bmp$') {",
-    '            [System.IO.File]::Copy($f, $dest, $true)',
-    '            return $true',
-    '          }',
-    '        }',
-    '      }',
-    '    }',
-    '  }',
-    '  return $false',
-    '}',
-    'for ($attempt = 0; $attempt -lt 4; $attempt++) {',
-    '  try {',
-    '    if (Try-SaveClipboardImage $out) { exit 0 }',
-    '    break',
-    '  } catch {',
-    '    if ($attempt -lt 3) { Start-Sleep -Milliseconds 40 }',
-    '  }',
-    '}',
-    'exit 1',
-  ].join('\n');
-};
-
 export const buildClipboardCommand = (platform, outPath) => {
-  if (platform === 'win32') {
-    const encoded = encodeBase64(utf16LeBytes(buildWinClipboardScript(outPath)));
-    return {
-      bin: 'powershell',
-      args: ['-NoProfile', '-NonInteractive', '-Sta', '-EncodedCommand', encoded],
-    };
-  }
-  if (platform === 'darwin') {
-    return { bin: 'sh', args: ['-c', DARWIN_SCRIPT, '_', outPath] };
-  }
+  if (platform === 'win32') return buildWinClipboardCommand(outPath);
+  if (platform === 'darwin') return { bin: 'sh', args: ['-c', DARWIN_SCRIPT, '_', outPath] };
   return { bin: 'sh', args: ['-c', LINUX_SCRIPT, '_', outPath] };
 };
 
@@ -203,10 +96,10 @@ export const saveClipboardImage = async (outPath, deps = {}) => {
   const res = await execFn(cmd.bin, cmd.args).catch((err) => ({ code: -1, stderr: String(err?.message || err) }));
   if (!res || res.code !== 0) {
     await fsMod.unlink(outPath).catch(() => {});
-    const reason = res?.code === 2
-      ? 'wl-paste 또는 xclip이 설치되어 있지 않습니다.'
-      : '클립보드에 이미지가 없습니다.';
-    return { ok: false, reason };
+    if (res?.code === 2) return { ok: false, reason: 'wl-paste 또는 xclip이 설치되어 있지 않습니다.' };
+    if (res?.code === 1) return { ok: false, reason: '클립보드에 이미지가 없습니다.' };
+    const detail = String(res?.stderr || '').trim().split(/\r?\n/)[0].slice(0, 160);
+    return { ok: false, reason: `클립보드 이미지를 가져오지 못했습니다.${detail ? ` ${detail}` : ''}` };
   }
   try {
     const buf = await fsMod.readFile(outPath);
@@ -215,7 +108,7 @@ export const saveClipboardImage = async (outPath, deps = {}) => {
       await fsMod.unlink(outPath).catch(() => {});
       return { ok: false, reason: '지원하는 이미지 형식이 아닙니다.' };
     }
-    return { ok: true, path: outPath };
+    return { ok: true, path: outPath, size: bytes.length };
   } catch (err) {
     await fsMod.unlink(outPath).catch(() => {});
     return { ok: false, reason: String(err?.message || err || '이미지 읽기 실패') };
@@ -241,6 +134,7 @@ export const pasteClipboardImage = (view, cx, deps = {}) => {
   };
   view.attachments.push(att);
   cx.notify();
+  const originAddr = deps.targetAddress || deps.getTargetAddress?.() || deps.shared?.(TARGET_KEY) || '';
   const outPath = `${home}/data/chat-layout/pasted/paste-${Date.now()}-${att.id}.png`;
   cx.spawn(async (cx) => {
     const res = await saveClipboardImage(outPath, {
@@ -249,13 +143,20 @@ export const pasteClipboardImage = (view, cx, deps = {}) => {
       platform: deps.platform,
       home,
     });
-    const stillThere = view.attachments.some((x) => x.id === att.id);
-    if (!stillThere) {
+    // A session switch swaps view.attachments; the same att object then lives in the stored list.
+    const live = view.attachments.includes(att);
+    const stored = [...(view.attachmentsByAddr || [])].find(([, list]) => list.includes(att));
+    if (!live && !stored) {
       if (res.ok) await deps.fs?.unlink?.(outPath).catch(() => {});
       return;
     }
     if (!res.ok) {
-      view.attachments = view.attachments.filter((x) => x.id !== att.id);
+      view.attachments = view.attachments.filter((x) => x !== att);
+      if (stored) {
+        const rest = stored[1].filter((x) => x !== att);
+        if (rest.length) view.attachmentsByAddr.set(stored[0], rest);
+        else view.attachmentsByAddr.delete(stored[0]);
+      }
       deps.notify?.({ title: '이미지 붙여넣기', body: res.reason || '클립보드에 이미지가 없습니다.', level: 'info' });
       cx.notify();
       return;
@@ -263,6 +164,10 @@ export const pasteClipboardImage = (view, cx, deps = {}) => {
     att.path = res.path;
     att.pending = false;
     att.cacheKey = `local||${res.path}`;
+    att.sizeBytes = res.size;
+    deps.onAttached?.(att, res.path);
+    // Only the live list may be written under originAddr; a stored list already holds att.
+    if (live && originAddr) (deps.updateActiveAttachments || updateActiveAttachments)(view, originAddr);
     view.imgCache?.ensure?.(cx, {
       key: att.cacheKey,
       src: res.path,
@@ -278,7 +183,13 @@ export const pasteClipboardImage = (view, cx, deps = {}) => {
 export const handlePasteAction = (view, cx, deps = {}) => {
   const text = cx.read_from_clipboard?.();
   if (text) {
+    const imgPath = deps.appendAttachments ? extractImageFilePathFromText(text) : null;
+    if (imgPath) {
+      deps.appendAttachments(view, [imgPath], cx);
+      return;
+    }
     view.ta?.replace?.(text);
+    deps.onTextPasted?.(view, cx, text);
     return;
   }
   pasteClipboardImage(view, cx, deps);

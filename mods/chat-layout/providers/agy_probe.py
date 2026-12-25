@@ -51,6 +51,8 @@ def conv_mtime(agy_dir, cid, fallback_ts=0.0):
 
 
 def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0, home_norm="", space_hint=""):
+    def has_brain(cid):
+        return bool(cid and os.path.isfile(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl")))
     def fresh_ok(cid, ts=0.0):
         return created_s <= 0 or conv_mtime(agy_dir, cid, ts) >= (created_s - 30.0)
     def base_eq(p):
@@ -68,7 +70,7 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
                 kw, td = read_json(os.path.join(sdir, "active_keyword.json")) or {}, read_json(os.path.join(sdir, "active_todos.json")) or {}
                 cid = str(kw.get("convId") or td.get("convId") or "").strip()
                 if not cid: continue
-                sc = (int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), int(bool(sl and sl.get("conversation_id") == cid)), conv_mtime(agy_dir, cid, max(float(kw.get("ts") or 0), float(td.get("ts") or 0))))
+                sc = (int(has_brain(cid)), int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), int(bool(sl and sl.get("conversation_id") == cid)), conv_mtime(agy_dir, cid, max(float(kw.get("ts") or 0), float(td.get("ts") or 0))))
                 if best is None or sc > best[0]: best = (sc, cid, str(kw.get("cwd") or ""))
         except OSError: pass
         if best: return best[1], "pid", best[2]
@@ -82,30 +84,27 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
         if fresh_ok(cid, float(sl.get("ts") or 0)):
             return cid, "statusline_space", str(sl.get("cwd") or "")
     if (cwd_norm or broad) and os.path.isdir(surface_base):
-        best_ts, best_cid, best_cwd, best_src = 0.0, "", "", "surface_cwd"
+        best_sc, best_cid, best_cwd, best_src = None, "", "", "surface_cwd"
         try:
             for dn in os.listdir(surface_base):
-                if dn[:1] in ("_", "."):
-                    continue
+                if dn[:1] in ("_", "."): continue
                 kw = read_json(os.path.join(surface_base, dn, "active_keyword.json"))
-                if not (kw and kw.get("convId")):
-                    continue
+                if not (kw and kw.get("convId")): continue
                 kw_cwd = str(kw.get("cwd") or "")
                 exact = bool(cwd_norm and real(kw_cwd) == cwd_norm)
-                if not (exact or (broad and base_eq(kw_cwd))):
-                    continue
+                if not (exact or (broad and base_eq(kw_cwd))): continue
                 ts, cid = float(kw.get("ts") or 0), str(kw["convId"]).strip()
-                if fresh_ok(cid, ts) and ts > best_ts:
-                    best_ts, best_cid, best_cwd, best_src = ts, cid, kw_cwd, ("surface_cwd" if exact else "surface_space")
-        except OSError:
-            best_cid = ""
-        if best_cid:
-            return best_cid, best_src, best_cwd
+                if not fresh_ok(cid, ts): continue
+                sc = (int(has_brain(cid)), int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), conv_mtime(agy_dir, cid, ts))
+                if best_sc is None or sc > best_sc: best_sc, best_cid, best_cwd, best_src = sc, cid, kw_cwd, ("surface_cwd" if exact else "surface_space")
+        except OSError: best_cid = ""
+        if best_cid and has_brain(best_cid): return best_cid, best_src, best_cwd
         if cwd_norm:
             ckey = hashlib.sha256(cwd_norm.encode("utf-8", "replace")).hexdigest()[:12]
             ctodo = read_json(os.path.join(surface_base, "_cwd_todos", f"{ckey}.json")) or {}
-            if ctodo.get("convId") and fresh_ok(str(ctodo["convId"]).strip(), float(ctodo.get("ts") or 0)):
+            if ctodo.get("convId") and fresh_ok(str(ctodo["convId"]).strip(), float(ctodo.get("ts") or 0)) and has_brain(str(ctodo["convId"]).strip()):
                 return str(ctodo["convId"]).strip(), "cwd_todos", ""
+        if best_cid: return best_cid, best_src, best_cwd
     return "", "", ""
 
 

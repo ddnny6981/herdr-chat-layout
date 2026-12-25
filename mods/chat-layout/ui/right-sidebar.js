@@ -2,13 +2,14 @@ import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { run, setShared, settings, shared, terminals } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterTodoItems } from '../lib/artifact-state.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
 import { renderConfigPanel } from './config-panel.js';
@@ -95,6 +96,8 @@ export const renderRightSidebar = (ctx) => {
     view.configState = null;
     view.overviewModelsOpen = false; view.overviewCfgOpen = false; view.doriSbThreadKey = ''; view.doriHcSelectedAddr = '';
   }
+  const syncState = shared(WORKSPACE_SYNC_KEY) || null;
+  if (activeTab === 'dag') markDagStale(view.dagState, insp, syncState);
   const artList = shared(ARTIFACT_LIST_KEY) || {};
   const artItems = Array.isArray(artList.items) ? artList.items : [];
   const artCount = artItems.length;
@@ -173,6 +176,9 @@ export const renderRightSidebar = (ctx) => {
 
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
     .child(tabsStrip)
+    .child(h_flex().id('rs-sync-now').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
+      .on_click((_e, nextCx) => { emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared }); nextCx.notify(); })
+      .child(uiIcon('rotate', 12, t.muted)))
     .child(h_flex().id('rs-search-toggle').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .bg(searchOpen ? t.selected : '#00000000')
       .border(1).border_color(searchOpen ? t.accent : '#00000000')

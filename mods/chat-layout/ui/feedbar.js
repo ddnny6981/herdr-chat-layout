@@ -14,6 +14,7 @@ import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { renderDoriHcFeedHeader } from './dori-hc-header.js';
+import { renderSplitPaneControls } from './feed-split-overlay.js';
 import { personaAccentColor } from './persona-avatar.js';
 import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
@@ -178,6 +179,7 @@ export const renderFeedHeader = (ctx) => {
       .on_click((_e, cx) => { view.hdrActionsOpen = !view.hdrActionsOpen; cx.notify(); })
       .child(uiIcon(view.hdrActionsOpen ? 'x' : 'more', 12, view.hdrActionsOpen ? t.foreground : t.muted)))
     .child(headerDivider(t))
+    .when(Boolean(ctx.onSplitRight), (e) => e.child(renderSplitPaneControls({ paneId: ctx.paneId || 'feed', splitCount: ctx.splitCount || 1, isActivePane: ctx.isActivePane !== false, t, onSplitRight: ctx.onSplitRight, onSplitDown: ctx.onSplitDown, onClosePane: ctx.onClosePane })))
     .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t));
 };
 

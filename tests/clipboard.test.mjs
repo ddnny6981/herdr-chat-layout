@@ -6,8 +6,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import {
-  buildClipboardCommand, buildWinClipboardScript, detectPlatform, isValidImageBytes, saveClipboardImage,
+  buildClipboardCommand, buildWinClipboardScript, detectPlatform, extractImageFilePathFromText, handlePasteAction,
+  isValidImageBytes, pasteClipboardImage, saveClipboardImage,
 } from '../mods/chat-layout/lib/clipboard.js';
+import { switchViewDraftState } from '../mods/chat-layout/lib/draft-sync.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -132,4 +134,112 @@ test('saveClipboardImage accepts valid PNG and cleans up invalid output', async 
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('extractImageFilePathFromText accepts single local image paths only', () => {
+  const ok = [
+    ['C:\\Users\\a b\\shot.png', 'C:\\Users\\a b\\shot.png'],
+    ['"C:\\Users\\a b\\shot.PNG"\r\n', 'C:\\Users\\a b\\shot.PNG'],
+    ["'C:/x/y.jpeg'", 'C:/x/y.jpeg'],
+    ['\\\\server\\share\\a.webp', '\\\\server\\share\\a.webp'],
+    ['/home/u/My Shots/a.gif', '/home/u/My Shots/a.gif'],
+    ['~/a.bmp', '~/a.bmp'],
+    ['file:///C:/Users/a%20b/shot.jpg', 'C:/Users/a b/shot.jpg'],
+    ['file:///tmp/a.png', '/tmp/a.png'],
+    ['file://server/share/a.png', '//server/share/a.png'],
+  ];
+  for (const [input, expected] of ok) assert.equal(extractImageFilePathFromText(input), expected, input);
+  const bad = [
+    '', null, 'https://example.com/a.png', 'http://example.com/a.png', 'C:/a.png\nC:/b.png',
+    'please look at a.png', 'a.png', 'C:/a.txt', '/review shot.png', '/review /tmp/shot.png',
+    '"C:/a.png" "C:/b.png"', 'C:/a.png C:/b.png', '/tmp/a.png /tmp/b.png', '"C:/a.png', 'file:///tmp/%zz.png',
+  ];
+  for (const input of bad) assert.equal(extractImageFilePathFromText(input), null, String(input));
+});
+
+test('saveClipboardImage reports size and distinguishes failure codes', async () => {
+  const run = async (res) => saveClipboardImage('/nope/x.png', {
+    platform: 'linux',
+    fs: { mkdir: async () => {}, unlink: async () => {}, readFile: async () => PNG_SIG },
+    exec: async () => res,
+  });
+  assert.equal((await run({ code: 0 })).size, PNG_SIG.length);
+  assert.match((await run({ code: 2 })).reason, /wl-paste/);
+  assert.equal((await run({ code: 1 })).reason, '클립보드에 이미지가 없습니다.');
+  assert.match((await run({ code: 127, stderr: '\nsh: boom\nmore' })).reason, /sh: boom$/);
+  assert.match((await run({ code: -1, stderr: 'spawn failed' })).reason, /spawn failed/);
+});
+
+test('handlePasteAction routes image paths, plain text, and empty clipboard', () => {
+  const calls = [];
+  const view = { attachments: [], nextAttId: 1, ta: { replace: (t) => calls.push(['replace', t]) } };
+  const cxFor = (text) => ({ read_from_clipboard: () => text, notify: () => {}, spawn: () => calls.push(['spawn']) });
+  const deps = { home: '/h', appendAttachments: (_v, paths) => calls.push(['attach', paths]) };
+  handlePasteAction(view, cxFor('"C:\\shots\\a.png"'), deps);
+  handlePasteAction(view, cxFor('hello a.png'), deps);
+  handlePasteAction(view, cxFor(''), deps);
+  assert.deepEqual(calls, [['attach', ['C:\\shots\\a.png']], ['replace', 'hello a.png'], ['spawn']]);
+  assert.equal(view.attachments[0].pending, true);
+});
+
+const pasteHarness = (code = 0) => {
+  const unlinked = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const view = { attachments: [], nextAttId: 1, attachmentsByAddr: new Map(), draft: '' };
+  let done;
+  const cx = { notify: () => {}, spawn: (fn) => { done = fn(cx); } };
+  const deps = {
+    home: '/h',
+    platform: 'linux',
+    getTargetAddress: () => 'term-a',
+    exec: async () => { await gate; return { code }; },
+    fs: { mkdir: async () => {}, unlink: async (p) => { unlinked.push(p); }, readFile: async () => PNG_SIG },
+  };
+  return { view, cx, deps, unlinked, finish: async () => { release(); await done; } };
+};
+
+test('pasteClipboardImage persists the saved attachment with sizeBytes', async () => {
+  const h = pasteHarness();
+  const attached = [];
+  pasteClipboardImage(h.view, h.cx, { ...h.deps, onAttached: (att, p) => attached.push([att, p]) });
+  await h.finish();
+  const [att] = h.view.attachmentsByAddr.get('term-a');
+  assert.equal(att.pending, false);
+  assert.equal(att.sizeBytes, PNG_SIG.length);
+  assert.deepEqual(attached, [[att, att.path]]);
+});
+
+test('pasteClipboardImage removes the pending chip on failure', async () => {
+  const h = pasteHarness(1);
+  pasteClipboardImage(h.view, h.cx, h.deps);
+  await h.finish();
+  assert.deepEqual(h.view.attachments, []);
+  assert.equal(h.view.attachmentsByAddr.has('term-a'), false);
+});
+
+test('pasteClipboardImage keeps the image with its session when the user switches mid-save', async () => {
+  for (const code of [0, 1]) {
+    const h = pasteHarness(code);
+    pasteClipboardImage(h.view, h.cx, h.deps);
+    switchViewDraftState(h.view, 'term-a', 'term-b', {});
+    await h.finish();
+    assert.deepEqual(h.view.attachments, []);
+    assert.equal(h.view.attachmentsByAddr.has('term-b'), false);
+    if (code === 0) {
+      assert.equal(h.view.attachmentsByAddr.get('term-a')[0].pending, false);
+      assert.deepEqual(h.unlinked, []);
+    } else {
+      assert.equal(h.view.attachmentsByAddr.has('term-a'), false);
+    }
+  }
+});
+
+test('pasteClipboardImage deletes the file when the chip was removed mid-save', async () => {
+  const h = pasteHarness();
+  pasteClipboardImage(h.view, h.cx, h.deps);
+  h.view.attachments = [];
+  await h.finish();
+  assert.equal(h.unlinked.length, 1);
+  assert.equal(h.view.attachmentsByAddr.size, 0);
 });

@@ -1,8 +1,8 @@
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, notify, readTextFile, setShared } from 'herdr';
-import { handlePasteAction } from '../lib/clipboard.js';
+import { appHome, checking, exec, notify, readTextFile, setShared, shared } from 'herdr';
+import { handlePasteAction, pasteClipboardImage } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
@@ -22,7 +22,9 @@ import { renderPersonaMentionMenu, renderRoomComposerBar } from './persona-menti
 import { badge, botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
 import { renderSlashMenu } from './slash-menu.js';
 
-const pasteDeps = () => ({ appHome, checking, exec, fs, notify });
+const pasteDeps = (target) => ({
+  appHome, checking, exec, fs, notify, shared, appendAttachments, getTargetAddress: () => target?.address || '',
+});
 const voiceDeps = () => ({ appHome, checking, exec, readTextFile, notify });
 
 export const renderComposer = (ctx) => {
@@ -155,7 +157,7 @@ export const renderComposer = (ctx) => {
             .key_context(anyMenu ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
             .on_action('chat_layout_send', (_e, cx) => view.send(cx))
             .on_action('chat_layout_blur', () => view.ta?.blur())
-            .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps()))
+            .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps(target)))
             .on_action('chat_layout_voice_toggle', (_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
             .on_action('chat_layout_move_to', (_e, cx) => view.openMoveTo(cx))
             .on_action('chat_layout_slash_up', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, -1, cx) : (fileOpen ? moveFileSel(view, fileItems, -1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx))))
@@ -197,6 +199,9 @@ export const renderComposer = (ctx) => {
               .text_size(11).font_medium().text_color(t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pickAndAttachFiles(view, cx))
               .child(uiIcon('file-plus', 12, t.muted)).child('Attach'))
+            .child(h_flex().id('paste-img-btn').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              .hover((st) => st.bg(t.hover)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
+              .child(uiIcon('image', 12, t.muted)))
             .child(h_flex().id('voice-btn').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(isRec ? alpha(sem.blocked, 0.16) : (isTr ? alpha(t.accent, 0.14) : '#00000000'))
               .text_size(11).font_medium().text_color(isRec ? sem.blocked : (isTr ? t.accent : t.muted))
