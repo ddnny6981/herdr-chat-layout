@@ -56,24 +56,22 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
     def base_eq(p):
         return bool(space_hint and os.path.basename(str(p or "").rstrip("\\/")).lower() == space_hint)
     if fg_pid > 0 and os.path.isdir(surface_base):
+        best = None
         try:
             for dn in os.listdir(surface_base):
-                if dn[:1] in ("_", "."):
-                    continue
+                if dn[:1] in ("_", "."): continue
                 sdir = os.path.join(surface_base, dn)
                 rs = read_json(os.path.join(sdir, "resume_state.json")) or {}
-                try:
-                    pid = int(rs.get("lastParentPid") or 0)
-                except (ValueError, TypeError):
-                    pid = 0
-                if pid != fg_pid:
-                    continue
+                try: pid = int(rs.get("lastParentPid") or 0)
+                except (ValueError, TypeError): pid = 0
+                if pid != fg_pid: continue
                 kw, td = read_json(os.path.join(sdir, "active_keyword.json")) or {}, read_json(os.path.join(sdir, "active_todos.json")) or {}
                 cid = str(kw.get("convId") or td.get("convId") or "").strip()
-                if cid:
-                    return cid, "pid", str(kw.get("cwd") or "")
-        except OSError:
-            pass
+                if not cid: continue
+                sc = (int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), int(bool(sl and sl.get("conversation_id") == cid)), conv_mtime(agy_dir, cid, max(float(kw.get("ts") or 0), float(td.get("ts") or 0))))
+                if best is None or sc > best[0]: best = (sc, cid, str(kw.get("cwd") or ""))
+        except OSError: pass
+        if best: return best[1], "pid", best[2]
     if sl and isinstance(sl.get("conversation_id"), str) and cwd_norm and real(sl.get("cwd")) == cwd_norm:
         cid = sl["conversation_id"].strip()
         if fresh_ok(cid, float(sl.get("ts") or 0)):

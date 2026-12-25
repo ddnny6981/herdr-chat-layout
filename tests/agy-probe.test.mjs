@@ -110,6 +110,15 @@ test('agy_probe isolates sessions by foreground PID and refuses stale/foreign cw
     const futureMs = String(Date.now() + 600000);
     const stale = execFileSync('python3', [PROBE, cwd, 't4', '8888', futureMs], { env, encoding: 'utf8' }).trim();
     assert.equal(stale, 'null');
+
+    // Regression: subagents sharing the same lastParentPid must NEVER hijack the live root conversation
+    mkSess('000-subagent', 'conv-sub-old', 3333, 'Old Subagent Reply');
+    mkSess('zzz-root-main', 'conv-main-live', 3333, 'Live Main Session Reply');
+    fs.mkdirSync(path.join(agyDir, 'presence'), { recursive: true });
+    fs.writeFileSync(path.join(agyDir, 'presence', 'conv-main-live.lock'), '3333');
+    const outMain = JSON.parse(execFileSync('python3', [PROBE, cwd, 't5', '3333', '0'], { env, encoding: 'utf8' }));
+    assert.equal(outMain.convId, 'conv-main-live');
+    assert.equal(outMain.turns[0].text, 'Live Main Session Reply');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
