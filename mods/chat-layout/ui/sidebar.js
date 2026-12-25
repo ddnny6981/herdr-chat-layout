@@ -62,8 +62,8 @@ export const renderSidebar = (ctx) => {
   };
 
   const footerBadge = (label, color) =>
-    h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
-      .bg(alpha(color, 0.16)).text_size(9.5).font_semibold().text_color(color).child(label);
+    h_flex().h(18).px(4).flex_shrink(0).items_center().justify_center()
+      .text_size(10).font_medium().text_color(color).child(label);
 
   const needsHidden = isCollapsed(col, 'sec:needs-answer');
   const directHidden = isCollapsed(col, 'sec:direct');
@@ -96,12 +96,12 @@ export const renderSidebar = (ctx) => {
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_y_scrollbar().pb(12)
       .when(Boolean(doriTarget), (el) => el
         .child(sectionToggle('sec-direct-hdr', 'sec:direct', String(doriTarget.name || 'Dori').toUpperCase(), 1, true))
-        .when(!directHidden, (x) => x.child(h_flex().id('dori-direct-row').h(42).mx(8).px(8).gap(7).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-          .bg(doriSelected ? t.selected : t.surface)
-          .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
+        .when(!directHidden, (x) => x.child(h_flex().id('dori-direct-row').h(40).mx(6).px(8).gap(7).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          .bg(doriSelected ? t.selected : '#00000000')
+          .border(1).border_color(doriSelected ? t.border : '#00000000')
           .hover((st) => st.bg(doriSelected ? t.selected : t.hover))
           .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
-          .child(botAvatar(doriTarget.avatarRel, 26, '', t))
+          .child(botAvatar(doriTarget.avatarRel, 24, '', t))
           .child(v_flex().flex_1().min_w(0).gap(1)
             .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(doriTarget.name))
             .child(div().text_size(9.5).text_color(t.muted).truncate().child(
@@ -110,9 +110,10 @@ export const renderSidebar = (ctx) => {
                 : `${doriTarget.machine || 'local'} · ~/.dori`
             )))
           .when(Boolean(doriHcText), (e) => e.child(
-            h_flex().id('dori-hc-sb-toggle').h(18).px(5).gap(2).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-              .bg(alpha(doriHcColor, 0.16)).border(1).border_color(doriHcOpen ? alpha(doriHcColor, 0.55) : '#00000000')
-              .text_size(9.5).font_semibold().text_color(doriHcColor)
+            h_flex().id('dori-hc-sb-toggle').h(18).px(4).gap(2).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+              .bg(doriHcOpen ? t.raised : '#00000000')
+              .text_size(9.5).font_medium().text_color(doriHcColor)
+              .hover((st) => st.bg(t.hover))
               .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc); cx.notify(); })
               .child(uiIcon(doriHcOpen ? 'chevron-down' : 'chevron-right', 9, doriHcColor))
               .child(`HC ${doriHcText}`)

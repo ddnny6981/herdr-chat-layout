@@ -29,8 +29,8 @@ const shortTabChip = (view, it, { sel, persona, channel, orderedTabIds, activeDr
   const shortId = bareAddr(it.address);
   const acc = persona ? personaAccentColor(persona.colorIdx, t) : null;
   return h_flex().id('tab-chip-' + it.address).relative().h(26).flex_shrink(0).px(7).gap(5).items_center().rounded(6).cursor_pointer()
-    .border(1).border_color(sel ? t.accent : alpha(t.border, 0.8))
-    .bg(sel ? t.selected : t.surface)
+    .border(1).border_color(sel ? t.border : '#00000000')
+    .bg(sel ? t.selected : '#00000000')
     .when(isDragged, (e) => e.opacity(0.5))
     .when(showBar, (e) => e.child(div().absolute().top(2).bottom(2).w(2).rounded(2).bg(t.accent).when(dir === 'before', (b) => b.left(0)).when(dir === 'after', (b) => b.right(0))))
     .hover((st) => st.bg(sel ? t.selected : t.hover))
@@ -79,12 +79,12 @@ export const renderFeedHeader = (ctx) => {
       ? statusPill('blocked', t, '응답 대기')
       : (isDori && (view.sending || transcript?.waiting) ? statusPill('working', t, `${target.name || 'Dori'} 대기…`) : null));
 
-  const scrollBottomBtn = h_flex().id('scroll-bottom-btn').h(26).px(7).gap(3).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
-    .bg(t.raised).border(1).border_color(view.hasUnseenBelow ? t.accent : alpha(t.border, 0.8))
-    .hover((s) => s.bg(t.hover).border_color(t.accent))
+  const scrollBottomBtn = h_flex().id('scroll-bottom-btn').h(26).px(6).gap(3).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
+    .bg(view.hasUnseenBelow ? t.selected : '#00000000').border(1).border_color(view.hasUnseenBelow ? t.border : '#00000000')
+    .hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
-    .child(uiIcon('arrow-down', 11, view.hasUnseenBelow ? t.accent : t.muted))
-    .when(Boolean(view.hasUnseenBelow), (e) => e.child(div().text_size(9.5).font_medium().text_color(t.accent).child('최신')));
+    .child(uiIcon('arrow-down', 11, view.hasUnseenBelow ? t.foreground : t.muted))
+    .when(Boolean(view.hasUnseenBelow), (e) => e.child(div().text_size(9.5).font_medium().text_color(t.foreground).child('최신')));
 
   if (isDori) {
     const hcCounts = ctx.artifactHidden
@@ -134,42 +134,38 @@ export const renderFeedHeader = (ctx) => {
     .child(h_flex().id('feed-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
       .when(Boolean(channel), (e) => e.child(
         h_flex().id('feed-room-chip').h(26).flex_shrink(0).px(8).gap(5).items_center().rounded(6).cursor_pointer()
-          .bg(target?.isRoom ? alpha(t.accent, 0.2) : t.surface)
-          .border(1).border_color(target?.isRoom ? t.accent : alpha(t.border, 0.85))
-          .hover((st) => st.bg(target?.isRoom ? alpha(t.accent, 0.24) : t.hover).border_color(t.accent))
+          .bg(target?.isRoom ? t.selected : '#00000000')
+          .border(1).border_color(target?.isRoom ? t.border : '#00000000')
+          .hover((st) => st.bg(target?.isRoom ? t.selected : t.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); })
-          .child(uiIcon('message', 11, target?.isRoom ? t.accent : t.muted))
-          .child(div().max_w(120).truncate().text_size(11).font_semibold().text_color(target?.isRoom ? t.accent : t.foreground).child(`# ${channel.name}`))
-          .child(badge(String(roomCount), t, Boolean(target?.isRoom)))
+          .child(uiIcon('message', 11, target?.isRoom ? t.foreground : t.muted))
+          .child(div().max_w(120).truncate().text_size(11).font_semibold().text_color(target?.isRoom ? t.foreground : t.muted).child(`# ${channel.name}`))
+          .child(div().text_size(10).text_color(t.dim).child(String(roomCount)))
       ))
       .children(tabItems.map((it) => shortTabChip(view, it, { sel: target?.address === it.address, persona: personaMap.get(it.address), channel, orderedTabIds, activeDrag, paneCountByTab, t, sem })))
       .when(subItems.length > 0, (e) => e.child(
         h_flex().id('feed-sub-toggle').h(26).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
-          .border(1).border_color(!subsHidden ? t.accent : t.border)
-          .bg(!subsHidden ? alpha(t.accent, 0.16) : t.raised)
-          .text_size(10).font_semibold().text_color(!subsHidden ? t.accent : t.muted)
-          .hover((st) => st.border_color(t.accent).text_color(t.foreground))
+          .bg(!subsHidden ? t.selected : '#00000000')
+          .text_size(10).font_medium().text_color(!subsHidden ? t.foreground : t.muted)
+          .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, subsKey, true); cx.notify(); })
-          .child(uiIcon(subsHidden ? 'chevron-right' : 'chevron-down', 10, !subsHidden ? t.accent : t.muted))
-          .child(uiIcon('bot', 10, !subsHidden ? t.accent : t.muted))
+          .child(uiIcon(subsHidden ? 'chevron-right' : 'chevron-down', 10, t.muted))
+          .child(uiIcon('bot', 10, t.muted))
           .child(String(subItems.length))
       ))
       .when(Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length), (e) => e.child(
         h_flex().id('feed-quick-agent').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-          .border(1).border_color(alpha(t.accent, 0.65)).bg(alpha(t.accent, 0.14)).text_color(t.accent)
-          .hover((st) => st.bg(alpha(t.accent, 0.25))).on_click(() => quickLaunchDefault(channel))
-          .child(uiIcon('sparkles', 12, t.accent))
+          .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => quickLaunchDefault(channel))
+          .child(uiIcon('sparkles', 12, t.muted))
       ))
       .child(h_flex().id('feed-new-tab').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-        .border(1).border_color(t.border).bg(t.surface).text_color(t.muted)
-        .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel))
+        .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel))
         .child(uiIcon('plus', 12, t.muted))))
     .when(Boolean(livePill), (e) => e.child(livePill))
     .child(scrollBottomBtn)
     .when(Boolean(!target?.isRoom && target?.address), (e) => e.child(
       h_flex().id('feed-persona-edit').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
-        .bg(t.raised).border(1).border_color(alpha(t.border, 0.8))
-        .hover((s) => s.bg(t.hover).border_color(t.accent))
+        .hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
           cx.stop_propagation();
           openPersonaEditor(target, personaMap.get(target.address) || resolveSessionPersona(target, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)), { openOverlay });
@@ -177,10 +173,10 @@ export const renderFeedHeader = (ctx) => {
         .child(uiIcon('pencil', 11, t.muted))
     ))
     .child(h_flex().id('hdr-more-btn').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
-      .bg(view.hdrActionsOpen ? t.selected : t.raised).border(1).border_color(view.hdrActionsOpen ? t.accent : alpha(t.border, 0.8))
-      .hover((s) => s.bg(t.hover).border_color(t.accent))
+      .bg(view.hdrActionsOpen ? t.selected : '#00000000')
+      .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.hdrActionsOpen = !view.hdrActionsOpen; cx.notify(); })
-      .child(uiIcon(view.hdrActionsOpen ? 'x' : 'more', 12, view.hdrActionsOpen ? t.accent : t.muted)))
+      .child(uiIcon(view.hdrActionsOpen ? 'x' : 'more', 12, view.hdrActionsOpen ? t.foreground : t.muted)))
     .child(headerDivider(t))
     .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t));
 };

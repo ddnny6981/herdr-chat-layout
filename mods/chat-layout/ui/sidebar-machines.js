@@ -16,8 +16,8 @@ import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
 import { closeBtn, pinBtn, renderPersonaSidebarRow, renderSubRow } from './sidebar-pins.js';
 
 const statusCountTag = (label, color) =>
-  h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
-    .bg(alpha(color, 0.16)).text_size(9).font_semibold().text_color(color).child(label);
+  h_flex().h(16).px(3).flex_shrink(0).items_center().justify_center()
+    .text_size(9.5).font_medium().text_color(color).child(label);
 
 export const buildMachineRows = ({
   view, t, col, machineGroups, hasDef, pins, activeTarget, doriSelected,
@@ -39,11 +39,11 @@ export const buildMachineRows = ({
   const subTogglePill = (id, key, count) => {
     const hidden = isCollapsed(col, key);
     return h_flex().id(id).h(18).px(4).gap(2).flex_shrink(0).items_center().rounded(4).cursor_pointer()
-      .bg(hidden ? alpha(t.accent, 0.14) : t.raised).border(1).border_color(hidden ? alpha(t.accent, 0.45) : t.border)
-      .text_size(9).font_medium().text_color(hidden ? t.accent : t.muted)
-      .hover((st) => st.border_color(t.accent).text_color(t.foreground))
+      .bg(hidden ? t.raised : '#00000000')
+      .text_size(9.5).font_medium().text_color(hidden ? t.foreground : t.muted)
+      .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, key); cx.notify(); })
-      .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 9, hidden ? t.accent : t.muted))
+      .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 9, t.muted))
       .child(String(count));
   };
 
@@ -54,19 +54,18 @@ export const buildMachineRows = ({
     const mHidden = isCollapsed(col, mKey, isEmpty);
     const mStatus = mg.blockedCount > 0 ? 'blocked' : (mg.ready ? (mg.sessionCount > 0 ? 'done' : 'idle') : 'blocked');
     rows.push(
-      h_flex().id(`m-hdr-${mg.id}`).h(30).mx(8).mt(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-        .bg(t.surface).border(1).border_color(t.border)
+      h_flex().id(`m-hdr-${mg.id}`).h(26).mx(6).mt(6).px(5).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => { toggleCollapsed(col, mKey, isEmpty); cx.notify(); })
         .child(chevron(`m-tog-${mg.id}`, mKey, isEmpty))
         .child(dot(mStatus, t))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(mg.label))
-        .child(badge(String(mg.sessionCount), t, mg.sessionCount > 0))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(mg.label))
+        .child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(String(mg.sessionCount)))
         .when(hasDef && mg.ready, (e) => e.child(
           h_flex().id(`m-quick-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
-            .hover((st) => st.bg(alpha(t.accent, 0.2)))
+            .hover((st) => st.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); quickLaunchDefault(launchCtx); })
-            .child(uiIcon('sparkles', 11, t.accent))
+            .child(uiIcon('sparkles', 11, t.muted))
         ))
         .when(mg.ready || mg.status !== 'unavailable', (e) => e.child(
           h_flex().id(`m-add-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
@@ -104,8 +103,8 @@ export const buildMachineRows = ({
           const wsMemKey = `ws-mem:${ws.key}`;
           const wsHidden = isCollapsed(col, wsMemKey, !s.active);
           rows.push(
-            h_flex().id(`ws-${ws.key}`).h(30).ml(8).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-              .bg(wsRoomOn ? alpha(t.accent, 0.16) : (isWsActive ? t.selected : '#00000000')).border_l(2).border_color(isWsActive ? t.accent : '#00000000')
+            h_flex().id(`ws-${ws.key}`).h(28).ml(8).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+              .bg(isWsActive ? t.selected : '#00000000')
               .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
               .on_click((_e, cx) => {
                 if (wsSessions.length >= 1) { selectProjectRoom(view, s, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); return; }
@@ -141,8 +140,8 @@ export const buildMachineRows = ({
       const memKey = `sp-mem:${s.id}`;
       const memHidden = isCollapsed(col, memKey, !s.active);
       rows.push(
-        h_flex().id(`space-${s.id}`).relative().h(30).ml(8).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-          .bg(spRoomActive ? alpha(t.accent, 0.16) : (spRowOn ? t.selected : '#00000000')).border_l(2).border_color(spRowOn ? t.accent : '#00000000')
+        h_flex().id(`space-${s.id}`).relative().h(28).ml(8).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          .bg(spRowOn ? t.selected : '#00000000')
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
           .hover((st) => st.bg(spRowOn ? t.selected : t.hover))

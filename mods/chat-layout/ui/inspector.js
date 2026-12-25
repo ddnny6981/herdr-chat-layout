@@ -19,11 +19,11 @@ const openRightTab = (target, st, tab, cx) => {
 };
 
 const statusChip = (t, { id = null, bg = null, clickable = false, onClick = null } = {}) => {
-  let el = h_flex().h(20).px(6).gap(3).rounded(4).flex_shrink(0).items_center()
-    .bg(bg || t.raised).border(1).border_color(alpha(t.border, 0.5));
+  let el = h_flex().h(20).px(5).gap(3).rounded(4).flex_shrink(0).items_center()
+    .bg(bg || '#00000000');
   if (id) el = el.id(id);
   if (clickable && typeof onClick === 'function') {
-    el = el.cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent)).on_click(onClick);
+    el = el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(onClick);
   }
   return el;
 };

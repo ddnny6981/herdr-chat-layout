@@ -22,12 +22,12 @@ export const statusPill = (status, t, label) => {
 export const miniStatusTag = (status, t) => {
   const sem = semanticTokens(t);
   if (status === 'working') {
-    return h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
-      .text_size(9).font_semibold().bg(alpha(sem.working, 0.16)).text_color(sem.working).child('작업중');
+    return h_flex().h(18).px(4).gap(4).flex_shrink(0).items_center().justify_center()
+      .text_size(9.5).font_medium().text_color(sem.working).child(dot('working', t)).child('작업중');
   }
   if (status === 'blocked') {
-    return h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
-      .text_size(9).font_semibold().bg(alpha(sem.blocked, 0.18)).text_color(sem.blocked).child('대기');
+    return h_flex().h(18).px(4).gap(4).flex_shrink(0).items_center().justify_center()
+      .text_size(9.5).font_semibold().text_color(sem.blocked).child(dot('blocked', t)).child('대기');
   }
   return null;
 };
@@ -35,7 +35,7 @@ export const miniStatusTag = (status, t) => {
 export const badge = (text, t, accent = false) =>
   h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
     .text_size(9.5).font_medium()
-    .bg(accent ? alpha(t.accent, 0.18) : t.raised)
+    .bg(accent ? alpha(t.accent, 0.12) : alpha(t.foreground, 0.05))
     .text_color(accent ? t.accent : t.muted)
     .child(text);
 
@@ -80,21 +80,20 @@ export const headerDivider = (t) =>
 
 export const viewModeToggle = (idPrefix, isTerminal, onSetMode, t) => {
   const seg = (id, label, iconName, active, mode) =>
-    h_flex().id(`${idPrefix}-${id}`).flex_1().h_full().gap(4).items_center().justify_center().rounded(4).cursor_pointer()
+    h_flex().id(`${idPrefix}-${id}`).flex_1().h_full().gap(4).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(active ? t.selected : '#00000000')
-      .border(1).border_color(active ? t.accent : '#00000000')
-      .text_size(11).font_semibold()
+      .text_size(11).font_medium()
       .text_color(active ? t.foreground : t.muted)
       .when(!active, (e) => e.hover((st) => st.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => {
         cx.stop_propagation();
         onSetMode(mode, cx);
       })
-      .child(uiIcon(iconName, 12, active ? t.accent : t.muted))
+      .child(uiIcon(iconName, 12, active ? t.foreground : t.muted))
       .child(label);
 
-  return h_flex().id(`${idPrefix}-mode-seg`).w(134).h(28).flex_shrink(0).p(2).gap(2).items_center()
-    .rounded(6).bg(t.raised).border(1).border_color(t.border)
+  return h_flex().id(`${idPrefix}-mode-seg`).w(130).h(26).flex_shrink(0).p(2).gap(2).items_center()
+    .rounded(7).bg(t.raised).border(1).border_color(t.border)
     .child(seg('chat', 'Chat', 'message', !isTerminal, 'chat'))
     .child(seg('term', 'Term', 'terminal', isTerminal, 'terminal'));
 };

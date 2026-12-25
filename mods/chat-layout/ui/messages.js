@@ -104,12 +104,12 @@ export const buildFeedChildren = (ctx) => {
             .child(h_flex().gap(6).items_center()
               .when(Boolean(extMeta), (e) => e.child(extMeta))
               .when(Boolean(text), (e) => e.child(copyBtn(msgKey, showText, view, t)))
-              .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
+              .child(div().text_size(10.5).font_medium().text_color(t.muted).child('You'))
               .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
             .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
             .when(Boolean(showText), (e) => e.child(
-              div().max_w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(8)
-                .bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
+              div().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
+                .bg(t.surface).border(1).border_color(t.border)
                 .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
                 .child(renderSelectableText(msgKey, showText, t, userSelCtx))
             ))
@@ -129,21 +129,19 @@ export const buildFeedChildren = (ctx) => {
       .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t))) : null;
     children.push(
       h_flex().w_full().min_w(0).gap(10).items_start()
-        .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 30, onClick: openEdit }) : icon(target?.program, t, 30)))
+        .child(target?.avatarRel ? botAvatar(target.avatarRel, 28, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 28, onClick: openEdit }) : icon(target?.program, t, 28)))
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(persona
-              ? div().cursor_pointer().px(3).rounded(4).text_size(12.5).font_bold().text_color(accent)
-                  .hover((st) => st.bg(alpha(accent, 0.14))).on_click(openEdit)
+              ? div().cursor_pointer().rounded(4).text_size(12.5).font_semibold().text_color(t.foreground)
+                  .hover((st) => st.text_color(accent)).on_click(openEdit)
                   .child(persona.displayName || target?.name || 'Agent')
               : div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
-            .when(Boolean(persona?.role), (e) => e.child(personaRolePill(persona.role, accent, t)))
-            .when(Boolean(persona?.runtime && persona.runtime !== persona.role), (e) => e.child(badge(persona.runtime, t, false)))
-            .when(Boolean(persona), (e) => e.child(div().min_w(0).truncate().text_size(10).text_color(t.dim).child(`@${persona.handle} · ${persona.shortAddr}`)))
+            .when(Boolean(persona?.role), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(persona.role)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
-            .when(Boolean(turn.model), (e) => e.child(badge(turn.model, t, false)))
-            .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime)))
-            .when(turn.role === 'output', (e) => e.child(badge('LIVE SCREEN', t, false)))
+            .when(Boolean(turn.model), (e) => e.child(div().text_size(10).text_color(t.dim).child(`· ${turn.model}`)))
+            .when(Boolean(turnTime), (e) => e.child(div().text_size(10).text_color(t.dim).child(turnTime)))
+            .when(turn.role === 'output', (e) => e.child(div().text_size(9.5).text_color(sem.working).child('● live')))
             .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t))))
           .when(isReport, (e) => e.child(renderEmbedFrame({
             id: `dm-emb-${idx}`, accentColor: accent, badgeLabel: cls.badgeLabel, title: cls.title,
@@ -152,8 +150,7 @@ export const buildFeedChildren = (ctx) => {
           .when(!isReport, (e) => e
             .when(Boolean(workEl), (x) => x.child(workEl))
             .when(Boolean(bodyEl), (x) => x.child(
-              v_flex().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(8)
-                .bg(t.surface).border(1).border_color(t.border).child(bodyEl)
+              v_flex().w_full().min_w(0).overflow_hidden().py(2).child(bodyEl)
             ))
             .when(Boolean(artStrip), (x) => x.child(artStrip))
             .when(Boolean(imgStrip), (x) => x.child(imgStrip))))
@@ -175,8 +172,8 @@ export const buildFeedChildren = (ctx) => {
             .child(div().text_size(9.5).text_color(t.dim).child(m.time))
             .child(div().text_size(9.5).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
           .when(Boolean(m.text), (e) => e.child(
-            div().max_w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(8)
-              .bg(alpha(t.accent, 0.16)).border(1).border_color(m.status === 'error' ? sem.blocked : alpha(t.accent, 0.45))
+            div().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
+              .bg(t.surface).border(1).border_color(m.status === 'error' ? sem.blocked : t.border)
               .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(sentKey, m.text, view))
               .child(renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine, availW: userAvailW }))
           ))
