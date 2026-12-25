@@ -20,7 +20,7 @@ export const renderDoriHcFeedHeader = (ctx, { livePill, scrollBottomBtn, sem }) 
   const list = [...hcState.active];
   if (target?.address && !list.some((s) => s.address === target.address)) {
     const extra = hcState.all.find((s) => s.address === target.address)
-      || { address: target.address, shortAddr: bareAddr(target.address), title: target.name || target.address, effectiveStatus: target.status || 'idle', kind: target.doriHcKind || 'lane', live: true };
+      || { address: target.address, shortAddr: bareAddr(target.address), title: target.name || target.address, roleLabel: target.doriHcRoleLabel || '', responsibility: target.doriHcResponsibility || '', effectiveStatus: target.status || 'idle', kind: target.doriHcKind || 'lane', live: true };
     list.unshift(extra);
   }
 
@@ -51,6 +51,7 @@ export const renderDoriHcFeedHeader = (ctx, { livePill, scrollBottomBtn, sem }) 
           .on_click((_ev, cx) => { cx.stop_propagation(); openHcSessionInChat(s.address); cx.notify(); })
           .child(dot(meta.dot, t))
           .child(div().max_w(130).truncate().text_size(11).font_medium().text_color(sel ? t.foreground : t.muted).child(s.title || s.key))
+          .when(Boolean(s.roleLabel), (x) => x.child(badge(s.roleLabel, t, sel).max_w(64).truncate()))
           .when(Boolean(s.shortAddr), (x) => x.child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(s.shortAddr)))
           .when(s.kind !== 'role', (x) => x.child(
             h_flex().id(`dori-hc-tab-x-${s.address}`).px(3).py(1).rounded(4).items_center().justify_center()
@@ -86,6 +87,8 @@ export const renderDoriHcTargetBanner = (ctx) => {
   const liveSess = resolveDoriDirectHcTarget(view.doriHcTarget, hcState);
   const sem = semanticTokens(t);
   const title = liveSess?.title || view.doriHcTarget.title || view.doriHcTarget.key || view.doriHcTarget.address;
+  const roleLabel = liveSess?.roleLabel || view.doriHcTarget.roleLabel || '';
+  const responsibility = liveSess?.responsibility || view.doriHcTarget.responsibility || '';
   const shortId = liveSess?.shortAddr || bareAddr(view.doriHcTarget.address);
   const meta = formatDoriHcStatusMeta(liveSess ? liveSess.effectiveStatus : 'lost');
 
@@ -96,7 +99,8 @@ export const renderDoriHcTargetBanner = (ctx) => {
       .child(dot(meta.dot, t))
       .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('HC 직접 전송'))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(title))
-      .when(Boolean(shortId), (e) => e.child(badge(shortId, t, true)))
+      .when(Boolean(roleLabel), (e) => e.child(badge(roleLabel, t, true)))
+      .when(Boolean(shortId), (e) => e.child(badge(shortId, t, false)))
       .when(!liveSess, (e) => e.child(badge('종료됨', t, false)))
       .when(Boolean(liveSess), (e) => e
         .child(h_flex().id('dori-hc-bn-open').h(22).px(7).gap(3).rounded(5).cursor_pointer().flex_shrink(0).items_center()
@@ -119,5 +123,10 @@ export const renderDoriHcTargetBanner = (ctx) => {
         .hover((s) => s.bg(alpha(sem.blocked, 0.18)).border_color(sem.blocked).text_color(sem.blocked))
         .on_click((_ev, cx) => { cx.stop_propagation(); view.doriHcTarget = null; cx.notify(); })
         .child(uiIcon('x', 10, t.muted))
-        .child('다이렉트로')));
+        .child('다이렉트로')))
+    .when(Boolean(responsibility), (e) => e.child(
+      h_flex().w_full().min_w(0).gap(5).items_center()
+        .child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(t.accent).child('담당'))
+        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(responsibility))
+    ));
 };

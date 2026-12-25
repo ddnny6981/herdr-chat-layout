@@ -12,7 +12,7 @@ export const DORI_HC_QUICK_KEYS = [
   ['y', ['y', 'enter']],
   ['n', ['n', 'enter']],
   ['Esc', ['esc']],
-  ['Shift+Tab', ['shift-tab']],
+  ['Shift+Tab', ['shift+tab']],
   ['Ctrl+C', ['ctrl+c']],
 ];
 

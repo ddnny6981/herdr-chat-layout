@@ -107,7 +107,11 @@ export default class Chat extends View {
     cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.answerInput, this.keyEditInput, this.doriHcReplyInput].forEach((x) => x?.release?.()); }
+  async close() {
+    const seen = new Set([this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.answerInput, this.keyEditInput, this.doriHcReplyInput]);
+    this._searchInputs?.forEach?.((inp) => seen.add(inp));
+    seen.forEach((x) => x?.release?.());
+  }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 

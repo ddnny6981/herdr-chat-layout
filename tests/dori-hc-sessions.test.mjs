@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describeSubTerminal, resolveActiveTarget } from '../mods/chat-layout/lib/channels.js';
 import { buildDoriFeedSnapshot, fetchDoriThread } from '../mods/chat-layout/lib/dori-client.js';
+import { describeDoriHcRole } from '../mods/chat-layout/lib/dori-hc-roles.js';
 import {
   buildDoriHcSessionsState,
   cleanHcScreenTail,
@@ -269,4 +270,58 @@ test('enrichDoriHcTarget, describeSubTerminal, resolveDoriDirectHcTarget, and ta
   assert.equal(applyPendingDoriAction(view, null, doriTarget, { seq: 203, kind: 'open-all' }), true);
   assert.equal(view.doriSourceFilter, 'all');
   assert.equal(view.doriThreadKey, '');
+});
+
+test('describeDoriHcRole and buildDoriHcSessionsState populate Korean role labels, responsibilities, and search matching', () => {
+  const leadMeta = describeDoriHcRole({ kind: 'role', role: 'lead', key: 'lead', title: 'lead' });
+  assert.equal(leadMeta.roleLabel, '총괄');
+  assert.match(leadMeta.responsibility, /오케스트레이터/);
+
+  const dutyMeta = describeDoriHcRole({ kind: 'role', role: 'duty-loop', key: 'duty-loop', title: 'duty-loop' });
+  assert.equal(dutyMeta.roleLabel, '당직 루프');
+  assert.match(dutyMeta.responsibility, /점검/);
+
+  const reviewLane = describeDoriHcRole({
+    kind: 'lane', key: 'auth-review', title: 'Auth Review', done: 'Verify token flow and sign off', folder: '~/work/api',
+  });
+  assert.equal(reviewLane.roleLabel, '리뷰 담당');
+  assert.equal(reviewLane.responsibility, 'Verify token flow and sign off');
+
+  const hcData = {
+    roles: [
+      { role: 'lead', runtime: 'hc', rawId: 't10', ref: 'hc:t10' },
+      { role: 'duty', runtime: 'hc', rawId: 't11', ref: 'hc:t11' },
+    ],
+    lanes: [
+      { key: 'deploy-web', title: 'Web Deploy', rawId: 't20', status: 'open', done: 'Ship staging bundle', cwd: '/work/web' },
+    ],
+    counts: { totalLanes: 1, openLanes: 1, closedLanes: 0 },
+  };
+  const liveTerminals = [
+    { address: 'host-a/t10', state: 'live', status: 'working', agent: 'omo', name: 'dori' },
+    { address: 'host-a/t11', state: 'live', status: 'idle', agent: 'omo', name: 'duty' },
+    { address: 'host-a/t20', state: 'live', status: 'working', agent: 'antigravity', name: 'deploy-web' },
+    { address: 'host-a/t30', state: 'live', parent: 'host-a/t10', status: 'working', agent: 'codex', name: 'qa-check', cwd: '/work/qa' },
+  ];
+
+  const st = buildDoriHcSessionsState({ hcData, liveTerminals, doriMachine: 'host-a' });
+  const deploySess = st.active.find((s) => s.key === 'deploy-web');
+  assert.equal(deploySess.roleLabel, '배포 담당');
+  assert.equal(deploySess.responsibility, 'Ship staging bundle');
+
+  const childSess = st.active.find((s) => s.key === 'qa-check');
+  assert.equal(childSess.roleLabel, '하위 검증');
+  assert.match(childSess.responsibility, /총괄 하위/);
+
+  const searchDuty = buildDoriHcSessionsState({ hcData, liveTerminals, doriMachine: 'host-a', query: '당직' });
+  assert.deepEqual(searchDuty.visible.map((s) => s.key), ['duty']);
+
+  const enriched = enrichDoriHcTarget(
+    { address: 'host-a/t20', name: 't20' },
+    hcData,
+    liveTerminals,
+    'host-a',
+  );
+  assert.equal(enriched.doriHcRoleLabel, '배포 담당');
+  assert.equal(enriched.doriHcResponsibility, 'Ship staging bundle');
 });

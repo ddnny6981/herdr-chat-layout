@@ -32,7 +32,7 @@ export const renderDoriHcDetail = ({ view, session, insp, t, cx, onBack }) => {
     ? ensureDoriHcScreenLoaded(view, session.address, cx, pulseRefresh)
     : null;
   const replyInput = session.live && session.address ? (view.doriHcReplyInput || null) : null;
-  const kindLabel = session.kind === 'role' ? 'ROLE' : (session.kind === 'child' ? 'CHILD' : 'LANE');
+  const roleTag = session.roleLabel || (session.kind === 'role' ? '코어' : (session.kind === 'child' ? '하위 워커' : '작업 레인'));
   const killKey = session.address ? `dori-hc-det-kill-${session.address}` : '';
   const killing = killKey ? view.isConfirming(killKey) : false;
   const copyKey = `dori-hc-scr-cp-${session.address || session.id}`;
@@ -60,12 +60,17 @@ export const renderDoriHcDetail = ({ view, session, insp, t, cx, onBack }) => {
         })))
       .child(h_flex().w_full().min_w(0).gap(4).flex_wrap().items_center()
         .child(semTag(meta.label, stColor))
-        .child(badge(kindLabel, t, session.kind === 'lane'))
+        .child(badge(roleTag, t, true))
         .when(Boolean(session.address), (e) => e.child(badge(session.shortAddr || session.address, t, false)))
         .when(Boolean(session.agent), (e) => e.child(badge(session.agent, t, false)))
         .when(Boolean(session.model), (e) => e.child(badge(session.model, t, false)))
         .when(session.turn != null && session.turn > 0, (e) => e.child(badge(`turn ${session.turn}`, t, false)))
         .when(Boolean(session.folder), (e) => e.child(badge(session.folder, t, false))))
+      .when(Boolean(session.responsibility), (e) => e.child(
+        h_flex().w_full().min_w(0).gap(5).items_center()
+          .child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(t.accent).child('담당'))
+          .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.foreground).child(session.responsibility))
+      ))
       .child(h_flex().w_full().min_w(0).gap(4).flex_wrap().items_center()
         .when(Boolean(session.live && session.address), (e) => e
           .child(miniAct('dori-hc-det-chat', '채팅 열기', true, t, () => openHcSessionInChat(session.address), 'message'))

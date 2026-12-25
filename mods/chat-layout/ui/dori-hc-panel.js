@@ -30,13 +30,14 @@ const openSessionDetail = (view, session, cx) => {
 const renderSessionCard = (view, s, idx, t, sem) => {
   const meta = formatDoriHcStatusMeta(s.effectiveStatus);
   const stColor = toneColor(meta.tone, sem, t);
-  const kindLabel = s.kind === 'role' ? 'ROLE' : (s.kind === 'child' ? 'CHILD' : 'LANE');
+  const roleTag = s.roleLabel || (s.kind === 'role' ? '코어' : (s.kind === 'child' ? '하위 워커' : '작업 레인'));
   const killKey = s.address ? `dori-hc-kill-${s.address}` : '';
   const killing = killKey ? view.isConfirming(killKey) : false;
   const hhmm = shortTimeHHMM(s.updatedAt || s.openedAt);
   const borderCol = s.effectiveStatus === 'blocked'
     ? alpha(sem.blocked, 0.55)
     : (s.effectiveStatus === 'working' ? alpha(sem.working, 0.45) : t.border);
+  const showProgress = Boolean(s.progressPreview && s.progressPreview !== s.responsibility);
 
   return v_flex().id(`dori-hc-card-${idx}`).w_full().min_w(0).p(8).gap(5).rounded(7).cursor_pointer()
     .bg(t.surface).border(1).border_color(borderCol)
@@ -44,7 +45,7 @@ const renderSessionCard = (view, s, idx, t, sem) => {
     .on_click((_ev, nextCx) => openSessionDetail(view, s, nextCx))
     .child(h_flex().w_full().min_w(0).gap(5).items_center()
       .child(dot(meta.dot, t))
-      .child(badge(kindLabel, t, s.kind === 'lane'))
+      .child(badge(roleTag, t, s.kind !== 'closed'))
       .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(s.title || s.key))
       .when(Boolean(s.shortAddr), (e) => e.child(badge(s.shortAddr, t, false)))
       .when(Boolean(s.live && s.address && s.kind !== 'role'), (e) => e.child(
@@ -58,6 +59,11 @@ const renderSessionCard = (view, s, idx, t, sem) => {
           })
           .child(killing ? '종료?' : uiIcon('x', 10.5, t.muted))
       )))
+    .when(Boolean(s.responsibility), (e) => e.child(
+      h_flex().w_full().min_w(0).gap(4).items_center()
+        .child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(t.accent).child('담당'))
+        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.foreground).child(s.responsibility))
+    ))
     .child(h_flex().w_full().min_w(0).gap(4).flex_wrap().items_center()
       .child(semPill(meta.label, stColor))
       .when(Boolean(s.agent), (e) => e.child(badge(s.agent, t, false)))
@@ -67,8 +73,8 @@ const renderSessionCard = (view, s, idx, t, sem) => {
       .when(Boolean(s.folder), (e) => e.child(div().min_w(0).truncate().text_size(9.5).text_color(sem.subtleText).child(s.folder)))
       .child(div().flex_1())
       .when(Boolean(hhmm), (e) => e.child(div().text_size(9).text_color(sem.subtleText).child(hhmm))))
-    .when(Boolean(s.progressPreview), (e) => e.child(
-      div().w_full().min_w(0).truncate().text_size(10).text_color(t.muted).child(s.progressPreview)
+    .when(showProgress, (e) => e.child(
+      div().w_full().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(s.progressPreview)
     ))
     .when(Boolean(s.live && s.address), (e) => e.child(
       h_flex().w_full().min_w(0).pt(2).gap(4).flex_wrap().items_center()
@@ -122,6 +128,7 @@ export const renderDoriOverviewHcCard = (view, insp, hcState, t) => {
         .child(h_flex().w_full().min_w(0).gap(5).items_center()
           .child(dot(meta.dot, t))
           .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(s.title || s.key))
+          .when(Boolean(s.roleLabel), (x) => x.child(badge(s.roleLabel, t, false).max_w(68).truncate()))
           .child(semPill(meta.label, stColor))
           .when(Boolean(s.shortAddr), (x) => x.child(badge(s.shortAddr, t, false)))
           .when(Boolean(s.live && s.address), (x) => x
@@ -133,8 +140,8 @@ export const renderDoriOverviewHcCard = (view, insp, hcState, t) => {
               .hover((st) => st.bg(t.selected))
               .on_click((_ev, nextCx) => { nextCx.stop_propagation(); run('terminal.peek', { terminal: s.address }); })
               .child(uiIcon('corner-up-right', 10, t.muted)))))
-        .when(Boolean(s.progressPreview), (x) => x.child(
-          div().w_full().min_w(0).truncate().text_size(9.5).text_color(sem.subtleText).child(s.progressPreview)
+        .when(Boolean(s.responsibility || s.progressPreview), (x) => x.child(
+          div().w_full().min_w(0).truncate().text_size(9.5).text_color(sem.subtleText).child(s.responsibility || s.progressPreview)
         ));
     }))
     .when(c.activeCount > topActive.length, (e) => e.child(
@@ -149,13 +156,14 @@ export const renderDoriOverviewHcCard = (view, insp, hcState, t) => {
         .child(div().text_size(9).font_semibold().text_color(sem.subtleText).child('코어'))
         .children(roles.map((r, ri) => {
           const rm = formatDoriHcStatusMeta(r.effectiveStatus);
+          const roleDesc = r.roleLabel && r.roleLabel !== r.role ? ` · ${r.roleLabel}` : '';
           const extra = r.turn != null && r.turn > 0 ? ` · t${r.turn}` : '';
           return h_flex().id(`dori-ov-role-${ri}`).h(20).px(5).gap(4).rounded(4).cursor_pointer().items_center()
             .bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
             .hover((st) => st.bg(t.hover).border_color(t.accent))
             .on_click((_ev, nextCx) => openSessionDetail(view, r, nextCx))
             .child(dot(rm.dot, t))
-            .child(div().text_size(9.5).text_color(t.muted).child(`${r.role}${extra}`));
+            .child(div().text_size(9.5).text_color(t.muted).child(`${r.role}${roleDesc}${extra}`));
         }))
     ));
 };

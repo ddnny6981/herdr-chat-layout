@@ -1,21 +1,11 @@
+import { cleanHcScreenTail, describeDoriHcRole, formatDoriHcPillText, formatDoriHcStatusMeta } from './dori-hc-roles.js';
 import { bareAddr, shortPath } from './format.js';
 
-const ANSI_RE = /\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
+export { cleanHcScreenTail, formatDoriHcPillText, formatDoriHcStatusMeta };
 
 const STATUS_PRIORITY = {
   blocked: 0, working: 1, 'not-done': 2, ready: 3, waiting: 4, done: 5, idle: 6, open: 7, lost: 8, closed: 9,
 };
-
-const STATUS_META = {
-  blocked: { label: '승인 대기', dot: 'blocked', tone: 'blocked' }, working: { label: '작업중', dot: 'working', tone: 'working' },
-  'not-done': { label: '미완료', dot: 'blocked', tone: 'working' }, ready: { label: '보고 완료', dot: 'done', tone: 'info' },
-  waiting: { label: '대기', dot: 'idle', tone: 'working' }, done: { label: '완료', dot: 'done', tone: 'done' },
-  idle: { label: '실행중', dot: 'idle', tone: 'muted' }, open: { label: '열림', dot: 'idle', tone: 'info' },
-  lost: { label: '연결 끊김', dot: 'blocked', tone: 'blocked' }, closed: { label: '종료', dot: 'idle', tone: 'muted' },
-};
-
-export const formatDoriHcStatusMeta = (status) =>
-  STATUS_META[String(status || '').toLowerCase()] || STATUS_META.idle;
 
 export const qualifyDoriHcAddress = (rawId, doriMachine = null) => {
   const cleaned = String(rawId || '').trim().replace(/^hc:/i, '').trim();
@@ -85,13 +75,21 @@ const sortActive = (a, b) => {
 };
 
 const matchesQuery = (s, q) => !q || [
-  s.key, s.title, s.name, s.role, s.address, s.model, s.agent, s.cwd, s.folder,
+  s.key, s.title, s.name, s.role, s.roleLabel, s.responsibility, s.address, s.model, s.agent, s.cwd, s.folder,
   s.effectiveStatus, s.laneStatus, s.hcStatus, s.group, s.progressPreview, s.claimEvidence,
   s.done, s.where, formatDoriHcStatusMeta(s.effectiveStatus).label,
 ].filter(Boolean).join(' ').toLowerCase().includes(q);
 
 const makeSessionBase = ({ id, kind, key, title, address, mach, liveTerm, effectiveStatus, laneStatus = '', runtime = 'hc', extra = {} }) => {
   const cwd = liveTerm?.foreground?.cwd || liveTerm?.cwd || String(extra.cwd || '');
+  const folder = shortPath(cwd);
+  const agent = String(liveTerm?.agent || liveTerm?.program?.name || '');
+  const model = String(extra.model || liveTerm?.template || '');
+  const progressPreview = extra.progressPreview ?? (liveTerm?.title ? String(liveTerm.title).trim() : '');
+  const { roleLabel, responsibility } = describeDoriHcRole({
+    kind, key, title, role: extra.role || '', group: extra.group || '', done: extra.done || '',
+    folder, agent, model, liveTitle: liveTerm?.title || '', progressPreview, parentLabel: extra.parentLabel || '',
+  });
   return {
     id, kind, key, title, address,
     name: liveTerm?.name || key,
@@ -102,13 +100,12 @@ const makeSessionBase = ({ id, kind, key, title, address, mach, liveTerm, effect
     hcStatus: liveTerm ? normalizeTerminalStatus(liveTerm) : '',
     laneStatus,
     effectiveStatus,
+    roleLabel,
+    responsibility,
     turn: typeof liveTerm?.turn === 'number' ? liveTerm.turn : null,
-    agent: String(liveTerm?.agent || liveTerm?.program?.name || ''),
-    model: String(extra.model || liveTerm?.template || ''),
-    cwd,
-    folder: shortPath(cwd),
+    agent, model, cwd, folder,
     where: String(liveTerm?.where || ''),
-    progressPreview: extra.progressPreview ?? (liveTerm?.title ? String(liveTerm.title).trim() : ''),
+    progressPreview,
     checkpoints: Array.isArray(extra.checkpoints) ? extra.checkpoints : [],
     reports: Array.isArray(extra.reports) ? extra.reports : [],
     checkpointCount: Number(extra.checkpointCount || 0),
@@ -184,6 +181,9 @@ export const buildDoriHcSessionsState = ({
   }
 
   const knownRoots = new Set(rootAddrs);
+  const labelByAddr = new Map();
+  for (const r of roles) if (r.address) labelByAddr.set(r.address, r.roleLabel || r.title || r.key);
+  for (const a of [...active, ...closed]) if (a.address) labelByAddr.set(a.address, a.title || a.key);
   const childQueue = [...rootAddrs];
   while (childQueue.length > 0) {
     const parentAddr = childQueue.shift();
@@ -194,11 +194,17 @@ export const buildDoriHcSessionsState = ({
       if (!knownRoots.has(tm.address)) { knownRoots.add(tm.address); childQueue.push(tm.address); }
       const hs = normalizeTerminalStatus(tm);
       const key = String(tm.name || bareAddr(tm.address));
+      const title = String(tm.name || tm.program?.name || tm.agent || bareAddr(tm.address));
+      labelByAddr.set(tm.address, title);
       active.push(makeSessionBase({
-        id: `child:${tm.address}`, kind: 'child', key,
-        title: String(tm.name || tm.program?.name || tm.agent || bareAddr(tm.address)),
+        id: `child:${tm.address}`, kind: 'child', key, title,
         address: tm.address, mach, liveTerm: tm, effectiveStatus: hs || 'idle',
-        extra: { parentAddress: parentAddr, openedAt: '', updatedAt: '', progressPreview: tm.title ? String(tm.title).trim() : '' },
+        extra: {
+          parentAddress: parentAddr,
+          parentLabel: labelByAddr.get(parentAddr) || bareAddr(parentAddr),
+          openedAt: '', updatedAt: '',
+          progressPreview: tm.title ? String(tm.title).trim() : '',
+        },
       }));
     }
   }
@@ -227,19 +233,6 @@ export const buildDoriHcSessionsState = ({
   return { active, roles, closed, all, visible: q ? pool.filter((x) => matchesQuery(x, q)) : pool, counts, filter: f, searching: Boolean(q), hasData: all.length > 0 };
 };
 
-export const formatDoriHcPillText = (counts) => {
-  if (!counts) return '';
-  if (counts.blockedCount > 0) return `${counts.blockedCount}!/${counts.activeCount}`;
-  if (counts.workingCount > 0) return `${counts.workingCount}w/${counts.activeCount}`;
-  return counts.activeCount > 0 ? String(counts.activeCount) : '';
-};
-
-export const cleanHcScreenTail = (raw, { maxLines = 32, maxCols = 160 } = {}) => {
-  const clean = String(raw || '').replace(ANSI_RE, '').replace(/\r/g, '');
-  const lines = clean.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0);
-  return lines.slice(-maxLines).map((l) => (l.length > maxCols ? `${l.slice(0, maxCols - 1)}…` : l));
-};
-
 export const resolveDoriDirectHcTarget = (rawTarget, hcState) => {
   const addr = typeof rawTarget === 'string' ? rawTarget : String(rawTarget?.address || '');
   return (addr && hcState) ? ((hcState.all || []).find((s) => s.address === addr && s.live) || null) : null;
@@ -256,6 +249,8 @@ export const enrichDoriHcTarget = (target, hcData, liveTerminals = [], doriMachi
     isDoriHc: true,
     doriHcKind: hit.kind,
     doriHcKey: hit.key,
+    doriHcRoleLabel: hit.roleLabel || '',
+    doriHcResponsibility: hit.responsibility || '',
     name: hit.title || target.name || hit.shortAddr || target.address,
     tabLabel: hit.shortAddr || bareAddr(target.address),
     spaceName: target.spaceName || 'Dori HC',

@@ -29,10 +29,10 @@ export const renderSidebar = (ctx) => {
     : null;
   const doriHcText = doriHc ? formatDoriHcPillText(doriHc.counts) : '';
   const doriHcColor = doriHc?.counts?.blockedCount > 0 ? sem.blocked : (doriHc?.counts?.workingCount > 0 ? sem.working : t.accent);
-  const doriHcList = doriHc?.active || [];
-  const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
   const pins = shared(PINNED_KEY) || [];
   const col = view.collapsed || (view.collapsed = new Map());
+  const doriHcList = doriHc?.active || [];
+  const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
   const allMachineGroups = groupSessionsByMachine({
     machineList: machines(),
     spaceList: spaces(),
@@ -121,19 +121,25 @@ export const renderSidebar = (ctx) => {
         .when(!directHidden && doriHcOpen, (x) => x.children(doriHcList.slice(0, 12).map((s) => {
           const isSel = activeTarget?.address === s.address;
           const sm = formatDoriHcStatusMeta(s.effectiveStatus);
-          return h_flex().id(`sb-dori-hc-${s.address}`).h(28).ml(18).mr(8).mt(2).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          return v_flex().id(`sb-dori-hc-${s.address}`).ml(18).mr(8).mt(2).px(6).py(4).gap(2).min_w(0).overflow_hidden().rounded(6).cursor_pointer()
             .bg(isSel ? t.selected : '#00000000').border_l(2).border_color(isSel ? t.accent : t.border)
             .hover((st) => st.bg(isSel ? t.selected : t.hover))
             .on_click((_e, cx) => { openHcSessionInChat(s.address); cx.notify(); })
-            .child(uiIcon('corner-up-right', 10, t.dim))
-            .child(dot(sm.dot, t))
-            .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(s.title || s.key))
-            .when(Boolean(s.shortAddr), (e) => e.child(badge(s.shortAddr, t, isSel).max_w(52).truncate()))
-            .when(Boolean(s.live && s.address), (e) => e.child(
-              h_flex().id(`sb-dori-hc-pk-${s.address}`).size(18).rounded(4).items_center().justify_center().cursor_pointer()
-                .hover((st) => st.bg(t.selected))
-                .on_click((_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: s.address }); })
-                .child(uiIcon('terminal', 10, t.muted))
+            .child(h_flex().w_full().min_w(0).gap(4).items_center()
+              .child(uiIcon('corner-up-right', 10, t.dim))
+              .child(dot(sm.dot, t))
+              .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(isSel ? t.foreground : t.muted).child(s.title || s.key))
+              .when(Boolean(s.roleLabel), (e) => e.child(badge(s.roleLabel, t, isSel).max_w(64).truncate()))
+              .when(Boolean(s.live && s.address), (e) => e.child(
+                h_flex().id(`sb-dori-hc-pk-${s.address}`).size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+                  .hover((st) => st.bg(t.selected))
+                  .on_click((_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: s.address }); })
+                  .child(uiIcon('terminal', 10, t.muted))
+              )))
+            .when(Boolean(s.responsibility || s.shortAddr), (e) => e.child(
+              h_flex().w_full().min_w(0).pl(14).gap(4).items_center()
+                .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(sem.subtleText).child(s.responsibility || s.shortAddr))
+                .when(Boolean(s.responsibility && s.shortAddr), (y) => y.child(div().flex_shrink(0).text_size(9).text_color(t.dim).child(s.shortAddr)))
             ));
         })))))
       .when(blockedAgents.length > 0, (el) => el
