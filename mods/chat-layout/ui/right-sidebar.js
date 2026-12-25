@@ -1,8 +1,10 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { run, setShared, settings, shared } from 'herdr';
+import { run, setShared, settings, shared, terminals } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterTodoItems } from '../lib/artifact-state.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
+import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
@@ -12,6 +14,7 @@ import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
 import { renderConfigPanel } from './config-panel.js';
 import { renderDagPanel } from './dag-panel.js';
 import { renderDiffPanel } from './diff-panel.js';
+import { renderDoriHcPanel } from './dori-hc-panel.js';
 import { renderDoriOverviewPanel, renderDoriSlackPanel } from './dori-sidebar-panel.js';
 import { renderGitPanel } from './git-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
@@ -30,22 +33,13 @@ const SEARCH_PLACEHOLDERS = {
   git: 'Git 검색… (커밋 · 브랜치 · PR · 이슈)',
   config: '설정 항목 검색…',
   slack: 'Slack 스레드 · 메시지 검색…',
+  hc: 'HC 세션 검색… (레인 · 주소 · 모델 · 상태)',
   rooms: '룸 · 에이전트 검색…',
 };
 
 const getTabSearchInput = (view, tab) => {
-  if (!view._InputState) return view.artifactSearchInput || null;
-  const map = view._searchInputs || (view._searchInputs = new Map());
-  let inp = map.get(tab);
-  if (!inp) {
-    inp = view._InputState.new({ placeholder: SEARCH_PLACEHOLDERS[tab] || '검색…' });
-    inp.on('change', (_e, nextCx) => {
-      if (view._syncingSearchInput) return;
-      view.artifactQuery = inp.value();
-      nextCx.notify();
-    });
-    map.set(tab, inp);
-  }
+  const inp = view._searchInputs?.get?.(tab) || view.artifactSearchInput || null;
+  if (!inp) return null;
   if (view._lastSearchTab !== tab) {
     view._lastSearchTab = tab;
     const curVal = String(view.artifactQuery || '');
@@ -63,8 +57,23 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
   view.artifactQuery = '';
   view.artifactKindFilter = 'all';
   view.sideSearchOpen = null;
-  view._InputState = InputState;
   view._searchInputs = new Map();
+  for (const [tab, placeholder] of Object.entries(SEARCH_PLACEHOLDERS)) {
+    const inp = InputState.new({ placeholder });
+    inp.on('change', (_e, nextCx) => {
+      if (view._syncingSearchInput) return;
+      view.artifactQuery = inp.value();
+      nextCx.notify();
+    });
+    view._searchInputs.set(tab, inp);
+  }
+  view.doriHcReplyInput = InputState.new({ placeholder: '이 세션에 직접 메시지 입력 후 Enter…' });
+  view.doriHcReplyInput.on('submit', (_ev, nextCx) => {
+    const sess = view.doriHcActiveSession;
+    const val = String(view.doriHcReplyInput?.value?.() || '').trim();
+    if (!sess?.live || !sess.address || !val) return;
+    sendDirectHcMessage(view, sess, val, nextCx, { onDone: (ok) => { if (ok) view.doriHcReplyInput?.set_value?.(''); } });
+  });
   view.artifactSearchInput = getTabSearchInput(view, DEFAULT_SIDEBAR_TAB);
   if (!checking()) {
     if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
@@ -78,8 +87,8 @@ export const renderRightSidebar = (ctx) => {
   const insp = shared(INSPECTOR_DATA_KEY) || {};
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
   const activeTab = isDori
-    ? (rawTab === 'slack' || rawTab === 'rooms' || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
-    : (rawTab === 'slack' || rawTab === 'rooms' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : rawTab));
+    ? (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
+    : (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : rawTab));
   if (view.rsLastAddr !== insp.address) {
     view.rsLastAddr = insp.address || '';
     view.swarmSelectedWorker = null;
@@ -88,9 +97,7 @@ export const renderRightSidebar = (ctx) => {
     view.gitState = null;
     view.dagState = null;
     view.configState = null;
-    view.overviewModelsOpen = false;
-    view.overviewCfgOpen = false;
-    view.doriSbThreadKey = '';
+    view.overviewModelsOpen = false; view.overviewCfgOpen = false; view.doriSbThreadKey = ''; view.doriHcSelectedAddr = '';
   }
   const artList = shared(ARTIFACT_LIST_KEY) || {};
   const artItems = Array.isArray(artList.items) ? artList.items : [];
@@ -142,9 +149,10 @@ export const renderRightSidebar = (ctx) => {
       .when(Boolean(label), (e) => e.child(label));
   };
 
-  const doriState = isDori
-    ? buildDoriSlackPanelState({ turns: shared(DORI_FEED_KEY)?.turns || [], query: q, labelFn: formatDoriSourceLabel })
-    : null;
+  const doriFeed = isDori ? (shared(DORI_FEED_KEY) || {}) : null;
+  const doriState = isDori ? buildDoriSlackPanelState({ turns: doriFeed?.turns || [], query: q, labelFn: formatDoriSourceLabel }) : null;
+  const doriHcState = isDori ? buildDoriHcSessionsState({ hcData: doriFeed?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null, query: q, filter: view.doriHcFilter || 'active' }) : null;
+  const hcTabText = doriHcState ? (searching ? cntTab('HC', doriHcState.visible.length) : (formatDoriHcPillText(doriHcState.counts) ? `HC ${formatDoriHcPillText(doriHcState.counts)}` : 'HC')) : 'HC';
   const hasArtFilter = activeTab === 'artifacts';
   const defaultSearchOpen = activeTab === 'artifacts' || activeTab === 'slack';
   const searchOpen = Boolean(searching || (view.sideSearchOpen != null ? view.sideSearchOpen : defaultSearchOpen));
@@ -153,6 +161,7 @@ export const renderRightSidebar = (ctx) => {
   const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(2).items_center()
     .child(tabBtn('overview', '홈', 'panel'))
     .when(isDori, (e) => e
+      .child(tabBtn('hc', hcTabText, 'terminal'))
       .child(tabBtn('slack', cntTab('Slack', searching ? doriState.messages.length : doriState.allThreadCount), 'message'))
       .child(tabBtn('rooms', '룸', 'bot'))
       .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
@@ -227,9 +236,10 @@ export const renderRightSidebar = (ctx) => {
 
   const scrollId = `sb-${activeTab}-scroll`;
   const body = isDori
-    ? (activeTab === 'slack'
-      ? renderDoriSlackPanel(view, insp, t, q, cx)
-      : (activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx) : renderDoriOverviewPanel(view, insp, artItems, t, q, cx)))
+    ? (activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
+      : activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx)
+      : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)
+      : renderDoriOverviewPanel(view, insp, artItems, t, q, cx, doriHcState))
     : activeTab === 'overview'
       ? (view.subSelectedWorker
         ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })

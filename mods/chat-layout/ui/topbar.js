@@ -1,8 +1,9 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, layout, layouts, openOverlay, props, run, setShared, settings, shared, themes, window as appWindow } from 'herdr';
+import { closeOverlay, layout, layouts, openOverlay, props, run, setShared, settings, shared, terminals, themes, window as appWindow } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB } from '../lib/artifact-state.js';
-import { APPEARANCE_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
@@ -17,7 +18,13 @@ export const renderTopBar = (ctx) => {
   const currentTheme = String(settings()?.theme || 'theme');
   const currentLayout = String(shared('layout') || 'chat');
   const apMode = shared(APPEARANCE_KEY);
-  const swarmWorking = (shared(INSPECTOR_DATA_KEY)?.swarm?.counts?.working || 0) > 0;
+  const insp = shared(INSPECTOR_DATA_KEY);
+  const doriHcCounts = insp?.isDori
+    ? buildDoriHcSessionsState({ hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null }).counts
+    : null;
+  const sideDotColor = doriHcCounts?.blockedCount > 0
+    ? sem.blocked
+    : (((insp?.swarm?.counts?.working || 0) > 0 || (doriHcCounts?.workingCount || 0) > 0) ? sem.working : '');
   const stopDrag = (_e, cx) => cx.stop_propagation();
   const own = (el) => el.on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag);
   const chrome = computeTopBarChrome({
@@ -89,7 +96,7 @@ export const renderTopBar = (ctx) => {
         run('layout.toggle', { id: 'artifact-pane' });
       })
       .child(uiIcon('panel-right', 13, !artifactHidden ? t.accent : t.muted))
-      .when(swarmWorking, (e) => e.child(div().absolute().top(3).right(3).size(6).rounded(99).bg(sem.working)))))
+      .when(Boolean(sideDotColor), (e) => e.child(div().absolute().top(3).right(3).size(6).rounded(99).bg(sideDotColor)))))
     .when(chrome.showWindowButtons, (el) => el.child(
       h_flex().flex_shrink(0).pl(4).gap(chrome.isWindows ? 2 : 5).items_center()
         .child(winBtn('top-win-min', 'minus', 'window.minimize'))

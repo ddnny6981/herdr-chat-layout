@@ -79,12 +79,13 @@ const loadDoriProbe = async ({ appHome, readTextFile } = {}) => {
   if (cachedProbePy) return cachedProbePy;
   if (!appHome || !readTextFile) return '';
   const base = providerDir(appHome);
-  const [namesSrc, roomsSrc, probeSrc] = await Promise.all([
+  const [namesSrc, roomsSrc, hcSrc, probeSrc] = await Promise.all([
     readTextFile(`${base}/dori_names.py`).catch(() => ''),
     readTextFile(`${base}/dori_rooms.py`).catch(() => ''),
+    readTextFile(`${base}/dori_hc.py`).catch(() => ''),
     readTextFile(`${base}/dori_probe.py`).catch(() => ''),
   ]);
-  const full = probeSrc ? `${namesSrc || ''}\n${roomsSrc || ''}\n${probeSrc}` : '';
+  const full = probeSrc ? `${namesSrc || ''}\n${roomsSrc || ''}\n${hcSrc || ''}\n${probeSrc}` : '';
   if (full) cachedProbePy = full;
   return full;
 };
@@ -182,7 +183,7 @@ export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => 
     const merged = mergeDoriMessages(parsed.inbound, parsed.outbox, info.label || 'Dori', parsed.external || []);
     const machine = info.machine || null;
     const turns = merged.turns.map((tn) => ({ ...tn, images: extractImages(tn.text, '~/.dori', machine) }));
-    return { raw: '', turns, sources: collectDoriSources(turns), agentRoom: parsed.agentRoom || null, waiting: merged.waiting, updatedAt: nowHHMM(), error: null, loading: false };
+    return { raw: '', turns, sources: collectDoriSources(turns), agentRoom: parsed.agentRoom || null, hc: parsed.hc || null, waiting: merged.waiting, updatedAt: nowHHMM(), error: null, loading: false };
   } catch (err) {
     return { raw: '', turns: [], sources: [], waiting: false, updatedAt: nowHHMM(), error: String(err?.message || err), loading: false };
   }
@@ -227,6 +228,12 @@ export const runInitDori = (cx, deps, view = null) => {
   });
 };
 
+export const buildDoriFeedSnapshot = (address, res = {}) => ({
+  address: address || '', turns: res.turns || [], sources: res.sources || [],
+  agentRoom: res.agentRoom || null, hc: res.hc || null,
+  waiting: Boolean(res.waiting), updatedAt: res.updatedAt || '', error: res.error || null,
+});
+
 export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, appHome, readTextFile, shared, setShared }) => {
   view.readingAddr = address;
   const prev = view.transcripts.get(address);
@@ -239,7 +246,7 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, ap
       const info = shared(DORI_INFO_KEY);
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
       view.transcripts.set(address, res);
-      setShared(DORI_FEED_KEY, { address, turns: res.turns || [], sources: res.sources || [], agentRoom: res.agentRoom || null, waiting: Boolean(res.waiting), updatedAt: res.updatedAt || '', error: res.error || null });
+      setShared(DORI_FEED_KEY, buildDoriFeedSnapshot(address, res));
       for (const tn of res.turns || []) {
         for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
       }

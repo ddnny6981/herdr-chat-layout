@@ -1,14 +1,16 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
-import { run, shared } from 'herdr';
-import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
+import { run, setShared, shared } from 'herdr';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
+import { botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
+import { renderDoriHcFeedHeader } from './dori-hc-header.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { pinBtn } from './sidebar-pins.js';
 
@@ -74,20 +76,45 @@ export const renderFeedHeader = (ctx) => {
     .when(Boolean(view.hasUnseenBelow), (e) => e.child(div().text_size(9.5).font_medium().text_color(t.accent).child('최신')));
 
   if (isDori) {
-    return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(10).gap(5).items_center()
+    const hcCounts = ctx.artifactHidden
+      ? buildDoriHcSessionsState({
+          hcData: transcript?.hc || shared(DORI_FEED_KEY)?.hc || null,
+          liveTerminals: ctx.liveTerminals || [],
+          doriMachine: target.machine || null,
+        }).counts
+      : null;
+    const hcDot = hcCounts?.blockedCount > 0 ? 'blocked' : (hcCounts?.workingCount > 0 ? 'working' : '');
+    const hostLabel = target.machine ? `· ${target.machine}` : '';
+    return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(12).gap(6).items_center()
       .bg(t.chrome).border_b(1).border_color(t.border)
       .child(botAvatar(target.avatarRel, 22, '', t))
       .child(div().min_w(0).text_size(13).font_semibold().truncate().child(target.name || 'Dori'))
-      .child(badge(target.machine || 'local', t, true))
+      .when(Boolean(hostLabel), (e) => e.child(div().flex_shrink(0).text_size(10.5).text_color(t.dim).child(hostLabel)))
       .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())
-      .child(miniBtn('toggle-verbose-btn', 'Verbose', verboseOn, t, (_e, cx) => toggleVerboseMode(cx)))
-      .child(scrollBottomBtn)
-      .child(h_flex().id('refresh-chat').h(26).px(7).gap(4).items_center().rounded(6).cursor_pointer().flex_shrink(0)
-        .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).hover((s) => s.bg(t.hover).border_color(t.accent))
+      .when(Boolean(view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
+      .when(Boolean(ctx.artifactHidden), (e) => e.child(
+        h_flex().id('dori-hdr-panel-btn').h(26).px(7).gap(4).items_center().rounded(6).cursor_pointer().flex_shrink(0)
+          .bg(t.raised).border(1).border_color(hcDot ? alpha(t.accent, 0.6) : alpha(t.border, 0.8))
+          .hover((s) => s.bg(t.hover).border_color(t.accent))
+          .on_click((_ev, cx) => {
+            cx.stop_propagation();
+            setShared(SIDEBAR_PANEL_KEY, hcCounts?.activeCount > 0 ? 'hc' : 'overview');
+            run('layout.show', { id: 'artifact-pane' });
+            cx.notify();
+          })
+          .when(Boolean(hcDot), (x) => x.child(dot(hcDot, t)))
+          .when(!hcDot, (x) => x.child(uiIcon('panel-right', 11, t.muted)))
+          .child(div().text_size(10).font_medium().text_color(t.muted).child(hcCounts?.activeCount > 0 ? `HC ${hcCounts.activeCount}` : '패널'))
+      ))
+      .child(h_flex().id('refresh-chat').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
+        .hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { view.refreshTranscript(cx, target.address, true); })
-        .child(view.readingAddr === target.address ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))
-        .when(Boolean(transcript?.updatedAt), (e) => e.child(div().text_size(9.5).text_color(t.muted).child(transcript.updatedAt))));
+        .child(view.readingAddr === target.address ? uiSpinner(11.5, t.accent) : uiIcon('rotate', 11.5, t.muted)));
+  }
+
+  if (target?.isDoriHc && !target.paneId) {
+    return renderDoriHcFeedHeader(ctx, { livePill, scrollBottomBtn, sem });
   }
 
   return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(10).gap(5).items_center()
@@ -185,6 +212,7 @@ export const renderFeedTabStrip = (ctx) => {
       ))
       .when(Boolean(target?.address), (x) => x.child(pinBtn('hdr-pin', makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)))
       .when(Boolean(target && !target.isSubAgent && (target.paneId || target.tabId)), (x) => x.child(miniBtn('move-active-tab', 'Move', false, t, (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))
+      .when(Boolean(target?.isDoriHc && !target.paneId && target.address), (x) => x.child(miniBtn('keep-dori-hc-tab', '탭으로 승격', false, t, (_ev, cx) => { cx.stop_propagation(); run('terminal.keep', { terminal: target.address }); })))
       .when(Boolean(target?.address), (x) => x.child(miniBtn('kill-active-agent', killOn ? '종료?' : 'End', killOn, t, (_ev, cx) => {
         cx.stop_propagation();
         view.requestClose(killKey, () => run('terminal.kill', { terminal: target.address }), cx);

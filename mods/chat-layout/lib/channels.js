@@ -12,6 +12,7 @@ export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
 export const VERBOSE_KEY = 'chat-layout.verbose';
 export const DORI_FEED_KEY = 'chat-layout.dori-feed';
 export const DORI_ACTION_KEY = 'chat-layout.dori-action';
+export const DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';
 export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert';
 
 const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissions|effort|thinking)$/i;
@@ -122,29 +123,34 @@ export const describePane = (p, channel, tb, agentByTerm) => {
   };
 };
 
-export const describeSubTerminal = (tm, parentItem) => ({
-  address: tm.address,
-  machine: tm.address?.includes('/') ? tm.address.split('/')[0] : null,
-  cwd: tm.cwd || parentItem?.cwd || null,
-  spaceId: parentItem?.spaceId || '',
-  tabId: parentItem?.tabId || null,
-  paneId: null,
-  parentAddress: tm.parent || parentItem?.address || null,
-  name: tm.name || tm.program?.name || 'Sub-agent',
-  tabLabel: `sub of ${parentItem?.address || tm.parent || ''}`,
-  spaceName: parentItem?.spaceName || '',
-  folder: shortPath(tm.cwd),
-  branch: null,
-  title: (tm.title || '').trim() || null,
-  status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
-  seq: tm.status_ms || 0,
-  app: tm.report?.app || null,
-  tmAgent: tm.agent || null,
-  tmTemplate: tm.template || null,
-  program: tm.program || null,
-  isAgent: Boolean(tm.program?.agent || tm.status),
-  isSubAgent: true,
-});
+export const describeSubTerminal = (tm, parentItem) => {
+  const cwd = tm.foreground?.cwd || tm.cwd || parentItem?.cwd || null;
+  return {
+    address: tm.address,
+    machine: tm.address?.includes('/') ? tm.address.split('/')[0] : null,
+    cwd,
+    fgPid: tm.foreground?.pid || null,
+    createdMs: tm.created_ms || null,
+    spaceId: parentItem?.spaceId || '',
+    tabId: parentItem?.tabId || null,
+    paneId: null,
+    parentAddress: tm.parent || parentItem?.address || null,
+    name: tm.name || tm.program?.name || 'Sub-agent',
+    tabLabel: `sub of ${parentItem?.address || tm.parent || ''}`,
+    spaceName: parentItem?.spaceName || '',
+    folder: shortPath(cwd),
+    branch: null,
+    title: (tm.title || '').trim() || null,
+    status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
+    seq: tm.status_ms || 0,
+    app: tm.report?.app || null,
+    tmAgent: tm.agent || null,
+    tmTemplate: tm.template || null,
+    program: tm.program || null,
+    isAgent: Boolean(tm.program?.agent || tm.status || tm.agent),
+    isSubAgent: true,
+  };
+};
 
 export const hasLiveAnchoredParent = (address, termByAddr, paneTermSet, agentAddrSet) => {
   if (!address || !termByAddr) return false;
@@ -232,15 +238,28 @@ export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm) => 
     || allItems[0];
 };
 
-export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn) => {
+export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn, liveTerminals = []) => {
   if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) {
     return makeDoriFn(doriInfo);
   }
   if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
+    const liveTm = (liveTerminals || []).find((tm) => tm?.address === savedAddr && tm.state === 'live') || null;
     const orphan = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
     if (orphan && !orphan.space && (!orphan.pane || !paneMap?.has(orphan.pane))) {
-      return describeAgent(orphan, paneMap || new Map());
+      const base = describeAgent(orphan, paneMap || new Map());
+      const cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
+      return {
+        ...base,
+        paneId: paneMap?.has(orphan.pane) ? base.paneId : null,
+        cwd,
+        folder: shortPath(cwd) || base.folder,
+        fgPid: liveTm?.foreground?.pid || null,
+        createdMs: liveTm?.created_ms || null,
+        tmAgent: liveTm?.agent || null,
+        tmTemplate: liveTm?.template || null,
+      };
     }
+    if (liveTm) return describeSubTerminal(liveTm, null);
   }
   return resolveTargetItem(channel, allItems, savedAddr, focusedTerm);
 };

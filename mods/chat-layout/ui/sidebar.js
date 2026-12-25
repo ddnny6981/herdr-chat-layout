@@ -1,7 +1,9 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { machines, run, setAgentOrder, settings, shared, spaces } from 'herdr';
-import { DEFAULT_AGENT_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
+import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
+import { buildDoriHcSessionsState, formatDoriHcPillText, formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { clearDrag } from '../lib/drag-reorder.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -22,6 +24,13 @@ export const renderSidebar = (ctx) => {
   const dori = shared(DORI_INFO_KEY);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
+  const doriHc = doriTarget
+    ? buildDoriHcSessionsState({ hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals, doriMachine: doriTarget.machine || null })
+    : null;
+  const doriHcText = doriHc ? formatDoriHcPillText(doriHc.counts) : '';
+  const doriHcColor = doriHc?.counts?.blockedCount > 0 ? sem.blocked : (doriHc?.counts?.workingCount > 0 ? sem.working : t.accent);
+  const doriHcList = doriHc?.active || [];
+  const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
   const pins = shared(PINNED_KEY) || [];
   const col = view.collapsed || (view.collapsed = new Map());
   const allMachineGroups = groupSessionsByMachine({
@@ -100,7 +109,33 @@ export const renderSidebar = (ctx) => {
                 ? '응답 대기 중…'
                 : `${doriTarget.machine || 'local'} · ~/.dori`
             )))
-          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
+          .when(Boolean(doriHcText), (e) => e.child(
+            h_flex().id('dori-hc-sb-toggle').h(18).px(5).gap(2).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+              .bg(alpha(doriHcColor, 0.16)).border(1).border_color(doriHcOpen ? alpha(doriHcColor, 0.55) : '#00000000')
+              .text_size(9.5).font_semibold().text_color(doriHcColor)
+              .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc); cx.notify(); })
+              .child(uiIcon(doriHcOpen ? 'chevron-down' : 'chevron-right', 9, doriHcColor))
+              .child(`HC ${doriHcText}`)
+          ))
+          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))
+        .when(!directHidden && doriHcOpen, (x) => x.children(doriHcList.slice(0, 12).map((s) => {
+          const isSel = activeTarget?.address === s.address;
+          const sm = formatDoriHcStatusMeta(s.effectiveStatus);
+          return h_flex().id(`sb-dori-hc-${s.address}`).h(28).ml(18).mr(8).mt(2).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+            .bg(isSel ? t.selected : '#00000000').border_l(2).border_color(isSel ? t.accent : t.border)
+            .hover((st) => st.bg(isSel ? t.selected : t.hover))
+            .on_click((_e, cx) => { openHcSessionInChat(s.address); cx.notify(); })
+            .child(uiIcon('corner-up-right', 10, t.dim))
+            .child(dot(sm.dot, t))
+            .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(s.title || s.key))
+            .when(Boolean(s.shortAddr), (e) => e.child(badge(s.shortAddr, t, isSel).max_w(52).truncate()))
+            .when(Boolean(s.live && s.address), (e) => e.child(
+              h_flex().id(`sb-dori-hc-pk-${s.address}`).size(18).rounded(4).items_center().justify_center().cursor_pointer()
+                .hover((st) => st.bg(t.selected))
+                .on_click((_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: s.address }); })
+                .child(uiIcon('terminal', 10, t.muted))
+            ));
+        })))))
       .when(blockedAgents.length > 0, (el) => el
         .child(h_flex().id('sidebar-all-activity').h(30).mx(8).mt(6).px(8).gap(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
           .bg(alpha(sem.blocked, 0.12)).border(1).border_color(alpha(sem.blocked, 0.45))

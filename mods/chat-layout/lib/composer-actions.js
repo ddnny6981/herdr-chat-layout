@@ -1,6 +1,6 @@
 import { checking, exec, hc, notify, pickFiles, run, setShared, shared } from 'herdr';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
-import { TARGET_KEY, isGuiConfigCommand } from './channels.js';
+import { DORI_HC_SENT_KEY, TARGET_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
@@ -136,18 +136,24 @@ export const runSendMessage = (view, target, cx) => {
   });
   view.forceRefreshUntil = Date.now() + 8000;
   setShared(TARGET_KEY, target.address);
-  const replyTarget = target.isDori ? resolveEffectiveDoriReplyTarget(view, view.transcripts.get(target.address)?.turns || [], formatDoriSourceLabel) : null;
+  const directHc = target.isDori && view.doriHcTarget?.address ? view.doriHcTarget : null;
+  const replyTarget = target.isDori && !directHc ? resolveEffectiveDoriReplyTarget(view, view.transcripts.get(target.address)?.turns || [], formatDoriSourceLabel) : null;
   view.answerDrafts?.delete?.(target.address);
-  const entry = makeSentEntry(view.nextMsgId++, target, text, files);
-  view.sent.set(target.address, [...(view.sent.get(target.address) || []).slice(-9), entry]);
+  const entry = makeSentEntry(view.nextMsgId++, directHc ? { address: directHc.address, name: directHc.title || directHc.key, tabLabel: directHc.key || '' } : target, text, files);
+  if (!directHc) view.sent.set(target.address, [...(view.sent.get(target.address) || []).slice(-9), entry]);
   cx.notify();
   view.scrollToBottom(cx, true);
   cx.spawn(async (cx) => {
     try {
-      const res = target.isDori
-        ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget)
-        : await uploadAndSend(target, text, files, entry, { force: true });
-      if (target.isDori) {
+      const res = directHc
+        ? await uploadAndSend({ address: directHc.address, status: directHc.status || '' }, text, files, entry, { force: true })
+        : (target.isDori
+          ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget)
+          : await uploadAndSend(target, text, files, entry, { force: true }));
+      if (directHc && res.ok) {
+        setShared(DORI_HC_SENT_KEY, { address: directHc.address, text: text || `${files.length}개 파일`, at: nowHHMM(), seq: Date.now() + Math.random() });
+        notify({ title: `${directHc.title || directHc.key || directHc.address}로 전송됨`, body: text ? text.slice(0, 80) : `${files.length}개 파일 업로드`, level: 'info' });
+      } else if (target.isDori && !directHc) {
         entry.status = res.ok ? 'sent' : 'error';
         entry.error = res.error || null;
         if (res.ok) view.doriReplyTarget = null;
@@ -166,7 +172,7 @@ export const runSendMessage = (view, target, cx) => {
         saveSessionAttachments(view.attachmentsByAddr, target.address, files);
         publishDraftMap(view.draftsByAddr, setShared);
       }
-      if (res.ok) {
+      if (res.ok && !directHc) {
         cx.timer.after(target.isDori ? 700 : 450, (cx) => {
           view.refreshTranscript(cx, target.address, true);
           if (!target.isDori) view.refreshNative(cx, target, true, true);

@@ -2,7 +2,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, readTextFile, setShared, shared } from 'herdr';
 import { DORI_ACTION_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
-import { fetchDoriThread } from '../lib/dori-client.js';
+import { buildDoriFeedSnapshot, fetchDoriThread } from '../lib/dori-client.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel, parseDoriReplyPrefix } from '../lib/dori-state.js';
 import { doriTurnThreadKey } from '../lib/dori-threads.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
@@ -23,14 +23,7 @@ export const ensureDoriSidebarFeed = (view, insp, cx, force = false) => {
   cx.spawn(async (nextCx) => {
     try {
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
-      setShared(DORI_FEED_KEY, {
-        address: insp?.address || '',
-        turns: res.turns || [],
-        sources: res.sources || [],
-        waiting: Boolean(res.waiting),
-        updatedAt: res.updatedAt || '',
-        error: res.error || null,
-      });
+      setShared(DORI_FEED_KEY, buildDoriFeedSnapshot(insp?.address || '', res));
       if (force && insp?.address) emitFeedPulse(insp.address, { focus: false });
     } finally {
       view.doriSbLoading = false;

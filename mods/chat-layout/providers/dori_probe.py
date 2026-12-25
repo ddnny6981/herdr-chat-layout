@@ -266,7 +266,8 @@ def main():
     if "enrich_external_turns" in globals():
         external = globals()["enrich_external_turns"](external)
     agent_room = globals()["load_agent_room_state"]() if "load_agent_room_state" in globals() else {"hasConfig": False, "paused": False, "maxHops": 4, "agents": [], "rooms": [], "messages": []}
-    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 60), "outbox": tail_lines(outbox, 80), "external": external, "agentRoom": agent_room}, ensure_ascii=False))
+    hc_state = globals()["load_dori_hc_state"]() if "load_dori_hc_state" in globals() else {"roles": [], "lanes": [], "counts": {"totalLanes": 0, "openLanes": 0, "closedLanes": 0}}
+    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 60), "outbox": tail_lines(outbox, 80), "external": external, "agentRoom": agent_room, "hc": hc_state}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

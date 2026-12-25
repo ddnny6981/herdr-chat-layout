@@ -8,6 +8,7 @@ import {
   ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, buildChannelItems,
   collectLiveChildren, describeSubTerminal, findNode, resolveTargetMachine,
 } from './channels.js';
+import { enrichDoriHcTarget } from './dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { extractDoriMediaArtifacts } from './dori-threads.js';
 import { baseName } from './format.js';
@@ -23,8 +24,14 @@ export const getFocusedSessionTarget = () => {
   const savedAddr = shared(TARGET_KEY), doriInfo = shared(DORI_INFO_KEY), terminalMode = getTerminalMode();
   if (!terminalMode && isDoriAddress(savedAddr) && doriInfo?.detected) return makeDoriTarget(doriInfo);
   const channel = spaces().find((s) => s.active);
-  const { allItems } = buildChannelItems(channel, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  return resolveFocusedTarget({ channel, allItems, savedAddr, focusedTerm: focused()?.terminal, terminalMode });
+  const live = terminals().filter((tm) => tm.state === 'live');
+  const { allItems } = buildChannelItems(channel, panes(), agents(), live);
+  const resolved = resolveFocusedTarget({ channel, allItems, savedAddr, focusedTerm: focused()?.terminal, terminalMode });
+  if (!terminalMode && savedAddr && resolved?.address !== savedAddr) {
+    const headless = live.find((tm) => tm?.address === savedAddr);
+    if (headless) return enrichDoriHcTarget(describeSubTerminal(headless, null), shared(DORI_FEED_KEY)?.hc, live, doriInfo?.machine || null);
+  }
+  return enrichDoriHcTarget(resolved, shared(DORI_FEED_KEY)?.hc, live, doriInfo?.machine || null);
 };
 
 export const publishSessionArtifacts = (

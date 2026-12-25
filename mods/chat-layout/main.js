@@ -3,12 +3,13 @@ import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
 import { agents, appHome, checking, exec, focused, hc, knownAgents, machines, nextCommand, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, settings, spaces, terminals, theme, watchFolder, window as appWindow, writeTextFile } from 'herdr';
 import { isInteractionLocked, resolveActivePrompt } from './lib/answer-state.js';
-import { ARTIFACT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, buildChannelItems, resolveActiveTarget, resolveTargetMachine, wantsTerminalView } from './lib/channels.js';
+import { ARTIFACT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, buildChannelItems, resolveActiveTarget, resolveTargetMachine, wantsTerminalView } from './lib/channels.js';
 import { pasteClipboardImage } from './lib/clipboard.js';
 import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { clearDrag } from './lib/drag-reorder.js';
 import { activeSpace, applyTargetView, getCurrentTarget, getOverrides, isHidden, publishSessionArtifacts, runLoadArtifact, runNativeRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setOverride, stepAgentTarget, stepSpaceTarget, stepTabTarget, syncExternalSpaceTab, tickTopSync, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
+import { enrichDoriHcTarget } from './lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './lib/dori-state.js';
 import { updateActiveDraft } from './lib/draft-sync.js';
 import { emitFeedPulse, syncFeedOnRender } from './lib/feed-sync.js';
@@ -106,7 +107,7 @@ export default class Chat extends View {
     cx.spawn(async (cx) => { try { this.slashOverlayList = await this.slashCatalog.load(slashCacheKey(target, provider), () => probeSlashCommands(target, provider), force); } finally { this.slashOverlayLoading = false; cx.notify(); } });
   }
 
-  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.answerInput, this.keyEditInput].forEach((x) => x?.release?.()); }
+  async close() { [this.ta, this.scroll, this.artifactScroll, this.artifactListScroll, this.sidebarScroll, this.sideScroll, this.slashFilterInput, this.launcherFolderInput, this.artifactSearchInput, this.answerInput, this.keyEditInput, this.doriHcReplyInput].forEach((x) => x?.release?.()); }
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
 
@@ -217,7 +218,8 @@ export default class Chat extends View {
     const liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
     const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
     const savedTarget = shared(TARGET_KEY), doriInfo = shared(DORI_INFO_KEY);
-    const activeTarget = resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget);
+    const rawTarget = resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals);
+    const activeTarget = enrichDoriHcTarget(rawTarget, shared(DORI_FEED_KEY)?.hc, liveTerminals, doriInfo?.machine || null);
     const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, artifactHidden: isHidden('artifact-pane') };
     if (role === 'sidebar') return renderSidebar(baseCtx);
     if (role === 'thread') return renderThreadBar(baseCtx);
@@ -235,9 +237,10 @@ export default class Chat extends View {
       canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending),
       pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status),
     };
+    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null;
     return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => clearDrag(this, cx)).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx)).when(Boolean(activeTarget?.isDori), (el) => el.child(renderDoriSourceBar(feedCtx)))
+      .child(renderFeedHeader(feedCtx)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(!activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx) || div()))
       .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
         .on_scroll_wheel((e, cx) => {

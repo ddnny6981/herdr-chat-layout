@@ -4,10 +4,11 @@ import {
 import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
 } from './artifact-sync.js';
-import { ARTIFACT_LIST_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren,
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren,
   describeSubTerminal, findNode, resolveActiveTarget, resolveTargetMachine, wantsTerminalView,
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
+import { enrichDoriHcTarget } from './dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { emitFeedPulse } from './feed-sync.js';
 import { nowHHMM } from './format.js';
@@ -42,7 +43,8 @@ export const getCurrentTarget = () => {
   const channel = activeSpace();
   const allP = panes(), allA = agents(), live = terminals().filter((tm) => tm.state === 'live');
   const { allItems } = buildChannelItems(channel, allP, allA, live);
-  return resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget);
+  const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live);
+  return enrichDoriHcTarget(resolved, shared(DORI_FEED_KEY)?.hc, live, dori?.machine || null);
 };
 
 export const applyTargetView = (view, item, cx) => {
@@ -89,6 +91,11 @@ export const setExplicitView = (view, mode, cx) => {
   const target = getCurrentTarget();
   if (target?.isDori && mode === 'terminal') return;
   if (mode === 'terminal') {
+    if (target && !target.paneId) {
+      if (target.address) run('terminal.peek', { terminal: target.address });
+      cx?.notify?.();
+      return;
+    }
     if (isHidden('feed') && !isHidden('thread')) return;
     if (target && !target.isSubAgent) setOverride(target.address, target.isAgent ? 'terminal' : null);
     if (!isHidden('feed')) run('layout.hide', { id: 'feed' });

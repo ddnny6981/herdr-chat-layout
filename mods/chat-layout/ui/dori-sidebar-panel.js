@@ -6,6 +6,7 @@ import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
+import { renderDoriOverviewHcCard } from './dori-hc-panel.js';
 import {
   ensureDoriSidebarFeed, miniAct, renderSlackMsgCard, renderThreadRow, sendDoriFeedAction,
 } from './dori-slack-cards.js';
@@ -17,7 +18,7 @@ const statusBadge = (label, color) =>
     .bg(alpha(color, 0.16)).border(1).border_color(alpha(color, 0.45))
     .text_size(9.5).font_semibold().text_color(color).child(label);
 
-export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx = null) => {
+export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx = null, hcState = null) => {
   ensureDoriSidebarFeed(view, insp, cx, false);
   const sem = semanticTokens(t);
   const feed = shared(DORI_FEED_KEY) || {};
@@ -28,7 +29,8 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
     labelFn: formatDoriSourceLabel,
   });
   const mediaList = artItems?.length ? artItems : state.artifacts;
-  const hubTitle = insp?.label ? `${insp.label} 메신저 허브` : '메신저 허브';
+  const hubTitle = insp?.label ? `${insp.label} 허브` : '메신저 허브';
+  const totalTurns = (feed.turns || []).length;
 
   return v_flex().w_full().min_w(0).p(10).gap(9)
     .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
@@ -44,11 +46,12 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
         .child(miniAct('dori-ov-direct', `다이렉트 ${state.directCount}`, false, t, (_ev, nextCx) => {
           sendDoriFeedAction({ kind: 'open-direct' }); nextCx.notify();
         }, 'message'))
-        .children(state.sources.map((src) =>
-          miniAct(`dori-ov-src-${src.id}`, `${src.label} · ${src.threadCount}스레드`, true, t, (_ev, nextCx) => {
-            view.doriSbSource = src.id; view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
-          })
+        .when(totalTurns > state.directCount, (e) => e.child(
+          miniAct('dori-ov-all-log', `전체 로그 ${totalTurns}`, false, t, (_ev, nextCx) => {
+            sendDoriFeedAction({ kind: 'open-all' }); nextCx.notify();
+          }, 'list-checks')
         ))))
+    .when(Boolean(hcState), (e) => e.child(renderDoriOverviewHcCard(view, insp, hcState, t)))
     .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
       .child(h_flex().w_full().min_w(0).gap(6).items_center()
         .child(uiIcon('message', 12, t.accent))

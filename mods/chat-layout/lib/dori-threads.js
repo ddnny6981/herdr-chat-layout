@@ -222,12 +222,32 @@ export const applyPendingDoriAction = (view, cx, activeTarget, action) => {
     view.doriSourceFilter = action.source || 'all';
     view.doriThreadKey = action.threadKey || '';
     view.doriReplyTarget = null;
+    view.doriHcTarget = null;
   } else if (action.kind === 'open-direct') {
     view.doriSourceFilter = 'direct';
     view.doriThreadKey = '';
     view.doriReplyTarget = null;
+    view.doriHcTarget = null;
+  } else if (action.kind === 'open-all') {
+    view.doriSourceFilter = 'all';
+    view.doriThreadKey = '';
+    view.doriReplyTarget = null;
+    view.doriHcTarget = null;
   } else if (action.kind === 'reply' && action.replyTarget) {
+    view.doriHcTarget = null;
     view.doriReplyTarget = { ...action.replyTarget };
+    if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
+    else view.focusComposer?.(cx, true);
+  } else if (action.kind === 'target-hc' && action.session?.address) {
+    view.doriReplyTarget = null;
+    view.doriSourceFilter = 'direct';
+    view.doriThreadKey = '';
+    view.doriHcTarget = {
+      address: String(action.session.address),
+      key: String(action.session.key || ''),
+      title: String(action.session.title || action.session.name || action.session.address),
+      status: String(action.session.effectiveStatus || 'idle'),
+    };
     if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
     else view.focusComposer?.(cx, true);
   }

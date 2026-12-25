@@ -13,6 +13,7 @@ import { insertMention, moveMentionSel } from '../lib/mentions.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { toggleVoiceInput } from '../lib/voice.js';
 import { renderDoriReplyBanner } from './dori-bar.js';
+import { renderDoriHcTargetBanner } from './dori-hc-header.js';
 import { renderFileMentionMenu } from './file-mention-menu.js';
 import { renderMentionMenu } from './mention-menu.js';
 import { badge, botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
@@ -125,7 +126,8 @@ export const renderComposer = (ctx) => {
           })
           .child('가져오기'))
     ))
-    .when(Boolean(target?.isDori && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
+    .when(Boolean(target?.isDori && view.doriHcTarget?.address), (e) => e.child(renderDoriHcTargetBanner(ctx)))
+    .when(Boolean(target?.isDori && !view.doriHcTarget?.address && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(8)
         .border(1).border_color(view.inputFocused ? t.accent : t.input)
@@ -138,9 +140,10 @@ export const renderComposer = (ctx) => {
             .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.muted).child('To'))
             .when(Boolean(target), (e) => e
               .child(target.avatarRel ? botAvatar(target.avatarRel, 16, null, t) : icon(target.program, t, 16))
-              .child(div().min_w(0).max_w(140).text_size(11).font_semibold().text_color(t.foreground).truncate().child(target.name))
-              .when(target.isSubAgent, (s) => s.child(badge(target.address, t, true)).child(badge('SUB', t, false)))
-              .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(target.isDori ? '다이렉트 채널' : `#${target.spaceName} · ${target.tabLabel}`))
+              .child(div().min_w(0).max_w(140).text_size(11).font_semibold().text_color(t.foreground).truncate().child(target.isDori && view.doriHcTarget?.address ? (view.doriHcTarget.title || view.doriHcTarget.key || view.doriHcTarget.address) : target.name))
+              .when(Boolean(target.isDori && view.doriHcTarget?.address), (s) => s.child(badge(view.doriHcTarget.address, t, true)).child(badge('HC 직접', t, true)))
+              .when(!target.isDori && target.isSubAgent, (s) => s.child(badge(target.address, t, true)).child(badge(target.isDoriHc ? 'HC' : 'SUB', t, Boolean(target.isDoriHc))))
+              .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(target.isDori ? (view.doriHcTarget?.address ? '직접 전송 (HC 세션)' : '다이렉트 채널') : (target.isDoriHc ? (target.folder || 'Dori HC 세션') : `#${target.spaceName} · ${target.tabLabel}`)))
               .child(dot(target.status, t))
               .child(div().flex_shrink(0).text_size(10).text_color(statusColor(target.status, t)).child(target.status || 'shell')))
             .when(!target, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
