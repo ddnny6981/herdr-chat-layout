@@ -1,3 +1,6 @@
+import { contrastFg, fmtElapsedSec, isDarkColor, middleEllipsis, semanticTokens } from './theme-tokens.js';
+
+export { contrastFg, fmtElapsedSec, isDarkColor, middleEllipsis, semanticTokens };
 export const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 export const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
 
@@ -111,25 +114,29 @@ export const parsePutPath = (stdout) => {
 
 export const fmtQuotedPath = (p) => (/\s/.test(p) ? `"${String(p).replace(/"/g, '\\"')}"` : String(p));
 
-export const statusColor = (status, t) =>
-  status === 'working' ? (t.working || '#e0af68')
-  : status === 'blocked' ? (t.blocked || '#f7768e')
-  : status === 'done' ? (t.done || '#9ece6a')
-  : (t.idle || t.dim || '#565f89');
+export const statusColor = (status, t) => {
+  const sem = semanticTokens(t);
+  return status === 'working' ? sem.working
+    : status === 'blocked' ? sem.blocked
+    : status === 'done' ? sem.done
+    : sem.idle;
+};
 
-export const quotaColor = (pct, t) =>
-  pct < 20 ? (t.blocked || '#f7768e')
-  : pct < 50 ? (t.working || '#e0af68')
-  : (t.done || '#9ece6a');
+export const quotaColor = (pct, t) => {
+  const sem = semanticTokens(t);
+  return pct < 20 ? sem.blocked : (pct < 50 ? sem.working : sem.done);
+};
 
-export const ctxColor = (pct, t) =>
-  pct >= 85 ? (t.blocked || '#f7768e')
-  : pct >= 60 ? (t.working || '#e0af68')
-  : (t.done || '#9ece6a');
+export const ctxColor = (pct, t) => {
+  const sem = semanticTokens(t);
+  return pct >= 85 ? sem.blocked : (pct >= 60 ? sem.working : sem.done);
+};
 
-export const todoGlyph = (status, t) =>
-  status === 'done' ? { ch: '✓', color: t.done || '#9ece6a' }
-  : status === 'in_progress' ? { ch: '▸', color: t.working || '#e0af68' }
-  : status === 'failed' ? { ch: '✗', color: t.blocked || '#f7768e' }
-  : status === 'skipped' ? { ch: '–', color: t.dim }
-  : { ch: '○', color: t.muted };
+export const todoGlyph = (status, t) => {
+  const sem = semanticTokens(t);
+  return status === 'done' ? { ch: '✓', color: sem.done, icon: 'circle-check' }
+    : status === 'in_progress' ? { ch: '▸', color: sem.working, icon: 'circle-half' }
+    : status === 'failed' ? { ch: '✗', color: sem.blocked, icon: 'alert' }
+    : status === 'skipped' ? { ch: '–', color: sem.idle, icon: 'minus' }
+    : { ch: '○', color: t?.muted || sem.subtleText, icon: 'circle' };
+};
