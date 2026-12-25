@@ -6,7 +6,7 @@ import { DORI_FEED_KEY } from '../lib/channels.js';
 import { DORI_INFO_KEY } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { ensureDoriSidebarFeed, miniAct } from './dori-slack-cards.js';
-import { badge, dot, quoteToChat, uiIcon, uiSpinner } from './primitives.js';
+import { badge, dot, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 
 export const renderDoriAgentRoomPanel = (view, insp, t, query = '', cx = null) => {
   ensureDoriSidebarFeed(view, insp, cx, false);
@@ -35,10 +35,7 @@ export const renderDoriAgentRoomPanel = (view, insp, t, query = '', cx = null) =
         .child(badge(`${summary.enabledAgentCount}/${summary.allAgentCount} agents`, t, summary.enabledAgentCount > 0))
         .child(badge(`maxHop ${summary.maxHops}`, t, false))
         .child(div().flex_1())
-        .child(h_flex().id('room-reload').px(6).py(2).rounded(5).cursor_pointer().items_center().justify_center()
-          .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).hover((s) => s.bg(t.hover).border_color(t.accent))
-          .on_click((_ev, nextCx) => ensureDoriSidebarFeed(view, insp, nextCx, true))
-          .child(view.doriSbLoading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))))
+        .child(reloadBtn('room-reload', view.doriSbLoading, t, (_ev, nextCx) => ensureDoriSidebarFeed(view, insp, nextCx, true))))
       .child(h_flex().w_full().gap(5).items_center().flex_wrap()
         .child(h_flex().id('room-kill-switch').px(8).py(3).gap(5).rounded(6).cursor_pointer().items_center()
           .bg(summary.paused ? alpha(t.done || t.accent, 0.2) : alpha(t.blocked, 0.16))

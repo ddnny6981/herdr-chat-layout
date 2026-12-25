@@ -69,6 +69,33 @@ const findOpenFence = (text) => {
   return openChar;
 };
 
+export const toggleBoundedMap = (map, key, val, cap = 200) => {
+  if (!(map instanceof Map)) return;
+  if (!map.has(key) && map.size >= cap) map.delete(map.keys().next().value);
+  map.set(key, val);
+};
+
+export const resolveDoriFeedTurns = (view, turns, filterFn) => {
+  const sf = view?.doriSourceFilter || 'direct', tk = view?.doriThreadKey || '';
+  const m = view?._doriViewMemo;
+  if (m && m.turns === turns && m.sf === sf && m.tk === tk) return m.val;
+  const val = filterFn(turns, view);
+  if (view) view._doriViewMemo = { turns, sf, tk, val };
+  return val;
+};
+
+export const resolveLiveActivityMemo = (view, turns, rawScr, extractFn) => {
+  let lastAgentText = '';
+  for (let i = (turns?.length || 0) - 1; i >= 0; i -= 1) {
+    if (turns[i]?.role === 'agent') { lastAgentText = turns[i].text || ''; break; }
+  }
+  const m = view?._liveActMemo;
+  if (m && m.raw === rawScr && m.last === lastAgentText) return m.val;
+  const val = extractFn(rawScr, lastAgentText);
+  if (view) view._liveActMemo = { raw: rawScr, last: lastAgentText, val };
+  return val;
+};
+
 export const prepareMessageDisplay = (text, expanded = false) => {
   const src = String(text || '');
   if (expanded || src.length <= MEGA_MSG_CHARS) {

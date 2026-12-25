@@ -14,6 +14,10 @@ export const DORI_FEED_KEY = 'chat-layout.dori-feed';
 export const DORI_ACTION_KEY = 'chat-layout.dori-action';
 export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert';
 
+const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissions|effort|thinking)$/i;
+
+export const isGuiConfigCommand = (rawCmd) => GUI_CONFIG_CMD_RE.test(String(rawCmd || '').trim());
+
 export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
 
 export const resolveTargetMachine = (target) => {

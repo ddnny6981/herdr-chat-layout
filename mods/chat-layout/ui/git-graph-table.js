@@ -121,11 +121,19 @@ export const renderVectorGitGraphView = (view, insp, data, query, t, reloadFn) =
       ));
   }
 
-  const baseCommits = filterGitCommits((data?.commits || []).filter((c) => !c.graphOnly), query);
-  const fullCommits = !query
-    ? withUncommittedRow(baseCommits, Number(data?.dirtyCount) || 0, data?.headHash || baseCommits[0]?.fullHash || baseCommits[0]?.hash || '')
-    : baseCommits;
-  const { rows, width: laneCount } = layoutGitLanes(fullCommits);
+  const gm = view._gitLaneMemo;
+  let fullCommits, rows, laneCount;
+  if (gm && gm.data === data && gm.query === query) {
+    ({ fullCommits, rows, laneCount } = gm);
+  } else {
+    const baseCommits = filterGitCommits((data?.commits || []).filter((c) => !c.graphOnly), query);
+    fullCommits = !query
+      ? withUncommittedRow(baseCommits, Number(data?.dirtyCount) || 0, data?.headHash || baseCommits[0]?.fullHash || baseCommits[0]?.hash || '')
+      : baseCommits;
+    const laid = layoutGitLanes(fullCommits);
+    rows = laid.rows; laneCount = laid.width;
+    view._gitLaneMemo = { data, query, fullCommits, rows, laneCount };
+  }
   const graphWidth = Math.min(180, Math.max(44, PAD_X * 2 + laneCount * LANE_W));
   const colors = gitLaneColors(t);
 

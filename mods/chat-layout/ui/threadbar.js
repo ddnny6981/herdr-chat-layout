@@ -6,16 +6,11 @@ import { resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
-import { alpha } from '../lib/format.js';
+import { alpha, bareAddr } from '../lib/format.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { detectProvider } from '../providers/index.js';
 import { badge, dot, headerDivider, icon, miniBtn, uiIcon, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
-
-const bareAddr = (addr) => {
-  const s = String(addr || '');
-  return s.includes('/') ? s.split('/').slice(1).join('/') : s;
-};
 
 export const renderThreadBar = (ctx) => {
   const { view, t, channel, activeTarget, tabItems, subItems, paneCountByTab } = ctx;

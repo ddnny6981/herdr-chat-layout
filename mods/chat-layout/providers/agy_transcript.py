@@ -4,6 +4,9 @@ import re
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
 RASTER_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+STEP_META_RE = re.compile(r"^\s*(?:Created At|Completed At|Duration):")
+CONV_ID_RE = re.compile(r"conversation_?[Ii]d[\"'=:\s]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+ART_SETTLED_RE = re.compile(r"Plan mode is off|Plan approved|User approved|Rejected", re.I)
 
 
 def read_tail_lines(p, max_bytes=1048576):
@@ -119,7 +122,7 @@ def strip_step_meta(content):
         return ""
     lines = content.splitlines()
     idx = 0
-    while idx < len(lines) and re.match(r"^\s*(?:Created At|Completed At|Duration):", lines[idx]):
+    while idx < len(lines) and STEP_META_RE.match(lines[idx]):
         idx += 1
     return "\n".join(lines[idx:]).strip()
 
@@ -197,7 +200,7 @@ def reduce_transcript(brain_dir, model_fallback):
                 cur_asst["media"].extend(media)
             raw_c = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
             if subagents and not subagents[-1].get("conversationId") and isinstance(raw_c, str):
-                cm = re.search(r"conversation_?[Ii]d[\"'=:\s]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", raw_c)
+                cm = CONV_ID_RE.search(raw_c)
                 if cm:
                     subagents[-1]["conversationId"] = cm.group(1)
             ans = extract_ask_answer(raw_c)
@@ -208,7 +211,7 @@ def reduce_transcript(brain_dir, model_fallback):
                 pending_art = None
             elif awaiting_ask_answer and is_ask_settlement(raw_c):
                 pending_ask, awaiting_ask_answer = None, False
-            if pending_art and isinstance(raw_c, str) and re.search(r"Plan mode is off|Plan approved|User approved|Rejected", raw_c, re.I):
+            if pending_art and isinstance(raw_c, str) and ART_SETTLED_RE.search(raw_c):
                 pending_art = None
         elif t == "PLANNER_RESPONSE":
             pending_ask = None

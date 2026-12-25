@@ -12,6 +12,7 @@ HEREDOC_RE = re.compile(
     re.S,
 )
 WRAPPER_HINT_RE = re.compile(r"(?:^|\n)\s*(?:set\s+-[a-z]+|IFS=\s*read\b|dori\s+send\b|bash\s+-s)", re.M)
+DORI_SEND_RE = re.compile(r"dori\s+send\b")
 
 
 def tail_lines(path, max_lines):
@@ -93,7 +94,7 @@ def extract_dori_send_body(raw_cmd):
         body = m.group(2).strip()
         if not body:
             continue
-        if re.search(r"dori\s+send\b", body) and HEREDOC_RE.search(body):
+        if DORI_SEND_RE.search(body) and HEREDOC_RE.search(body):
             for im in HEREDOC_RE.finditer(body):
                 inner = im.group(2).strip()
                 if inner:

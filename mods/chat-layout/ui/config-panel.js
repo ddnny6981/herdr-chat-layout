@@ -1,21 +1,13 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify, run, setShared } from 'herdr';
-import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
-import { emitFeedPulse } from '../lib/feed-sync.js';
+import { SIDEBAR_PANEL_KEY, isGuiConfigCommand } from '../lib/channels.js';
+import { emitFeedPulse, openConfigPanel } from '../lib/feed-sync.js';
 import { alpha } from '../lib/format.js';
 import { probeAgentConfig, updateAgentConfig } from '../providers/tui-probes.js';
 import { badge } from './primitives.js';
 
-const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissions|effort|thinking)$/i;
-
-export const isGuiConfigCommand = (rawCmd) => GUI_CONFIG_CMD_RE.test(String(rawCmd || '').trim());
-
-export const openConfigPanel = (cx = null) => {
-  setShared(SIDEBAR_PANEL_KEY, 'config');
-  run('layout.show', { id: 'artifact-pane' });
-  cx?.notify?.();
-};
+export { isGuiConfigCommand, openConfigPanel };
 
 export const ensureAgentConfigLoaded = (view, insp, cx, force = false) => {
   const provider = String(insp?.provider || 'generic');

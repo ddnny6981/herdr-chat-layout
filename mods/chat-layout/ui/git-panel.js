@@ -9,7 +9,7 @@ import {
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { probeWorkspaceGit } from '../providers/tui-probes.js';
 import { ensureGitGraphPrefs, renderVectorGitGraphView } from './git-graph-table.js';
-import { badge, chipBtn, quoteToChat, uiIcon, uiSpinner } from './primitives.js';
+import { badge, chipBtn, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 
 export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
@@ -123,10 +123,7 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
       .when(Boolean(data && (data.ahead > 0 || data.behind > 0)), (e) => e.child(badge(`↑${data.ahead} ↓${data.behind}`, t, false)))
       .when(Boolean(data?.repoSlug || data?.repoName), (e) => e.child(badge(data.repoSlug || data.repoName, t, false)))
       .child(div().flex_1())
-      .child(h_flex().id('git-reload').px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
-        .bg(t.raised).border(1).border_color(alpha(t.border, 0.75)).hover((s) => s.bg(t.hover).border_color(t.accent))
-        .on_click((_e, nextCx) => ensureWorkspaceGitLoaded(view, insp, nextCx, true))
-        .child(st.loading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))))
+      .child(reloadBtn('git-reload', st.loading, t, (_e, nextCx) => ensureWorkspaceGitLoaded(view, insp, nextCx, true))))
     .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
       .child(chipBtn('git-st-graph', `그래프 ${commitCount}`, subTab === 'graph', t, (_e, nextCx) => { view.gitSubTab = 'graph'; nextCx.notify(); }))
       .child(chipBtn('git-st-wt', `워크트리 ${worktrees.length}`, subTab === 'worktrees', t, (_e, nextCx) => { view.gitSubTab = 'worktrees'; nextCx.notify(); }))

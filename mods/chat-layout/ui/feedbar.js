@@ -4,18 +4,13 @@ import { run, shared } from 'herdr';
 import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
-import { alpha } from '../lib/format.js';
+import { alpha, bareAddr } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { pinBtn } from './sidebar-pins.js';
-
-const bareAddr = (addr) => {
-  const s = String(addr || '');
-  return s.includes('/') ? s.split('/').slice(1).join('/') : s;
-};
 
 const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneCountByTab, t }) => {
   const ck = `chip-tab-${it.address}`;

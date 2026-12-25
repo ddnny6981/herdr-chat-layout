@@ -1,13 +1,13 @@
 import { checking, exec, hc, notify, pickFiles, run, setShared, shared } from 'herdr';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
-import { TARGET_KEY } from './channels.js';
+import { TARGET_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from './dori-threads.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveAttachments } from './draft-sync.js';
+import { openConfigPanel } from './feed-sync.js';
 import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
-import { isGuiConfigCommand, openConfigPanel } from '../ui/config-panel.js';
 import { IMG_EXT_RE } from './media.js';
 
 export const MAX_ATTACHMENTS = 10;

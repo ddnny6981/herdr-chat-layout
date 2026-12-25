@@ -1,6 +1,7 @@
 import { checking, hc, notify } from 'herdr';
 import { sendWithForceRetry } from './answer-dispatch.js';
-import { isGuiConfigCommand, openConfigPanel } from '../ui/config-panel.js';
+import { isGuiConfigCommand } from './channels.js';
+import { openConfigPanel } from './feed-sync.js';
 import { detectProvider, probeSlashCommands } from '../providers/index.js';
 import { detectSlashQuery, filterSlashCommands, formatSlashInsert, slashCacheKey } from './slash.js';
 

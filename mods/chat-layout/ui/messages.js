@@ -4,7 +4,7 @@ import { hc, notify } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { parseDoriReplyPrefix } from '../lib/dori-state.js';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
-import { MEGA_MSG_CHARS, TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveTurnLimit, sliceVisibleTurns, toggleMsgExpanded } from '../lib/feed-window.js';
+import { MEGA_MSG_CHARS, TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveDoriFeedTurns, resolveLiveActivityMemo, resolveTurnLimit, sliceVisibleTurns, toggleBoundedMap, toggleMsgExpanded } from '../lib/feed-window.js';
 import { alpha, shortTimeHHMM } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
@@ -65,7 +65,7 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t) 
   return v_flex().w_full().min_w(0).overflow_hidden().rounded(7).border(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.raised, 0.5))
     .child(h_flex().id('wb-' + blockId).w_full().min_w(0).px(10).py(5).gap(6).items_center().cursor_pointer()
       .hover((st) => st.bg(alpha(t.hover, 0.7)))
-      .on_click((_e, cx) => { view.workToggles.set(blockId, !isOpen); cx.notify(); })
+      .on_click((_e, cx) => { toggleBoundedMap(view.workToggles, blockId, !isOpen, 200); cx.notify(); })
       .child(div().text_size(10).text_color(t.muted).child(isOpen ? '▾' : '▸'))
       .when(isLive, (e) => e.child(dot('working', t)))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted).child(summary || `${work.length} actions`)))
@@ -121,7 +121,7 @@ export const buildFeedChildren = (ctx) => {
     children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name} (${target.address})의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
 
-  const feedTurns = target?.isDori ? filterDoriChannelView(turns, view) : turns;
+  const feedTurns = target?.isDori ? resolveDoriFeedTurns(view, turns, filterDoriChannelView) : turns;
   const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveTurnLimit(view, addr));
   if (hiddenCount > 0) {
     children.push(
@@ -216,8 +216,7 @@ export const buildFeedChildren = (ctx) => {
     );
   }
 
-  const lastAgentTurn = [...turns].reverse().find((tn) => tn.role === 'agent');
-  const liveAct = target?.isDori ? { hasActivity: false } : extractLiveActivity(transcript?.raw || '', lastAgentTurn?.text || '');
+  const liveAct = target?.isDori ? { hasActivity: false } : resolveLiveActivityMemo(view, turns, transcript?.raw || '', extractLiveActivity);
   const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {

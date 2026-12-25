@@ -5,13 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildArtifactApprovalPlan, submitArtifactReview } from '../mods/chat-layout/lib/answer-dispatch.js';
-import { resolveTargetMachine } from '../mods/chat-layout/lib/channels.js';
+import { isGuiConfigCommand, resolveTargetMachine } from '../mods/chat-layout/lib/channels.js';
 import { mergeDoriMessages } from '../mods/chat-layout/lib/dori-state.js';
-import { decodeBase64, stripAnsi } from '../mods/chat-layout/lib/format.js';
+import { resolveDoriFeedTurns, resolveLiveActivityMemo, toggleBoundedMap } from '../mods/chat-layout/lib/feed-window.js';
+import { bareAddr, decodeBase64, stripAnsi } from '../mods/chat-layout/lib/format.js';
 import { parseRenderedBlocks } from '../mods/chat-layout/lib/markdown-blocks.js';
 import { ImageCacheManager, isImgArt } from '../mods/chat-layout/lib/media.js';
 import { detectPendingPrompt } from '../mods/chat-layout/lib/prompt-detect.js';
-import { parseProbeJson, providerDir } from '../mods/chat-layout/lib/py-transport.js';
+import { encodeRemotePyBootstrap, parseProbeJson, providerDir } from '../mods/chat-layout/lib/py-transport.js';
 
 const AGY_PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/agy_probe.py');
 
@@ -149,4 +150,47 @@ test('mergeDoriMessages preserves direct turns even when external Slack traffic 
   const direct = merged.turns.filter((tn) => tn.source === 'direct');
   assert.equal(direct.length, 40);
   assert.equal(merged.turns.filter((tn) => tn.source === 'slack').length, 35);
+});
+
+
+test('render memoization helpers, bounded toggles, bareAddr, isGuiConfigCommand, and true-LRU bootCache work cleanly', () => {
+  assert.equal(bareAddr('host-a/t42'), 't42');
+  assert.equal(bareAddr('t7'), 't7');
+  assert.equal(isGuiConfigCommand('/model'), true);
+  assert.equal(isGuiConfigCommand('/settings'), true);
+  assert.equal(isGuiConfigCommand('/plan'), false);
+
+  const m = new Map();
+  for (let i = 0; i < 210; i += 1) toggleBoundedMap(m, `k-${i}`, true, 200);
+  assert.equal(m.size, 200);
+  assert.equal(m.has('k-0'), false);
+  assert.equal(m.has('k-209'), true);
+
+  const view = { doriSourceFilter: 'direct', doriThreadKey: '' };
+  const turns = [{ role: 'user', text: 'hi' }, { role: 'agent', text: 'hello' }];
+  let doriCalls = 0;
+  const filterFn = (list) => { doriCalls += 1; return list.slice(); };
+  const first = resolveDoriFeedTurns(view, turns, filterFn);
+  const second = resolveDoriFeedTurns(view, turns, filterFn);
+  assert.equal(first, second);
+  assert.equal(doriCalls, 1);
+  view.doriSourceFilter = 'all';
+  resolveDoriFeedTurns(view, turns, filterFn);
+  assert.equal(doriCalls, 2);
+
+  let actCalls = 0;
+  const extractFn = (raw, last) => { actCalls += 1; return { raw, last }; };
+  const a1 = resolveLiveActivityMemo(view, turns, 'screen-1', extractFn);
+  const a2 = resolveLiveActivityMemo(view, turns, 'screen-1', extractFn);
+  assert.equal(a1, a2);
+  assert.equal(actCalls, 1);
+  assert.equal(a1.last, 'hello');
+
+  const hotScript = 'print("hot-lru-probe")';
+  const b1 = encodeRemotePyBootstrap(hotScript);
+  for (let i = 0; i < 60; i += 1) {
+    encodeRemotePyBootstrap(`print("probe-${i}")`);
+    if (i === 30) assert.equal(encodeRemotePyBootstrap(hotScript), b1);
+  }
+  assert.equal(encodeRemotePyBootstrap(hotScript), b1);
 });

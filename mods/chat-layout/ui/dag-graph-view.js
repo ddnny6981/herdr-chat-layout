@@ -119,9 +119,16 @@ const renderSelectedNodeDetails = (n, { curRun, insp, t, onOpenWorker }) => {
 export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, invalidateDag, probeDags, onOpenWorker }) => {
   const { activeRuns, completedRuns } = partitionDagRuns(runs);
   const showCompleted = Boolean(st.showCompleted) || activeRuns.length === 0;
-  const visibleNodes = curRun ? filterDagNodes(curRun.nodes || [], query) : [];
   const canvasW = Math.max(240, Math.min(480, (view.rightSidebarWidth || 420) - 36));
-  const graph = curRun ? layoutDagGraph2D(visibleNodes, canvasW) : { rows: [], allEdges: [], canvasW };
+  const dm = view._dagGraphMemo;
+  let visibleNodes, graph;
+  if (dm && dm.curRun === curRun && dm.query === query && dm.canvasW === canvasW) {
+    ({ visibleNodes, graph } = dm);
+  } else {
+    visibleNodes = curRun ? filterDagNodes(curRun.nodes || [], query) : [];
+    graph = curRun ? layoutDagGraph2D(visibleNodes, canvasW) : { rows: [], allEdges: [], canvasW };
+    view._dagGraphMemo = { curRun, query, canvasW, visibleNodes, graph };
+  }
   const selectedId = st.selectedNode?.startsWith(`${curRun?.key}:`)
     ? st.selectedNode.slice(`${curRun.key}:`.length)
     : (visibleNodes.find((n) => n.status === 'running' || n.status === 'failed')?.id || visibleNodes[0]?.id || '');

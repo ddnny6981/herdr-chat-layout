@@ -7,6 +7,7 @@ import urllib.request
 MENTION_USER_RE = re.compile(r"<@([UW][A-Z0-9]+)(?:\|([^>]+))?>")
 MENTION_CHAN_RE = re.compile(r"<#([CG][A-Z0-9]+)(?:\|([^>]+))?>")
 SLACK_ID_RE = re.compile(r"^[UWCGD][A-Z0-9]{6,}$")
+ENV_TOKEN_RE = re.compile(r"^(?:export\s+)?(DORI_SLACK_TOKEN(?:_[A-Za-z0-9_]+)?|SLACK_BOT_TOKEN)=(.*)$")
 
 
 def load_slack_tokens():
@@ -17,7 +18,7 @@ def load_slack_tokens():
     try:
         with open(ep, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
-                m = re.match(r"^(?:export\s+)?(DORI_SLACK_TOKEN(?:_[A-Za-z0-9_]+)?|SLACK_BOT_TOKEN)=(.*)$", line.strip())
+                m = ENV_TOKEN_RE.match(line.strip())
                 if not m:
                     continue
                 key, val = m.group(1), m.group(2).strip().strip("'\"")

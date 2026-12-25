@@ -5,7 +5,7 @@ import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { mergeSupersetRuns } from '../lib/dag-layout.js';
 import { alpha } from '../lib/format.js';
 import { DAG_STATUS_META, renderDagGraphView } from './dag-graph-view.js';
-import { badge, chipBtn, dot, phaseDot, quoteToChat, uiIcon, uiSpinner } from './primitives.js';
+import { badge, chipBtn, dot, phaseDot, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 
@@ -142,10 +142,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       .child(div().flex_1())
       .when(!insp?.swarm && Boolean(insp?.address && insp?.provider === 'agy'), (e) => e.child(chipBtn('dag-sw-start', '⚡ /swarm', false, t, (_e, ncx) => startSwarmCmd(insp, ncx))))
       .child(chipBtn('dag-new-btn', '⚡ 새 DAG', true, t, (_e, ncx) => { quoteToChat(insp, 'mass-ulw DAG 워크플로로 병렬 실행해줘: '); ncx.notify(); }))
-      .child(h_flex().id('dag-reload-btn').px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
-        .bg(t.raised).border(1).border_color(alpha(t.border, 0.75)).hover((s) => s.bg(t.hover).border_color(t.accent))
-        .on_click((_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))
-        .child(st.loading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))))
+      .child(reloadBtn('dag-reload-btn', st.loading, t, (_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))))
     .when(subTab === 'runs', (e) => e.child(
       renderDagGraphView({
         view, insp, t, query, runs, curRun, st, invalidateDag,

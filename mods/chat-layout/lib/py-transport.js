@@ -61,7 +61,12 @@ export const isWindowsTarget = (machine, appHomePath = '') =>
 export const encodeRemotePyBootstrap = (source) => {
   const src = String(source || '');
   if (!src) return '';
-  if (bootCache.has(src)) return bootCache.get(src);
+  if (bootCache.has(src)) {
+    const hit = bootCache.get(src);
+    bootCache.delete(src);
+    bootCache.set(src, hit);
+    return hit;
+  }
   const bytes = utf8Bytes(src);
   const rawB64 = toBase64(bytes);
   let boot;
@@ -71,7 +76,7 @@ export const encodeRemotePyBootstrap = (source) => {
     const lzwB64 = toBase64(lzwEncode16(bytes));
     boot = `import base64,struct;b=base64.b64decode('${lzwB64}');c=struct.unpack('>%dH'%(len(b)//2),b);d={i:bytes([i]) for i in range(256)};n=256;w=d[c[0]];o=[w]\nfor k in c[1:]:\n e=d[k] if k in d else w+w[:1]\n o.append(e)\n if n<65536:d[n]=w+e[:1];n+=1\n w=e\nexec(compile(b''.join(o).decode('utf-8'),'<probe>','exec'))`;
   }
-  if (bootCache.size > 48) bootCache.clear();
+  if (bootCache.size >= 48) bootCache.delete(bootCache.keys().next().value);
   bootCache.set(src, boot);
   return boot;
 };

@@ -1,6 +1,6 @@
-import { checking, setShared, shared } from 'herdr';
+import { checking, run, setShared, shared } from 'herdr';
 import { publishSessionArtifacts } from './artifact-sync.js';
-import { COMPOSER_INSERT_KEY, DORI_ACTION_KEY, REFRESH_PULSE_KEY, shouldTriggerTargetSync } from './channels.js';
+import { COMPOSER_INSERT_KEY, DORI_ACTION_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
 import { applyPendingDoriAction } from './dori-threads.js';
 import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveDraft } from './draft-sync.js';
 import { detectProvider } from '../providers/index.js';
@@ -16,6 +16,12 @@ const applyPendingComposerInsert = (view, cx, activeTarget, req) => {
   updateActiveDraft(view, activeTarget?.address, next, { setShared });
   if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
   else view.focusComposer?.(cx, true);
+};
+
+export const openConfigPanel = (cx = null) => {
+  setShared(SIDEBAR_PANEL_KEY, 'config');
+  run('layout.show', { id: 'artifact-pane' });
+  cx?.notify?.();
 };
 
 export const emitFeedPulse = (addr = '', { focus = false } = {}) => {

@@ -3,7 +3,7 @@ import { Scrollbar, h_flex, v_flex } from 'gpui-base';
 import { diffLineWidth, filterDiffFiles, parseDiffLines, summarizeDiffStats } from '../lib/diff-parse.js';
 import { alpha } from '../lib/format.js';
 import { probeWorkspaceDiff } from '../providers/tui-probes.js';
-import { badge, uiIcon, uiSpinner } from './primitives.js';
+import { badge, reloadBtn } from './primitives.js';
 
 const loadDiff = (view, insp, filePath, cx, force = false) => {
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
@@ -40,7 +40,7 @@ const loadDiff = (view, insp, filePath, cx, force = false) => {
   return st;
 };
 
-const statusColor = (status, t) => {
+const diffStatusColor = (status, t) => {
   if (status === 'D') return t.blocked;
   if (status === 'A' || status === '??') return t.done || t.accent;
   return t.working || t.accent;
@@ -58,8 +58,15 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
   const allFiles = Array.isArray(data?.files) ? data.files : [];
   const files = filterDiffFiles(allFiles, query);
   const stats = summarizeDiffStats(allFiles);
-  const parsed = parseDiffLines(data?.diffText || '');
-  const lineW = diffLineWidth(parsed.lines);
+  const rawDiff = data?.diffText || '', dm = view._diffLinesMemo;
+  let parsed, lineW;
+  if (dm && dm.raw === rawDiff) {
+    ({ parsed, lineW } = dm);
+  } else {
+    parsed = parseDiffLines(rawDiff);
+    lineW = diffLineWidth(parsed.lines);
+    view._diffLinesMemo = { raw: rawDiff, parsed, lineW };
+  }
   const scrollId = 'rs-diff-hscroll';
 
   return v_flex().w_full().min_w(0).overflow_hidden().p(10).gap(7)
@@ -69,11 +76,7 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
       .when(stats.additions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(t.done || t.accent).child(`+${stats.additions}`)))
       .when(stats.deletions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(t.blocked).child(`-${stats.deletions}`)))
       .child(div().flex_1())
-      .child(h_flex().id('rs-diff-reload').px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
-        .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, nextCx) => { loadDiff(view, insp, st.selected, nextCx, true); nextCx.notify(); })
-        .child(st.loading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))))
+      .child(reloadBtn('rs-diff-reload', st.loading, t, (_e, nextCx) => { loadDiff(view, insp, st.selected, nextCx, true); nextCx.notify(); })))
     .when(st.loading && !data, (e) => e.child(
       div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('변경 사항을 확인하는 중…')
     ))
@@ -91,7 +94,7 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
         .rounded(7).bg(t.surface).border(1).border_color(t.border)
         .children(files.map((f, i) => {
           const active = f.path === (st.selected || data?.selectedPath);
-          const sc = statusColor(f.status, t);
+          const sc = diffStatusColor(f.status, t);
           return h_flex().id(`rs-df-${i}`).w_full().min_w(0).px(6).py(3).gap(5).items_center().rounded(5).cursor_pointer()
             .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
             .hover((s) => s.bg(active ? t.selected : t.hover))

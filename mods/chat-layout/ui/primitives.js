@@ -67,8 +67,12 @@ export const botAvatar = (avatarRel, size, fallbackChar, t) => {
           : uiIcon('sparkles', Math.max(11, Math.round(size * 0.58)), t.accent));
 };
 
-export const sectionLabel = (text, t) =>
-  div().px(20).mt(16).mb(6).text_size(11).font_semibold().text_color(t.muted).child(text);
+export const reloadBtn = (id, loading, t, onClick) =>
+  h_flex().id(id).px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+    .bg(t.raised).border(1).border_color(alpha(t.border, 0.75))
+    .hover((s) => s.bg(t.hover).border_color(t.accent))
+    .on_click(onClick)
+    .child(loading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted));
 
 export const headerDivider = (t) =>
   div().w(1).h(16).mx(2).flex_shrink(0).bg(t.border);

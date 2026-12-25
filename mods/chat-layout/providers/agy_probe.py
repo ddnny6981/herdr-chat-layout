@@ -7,6 +7,8 @@ from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transc
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
 MD_EXTS = (".md", ".txt", ".json")
 REPO_PATH_RE = re.compile(r"([A-Za-z]:[\\/][^\s\"'<>|*?,;()]+|/(?!dev/|proc/|sys/)[^\s\"'<>|*?:,;()]+/[^\s\"'<>|*?:,;()]+)")
+SLUG_NON_ALNUM_RE, ESCAPED_WS_RE = re.compile(r"[^a-z0-9]+"), re.compile(r'\\[nrt"]')
+CHECK_DONE_RE, CHECK_TODO_RE = re.compile(r"^\s*[-*]\s+\[[xX]\]\s+", re.M), re.compile(r"^\s*[-*]\s+\[\s\]\s+", re.M)
 
 
 def read_json(p):
@@ -190,7 +192,7 @@ def collect_workspace(cwd_arg, conv_id, home, now):
                     act = next((g for g in gl if isinstance(g, dict) and g.get("status") != "complete"), gl[0])
                     goal = {"id": str(act.get("id") or "G001"), "title": str(act.get("title") or ""), "done": done, "total": len(gl)}
         if not mem and os.path.isdir(mem_dir):
-            slug = re.sub(r"[^a-z0-9]+", "-", (os.path.basename(r) or "agent").lower()).strip("-")[:40] or "agent"
+            slug = SLUG_NON_ALNUM_RE.sub("-", (os.path.basename(r) or "agent").lower()).strip("-")[:40] or "agent"
             aid = f"{slug}-{hashlib.sha256(r.encode('utf-8', 'replace')).hexdigest()[:8]}"
             gdir = os.path.join(mem_dir, aid, "repo", ".git")
             if os.path.isdir(gdir):
@@ -199,7 +201,7 @@ def collect_workspace(cwd_arg, conv_id, home, now):
         if bdoc and conv_id in str(bdoc.get("session_ids") or ""):
             ap = str(bdoc.get("active_plan") or bdoc.get("plan_path") or "")
             txt = read_text(ap if os.path.isabs(ap) else os.path.join(r, ap)) if ap else ""
-            c, u = len(re.findall(r"^\s*[-*]\s+\[[xX]\]\s+", txt, re.M)), len(re.findall(r"^\s*[-*]\s+\[\s\]\s+", txt, re.M))
+            c, u = len(CHECK_DONE_RE.findall(txt)), len(CHECK_TODO_RE.findall(txt))
             if u > 0:
                 plan = {"name": str(bdoc.get("plan_name") or os.path.basename(ap)), "done": c, "total": c + u}
     dags = collect_dags_summary(roots)
@@ -209,7 +211,7 @@ def collect_workspace(cwd_arg, conv_id, home, now):
 def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
     tp, fb, seen = os.path.join(brain_dir, ".system_generated", "logs", "transcript.jsonl"), "", set()
     for raw in reversed(read_tail_lines(tp, 524288)[-120:]):
-        clean = re.sub(r'\\[nrt"]', " ", raw.decode("utf-8", "replace")).replace("\\\\", "\\")
+        clean = ESCAPED_WS_RE.sub(" ", raw.decode("utf-8", "replace")).replace("\\\\", "\\")
         for m in reversed(list(REPO_PATH_RE.finditer(clean))):
             cand = m.group(1).rstrip(".,;:)]}'\"\\")
             cur = cand if os.path.isdir(cand) else os.path.dirname(cand)

@@ -1,6 +1,11 @@
 export const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 export const stripAnsi = (s) => String(s || '').replace(ANSI_RE, '');
 
+export const bareAddr = (addr) => {
+  const s = String(addr || '');
+  return s.includes('/') ? s.split('/').slice(1).join('/') : s;
+};
+
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const B64_DEC_MAP = new Int16Array(128).fill(-1);
 for (let i = 0; i < B64_CHARS.length; i += 1) B64_DEC_MAP[B64_CHARS.charCodeAt(i)] = i;

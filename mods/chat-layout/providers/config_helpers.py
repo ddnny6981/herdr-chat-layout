@@ -120,6 +120,10 @@ def field(section, key, label, ftype, value, options=None):
     return row
 
 
+TOML_DQ_RE = re.compile(r'^"((?:\\.|[^"\\])*)"(?:\s*#.*)?$')
+TOML_SQ_RE = re.compile(r"^'([^']*)'(?:\s*#.*)?$")
+
+
 def parse_toml_top(raw):
     out = {}
     for line in raw.splitlines():
@@ -132,7 +136,7 @@ def parse_toml_top(raw):
         k, v = k.strip(), v.strip()
         if SECRET_RE.search(k):
             continue
-        m = re.match(r'^"((?:\\.|[^"\\])*)"(?:\s*#.*)?$', v) or re.match(r"^'([^']*)'(?:\s*#.*)?$", v)
+        m = TOML_DQ_RE.match(v) or TOML_SQ_RE.match(v)
         if m:
             out[k] = m.group(1)
     return out
