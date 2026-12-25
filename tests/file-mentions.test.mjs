@@ -16,9 +16,12 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'file_probe.py');
 
-test('detectFileMention handles plain, mid-sentence, emails, dismissedAt, and manualOpen', () => {
+test('detectFileMention handles plain, mid-sentence, Korean, mid-cursor, emails, dismissedAt, and manualOpen', () => {
   assert.deepEqual(detectFileMention('@'), { open: true, query: '', startIndex: 0, endIndex: 1 });
   assert.deepEqual(detectFileMention('check @src/app'), { open: true, query: 'src/app', startIndex: 6, endIndex: 14 });
+  assert.deepEqual(detectFileMention('이파일@src/app'), { open: true, query: 'src/app', startIndex: 3, endIndex: 11 });
+  assert.deepEqual(detectFileMention('see @app later', false, null, 8), { open: true, query: 'app', startIndex: 4, endIndex: 8 });
+  assert.equal(applyFileMentionInsert('see @app later', detectFileMention('see @app later', false, null, 8), 'src/app.js'), 'see @src/app.js later');
   assert.equal(detectFileMention('mail user@example.com').open, false);
   assert.equal(detectFileMention('see @src/app', false, 'see @src/app').open, false);
   assert.deepEqual(detectFileMention('hello', true), { open: true, query: '', startIndex: 5, endIndex: 5 });

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   BUILTIN_SLASH_MAP,
   SlashCatalog,
+  applySlashInsert,
   detectSlashQuery,
   filterSlashCommands,
   formatSlashInsert,
@@ -61,12 +62,23 @@ test('slash_probe discovers builtins, skills, prompts, and project overrides', (
   }
 });
 
-test('slash query detection, ranking, and insert formatting work', () => {
-  assert.deepEqual(detectSlashQuery('', false), { open: false, query: '' });
-  assert.deepEqual(detectSlashQuery('', true), { open: true, query: '' });
-  assert.deepEqual(detectSlashQuery('/pl', false), { open: true, query: 'pl' });
-  assert.deepEqual(detectSlashQuery('/plan now', false), { open: false, query: '' });
-  assert.deepEqual(detectSlashQuery('hello /plan', false), { open: false, query: '' });
+test('slash query detection, ranking, mid-sentence cursor splice, and insert formatting work', () => {
+  assert.equal(detectSlashQuery('', false).open, false);
+  assert.equal(detectSlashQuery('', true).open, true);
+  assert.deepEqual(detectSlashQuery('/pl', false), { open: true, query: 'pl', startIndex: 0, endIndex: 3, isStandalone: true });
+  assert.equal(detectSlashQuery('/plan now', false).open, false);
+  // Mid-sentence, multiline, Korean, and mid-cursor slash tokens open cleanly
+  assert.deepEqual(detectSlashQuery('hello /plan', false), { open: true, query: 'plan', startIndex: 6, endIndex: 11, isStandalone: false });
+  assert.deepEqual(detectSlashQuery('이거/ulw', false), { open: true, query: 'ulw', startIndex: 2, endIndex: 6, isStandalone: false });
+  assert.deepEqual(detectSlashQuery('line1\n/comp', false), { open: true, query: 'comp', startIndex: 6, endIndex: 11, isStandalone: false });
+  const midCur = detectSlashQuery('check /pl please', false, null, 9);
+  assert.deepEqual(midCur, { open: true, query: 'pl', startIndex: 6, endIndex: 9, isStandalone: false });
+  assert.deepEqual(applySlashInsert('check /pl please', midCur, 'plan'), { text: 'check /plan please', cursor: 12 });
+  // File paths and URLs must NOT falsely trigger slash menu
+  assert.equal(detectSlashQuery('open src/app.js', false).open, false);
+  assert.equal(detectSlashQuery('visit https://example.com', false).open, false);
+  assert.equal(detectSlashQuery('hello /pl', false, 'hello /pl').open, false);
+  assert.equal(detectSlashQuery('hello', true).open, true);
 
   const list = [
     { name: 'review-work', description: 'Run plan review', source: 'skill' },

@@ -1,17 +1,23 @@
 import { buildChannelItems } from './channels.js';
 import { summarizeSpaceStatus } from './sidebar-groups.js';
 
-const MENTION_RE = /(?:^|\s)#([^\s#]*)$/;
+const MENTION_RE = /#([^\s#]*)$/;
+const MENTION_BEFORE_RE = /[\s(\[{]|[^\x00-\x7F]/;
 
-export const detectSpaceMention = (draft, manualOpen = false) => {
+export const detectSpaceMention = (draft, manualOpen = false, cursor = null) => {
   const s = String(draft || '');
-  const m = MENTION_RE.exec(s);
+  const end = Number.isInteger(cursor) && cursor >= 0 && cursor <= s.length ? cursor : s.length;
+  const prefix = s.slice(0, end);
+  const m = MENTION_RE.exec(prefix);
   if (m) {
     const query = m[1] || '';
-    const startIndex = s.length - query.length - 1;
-    return { open: true, query, startIndex, endIndex: s.length };
+    const startIndex = end - query.length - 1;
+    const before = startIndex > 0 ? prefix[startIndex - 1] : '';
+    if (!before || MENTION_BEFORE_RE.test(before)) {
+      return { open: true, query, startIndex, endIndex: end };
+    }
   }
-  if (manualOpen) return { open: true, query: '', startIndex: s.length, endIndex: s.length };
+  if (manualOpen) return { open: true, query: '', startIndex: end, endIndex: end };
   return { open: false, query: '', startIndex: -1, endIndex: -1 };
 };
 
@@ -68,10 +74,16 @@ export const applyMentionInsert = (draft, det, candidate) => {
   const tag = candidate?.tag || '';
   if (!tag) return s;
   if (det && det.startIndex >= 0 && det.endIndex >= det.startIndex && s[det.startIndex] === '#') {
-    return `${s.slice(0, det.startIndex)}${tag} ${s.slice(det.endIndex)}`;
+    const after = s.slice(det.endIndex);
+    const trail = after.startsWith(' ') ? '' : ' ';
+    return `${s.slice(0, det.startIndex)}${tag}${trail}${after}`;
   }
-  const sep = s && !/\s$/.test(s) ? ' ' : '';
-  return `${s}${sep}${tag} `;
+  const at = det && det.startIndex >= 0 && det.startIndex <= s.length ? det.startIndex : s.length;
+  const before = s.slice(0, at);
+  const after = s.slice(at);
+  const sep = before && !/[\s(\[{,:]$/.test(before) ? ' ' : '';
+  const trail = after.startsWith(' ') ? '' : ' ';
+  return `${before}${sep}${tag}${trail}${after}`;
 };
 
 export const moveMentionSel = (view, items, delta, cx) => {

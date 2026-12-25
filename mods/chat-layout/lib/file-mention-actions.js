@@ -1,12 +1,13 @@
-import { checking } from 'herdr';
+import { checking, setShared } from 'herdr';
 import { probeWorkspaceFiles } from '../providers/index.js';
+import { updateActiveDraft } from './draft-sync.js';
 import {
-  applyFileMentionInsert,
   detectFileMention,
   fileCacheKey,
+  spliceFileMention,
 } from './file-mentions.js';
 import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates } from './mentions.js';
-import { detectSlashQuery, filterSlashCommands, slashCacheKey } from './slash.js';
+import { detectSlashQuery, filterSlashCommands, resolveCursorOffset, slashCacheKey } from './slash.js';
 
 const MAX_ROWS = 8;
 
@@ -34,9 +35,15 @@ export const moveFileSel = (view, items, delta, cx) => {
 
 export const insertFileMention = (view, det, filePath, cx) => {
   if (!filePath) return;
-  const next = applyFileMentionInsert(view.draft, det, filePath);
-  view.draft = next;
-  view.ta?.set_value?.(next);
+  const { text: next, cursor: nextCur } = spliceFileMention(view.draft, det, filePath);
+  view.syncingDraft = true;
+  try {
+    view.ta?.set_value?.(next);
+    view.ta?.set_selected_range?.({ start: nextCur, end: nextCur });
+  } finally {
+    view.syncingDraft = false;
+  }
+  updateActiveDraft(view, view.lastAddr, next, { setShared });
   view.fileManualOpen = false;
   view.fileDismissedAt = null;
   view.fileSel = 0;
@@ -63,19 +70,20 @@ export const buildComposerMenuState = ({
   view, activeTarget, channel, provider, nativeState, cx, spaceList, allPanes, allAgents, liveTerminals,
 }) => {
   const nativeCwd = nativeState?.resolvedCwd || '';
-  const slashDet = detectSlashQuery(view.draft, view.slashManualOpen);
+  const cursor = resolveCursorOffset(view.ta, view.draft);
+  const slashDet = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
   const slashKey = slashCacheKey(activeTarget, provider, nativeCwd);
   const slashOpen = Boolean(provider !== 'generic' && slashDet.open);
   const slashLoading = Boolean(view.slashCatalog?.isLoading?.(slashKey));
   if (slashOpen && cx && !view.slashCatalog?.getFresh?.(slashKey) && !slashLoading) {
     cx.timer?.after?.(0, (c) => view.refreshSlash?.(c, activeTarget, false));
   }
-  const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen);
+  const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen, cursor);
   const mentionOpen = Boolean(!slashOpen && activeTarget?.isDori && mentionDet.open);
   const mentionItems = mentionOpen
     ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals }), mentionDet.query)
     : [];
-  const fileDet = detectFileMention(view.draft, view.fileManualOpen, view.fileDismissedAt);
+  const fileDet = detectFileMention(view.draft, view.fileManualOpen, view.fileDismissedAt, cursor);
   const fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
   const fileOpen = Boolean(!slashOpen && !mentionOpen && fileDet.open);
   let fileLoading = Boolean(view.fileCatalog?.isLoading?.(fileKey));

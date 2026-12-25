@@ -1,9 +1,10 @@
-import { checking, hc, notify } from 'herdr';
+import { checking, hc, notify, setShared } from 'herdr';
 import { sendWithForceRetry } from './answer-dispatch.js';
 import { isGuiConfigCommand } from './channels.js';
+import { updateActiveDraft } from './draft-sync.js';
 import { openConfigPanel } from './feed-sync.js';
 import { detectProvider, probeSlashCommands } from '../providers/index.js';
-import { detectSlashQuery, filterSlashCommands, formatSlashInsert, slashCacheKey } from './slash.js';
+import { applySlashInsert, detectSlashQuery, filterSlashCommands, resolveCursorOffset, slashCacheKey } from './slash.js';
 
 export const runSlashRefresh = (view, cx, target, force = false) => {
   const provider = detectProvider(target);
@@ -17,14 +18,23 @@ export const runSlashRefresh = (view, cx, target, force = false) => {
   });
 };
 
-export const runSlashInsert = (view, name, cx) => {
-  const text = formatSlashInsert(name);
+export const runSlashInsert = (view, name, cx, targetAddr = '') => {
+  const cursor = resolveCursorOffset(view.ta, view.draft);
+  const det = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
+  const { text, cursor: nextCur } = applySlashInsert(view.draft, det, name);
   view.slashManualOpen = false;
+  view.slashDismissedAt = null;
   view.slashSel = 0;
   view.slashTop = 0;
   if (view.ta) {
-    view.ta.set_value(text);
-    view.draft = text;
+    view.syncingDraft = true;
+    try {
+      view.ta.set_value(text);
+      view.ta.set_selected_range?.({ start: nextCur, end: nextCur });
+    } finally {
+      view.syncingDraft = false;
+    }
+    updateActiveDraft(view, targetAddr || view.lastAddr, text, { setShared });
     view.focusComposer(cx);
   }
   cx.notify();
@@ -60,7 +70,8 @@ export const runSlashSend = (view, name, target, cx) => {
 
 export const currentSlashList = (view, target) => {
   const provider = detectProvider(target);
-  const det = detectSlashQuery(view.draft, view.slashManualOpen);
+  const cursor = resolveCursorOffset(view.ta, view.draft);
+  const det = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
   if (!det.open || provider === 'generic') return [];
   const nativeCwd = view?.nativeData?.get?.(target?.address)?.resolvedCwd || '';
   return filterSlashCommands(view.slashCatalog.getAny(slashCacheKey(target, provider, nativeCwd), provider), det.query);
@@ -68,9 +79,12 @@ export const currentSlashList = (view, target) => {
 
 export const toggleSlashMenu = (view, target, cx) => {
   view.slashManualOpen = !view.slashManualOpen;
+  view.slashDismissedAt = null;
   view.slashSel = 0;
   view.slashTop = 0;
   if (view.slashManualOpen) {
+    view.fileManualOpen = false;
+    view.mentionManualOpen = false;
     runSlashRefresh(view, cx, target, false);
     view.focusComposer(cx);
   }
@@ -92,6 +106,8 @@ export const confirmSlashSel = (view, target, cx, runNow) => {
     if (runNow) view.send(cx);
     return;
   }
-  if (runNow) runSlashSend(view, cmd.name, target, cx);
-  else runSlashInsert(view, cmd.name, cx);
+  const cursor = resolveCursorOffset(view.ta, view.draft);
+  const det = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
+  if (runNow && det.isStandalone) runSlashSend(view, cmd.name, target, cx);
+  else runSlashInsert(view, cmd.name, cx, target?.address || '');
 };

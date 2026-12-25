@@ -119,6 +119,7 @@ export const runSendMessage = (view, target, cx) => {
   try { view.ta.set_value(''); } finally { view.syncingDraft = false; }
   view.draft = '';
   view.slashManualOpen = false;
+  view.slashDismissedAt = null;
   view.mentionManualOpen = false;
   view.fileManualOpen = false;
   view.fileDismissedAt = null;

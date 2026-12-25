@@ -1,18 +1,25 @@
-const FILE_MENTION_RE = /(?:^|\s)@([^\s@]*)$/;
+const FILE_MENTION_RE = /@([^\s@]*)$/;
+const EMAIL_BEFORE_RE = /[A-Za-z0-9._%+-]/;
 const TTL_MS = 20000;
 const MAX_RESULTS = 40;
 
-export const detectFileMention = (draft, manualOpen = false, dismissedAt = null) => {
+export const detectFileMention = (draft, manualOpen = false, dismissedAt = null, cursor = null) => {
   const s = String(draft || '');
   if (!manualOpen && dismissedAt !== null && dismissedAt === s) {
     return { open: false, query: '', startIndex: -1, endIndex: -1 };
   }
-  const m = FILE_MENTION_RE.exec(s);
+  const end = Number.isInteger(cursor) && cursor >= 0 && cursor <= s.length ? cursor : s.length;
+  const prefix = s.slice(0, end);
+  const m = FILE_MENTION_RE.exec(prefix);
   if (m) {
     const query = m[1] || '';
-    return { open: true, query, startIndex: s.length - query.length - 1, endIndex: s.length };
+    const startIndex = end - query.length - 1;
+    const before = startIndex > 0 ? prefix[startIndex - 1] : '';
+    if (!before || !EMAIL_BEFORE_RE.test(before)) {
+      return { open: true, query, startIndex, endIndex: end };
+    }
   }
-  if (manualOpen) return { open: true, query: '', startIndex: s.length, endIndex: s.length };
+  if (manualOpen) return { open: true, query: '', startIndex: end, endIndex: end };
   return { open: false, query: '', startIndex: -1, endIndex: -1 };
 };
 
@@ -137,14 +144,23 @@ export const filterFileCandidates = (files = [], query = '') => {
     .map((x) => x.p);
 };
 
-export const applyFileMentionInsert = (draft, det, filePath) => {
+export const spliceFileMention = (draft, det, filePath) => {
   const s = String(draft || '');
   const fp = String(filePath || '').trim();
-  if (!fp) return s;
+  if (!fp) return { text: s, cursor: s.length };
   const token = /\s/.test(fp) ? `@"${fp}"` : `@${fp}`;
   if (det && det.startIndex >= 0 && det.endIndex >= det.startIndex && s[det.startIndex] === '@') {
-    return `${s.slice(0, det.startIndex)}${token} ${s.slice(det.endIndex)}`;
+    const before = s.slice(0, det.startIndex);
+    const after = s.slice(det.endIndex);
+    const trail = after.startsWith(' ') ? '' : ' ';
+    return { text: `${before}${token}${trail}${after}`, cursor: before.length + token.length + 1 };
   }
-  const sep = s && !/\s$/.test(s) ? ' ' : '';
-  return `${s}${sep}${token} `;
+  const at = det && det.startIndex >= 0 && det.startIndex <= s.length ? det.startIndex : s.length;
+  const before = s.slice(0, at);
+  const after = s.slice(at);
+  const sep = before && !/[\s(\[{,:]$/.test(before) ? ' ' : '';
+  const trail = after.startsWith(' ') ? '' : ' ';
+  return { text: `${before}${sep}${token}${trail}${after}`, cursor: before.length + sep.length + token.length + 1 };
 };
+
+export const applyFileMentionInsert = (draft, det, filePath) => spliceFileMention(draft, det, filePath).text;

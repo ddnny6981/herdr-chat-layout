@@ -1,4 +1,5 @@
-const SLASH_TOKEN_RE = /^\/([^\s\n]*)$/;
+const SLASH_TOKEN_RE = /\/([^\s/]*)$/;
+const SLASH_ALLOW_BEFORE_RE = /[\s(\[{]|[^\x00-\x7F]/;
 const TTL_MS = 60000;
 
 export const BUILTIN_SLASH_MAP = {
@@ -28,12 +29,53 @@ export const BUILTIN_SLASH_MAP = {
   ].map(([name, description]) => ({ name, description, source: 'builtin' })),
 };
 
-export const detectSlashQuery = (draft, manualOpen = false) => {
+export const resolveCursorOffset = (ta, draft) => {
+  const s = String(draft || '');
+  try {
+    const r = ta?.selected_range?.();
+    if (r && Number.isInteger(r.end) && r.end >= 0 && r.end <= s.length) return r.end;
+  } catch {}
+  return s.length;
+};
+
+export const detectSlashQuery = (draft, manualOpen = false, dismissedAt = null, cursor = null) => {
   const raw = String(draft || '');
-  const m = SLASH_TOKEN_RE.exec(raw);
-  if (m) return { open: true, query: m[1] || '' };
-  if (manualOpen && raw.length === 0) return { open: true, query: '' };
-  return { open: false, query: '' };
+  if (!manualOpen && dismissedAt !== null && dismissedAt === raw) {
+    return { open: false, query: '', startIndex: -1, endIndex: -1, isStandalone: false };
+  }
+  const end = Number.isInteger(cursor) && cursor >= 0 && cursor <= raw.length ? cursor : raw.length;
+  const prefix = raw.slice(0, end);
+  const m = SLASH_TOKEN_RE.exec(prefix);
+  if (m) {
+    const query = m[1] || '';
+    const startIndex = end - query.length - 1;
+    const before = startIndex > 0 ? prefix[startIndex - 1] : '';
+    if (!before || SLASH_ALLOW_BEFORE_RE.test(before)) {
+      const isStandalone = startIndex === 0 && raw.slice(end).trim().length === 0;
+      return { open: true, query, startIndex, endIndex: end, isStandalone };
+    }
+  }
+  if (manualOpen) {
+    return { open: true, query: '', startIndex: end, endIndex: end, isStandalone: raw.trim().length === 0 };
+  }
+  return { open: false, query: '', startIndex: -1, endIndex: -1, isStandalone: false };
+};
+
+export const applySlashInsert = (draft, det, name) => {
+  const s = String(draft || '');
+  const clean = formatSlashInsert(name).trimEnd();
+  if (det && det.startIndex >= 0 && det.endIndex >= det.startIndex && s[det.startIndex] === '/') {
+    const before = s.slice(0, det.startIndex);
+    const after = s.slice(det.endIndex);
+    const trail = after.startsWith(' ') ? '' : ' ';
+    return { text: `${before}${clean}${trail}${after}`, cursor: before.length + clean.length + 1 };
+  }
+  const at = det && det.startIndex >= 0 && det.startIndex <= s.length ? det.startIndex : s.length;
+  const before = s.slice(0, at);
+  const after = s.slice(at);
+  const sep = before && !/[\s(\[{,:]$/.test(before) ? ' ' : '';
+  const trail = after.startsWith(' ') ? '' : ' ';
+  return { text: `${before}${sep}${clean}${trail}${after}`, cursor: before.length + sep.length + clean.length + 1 };
 };
 
 export const rankSlashCommand = (cmd, query) => {

@@ -24,7 +24,7 @@ import { ImageCacheManager } from './lib/media.js';
 import { openContextMenu, openMoveDialog } from './lib/move-to.js';
 import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { hydrateVerboseMode, readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
-import { SlashCatalog, slashCacheKey } from './lib/slash.js';
+import { SlashCatalog, detectSlashQuery, resolveCursorOffset, slashCacheKey } from './lib/slash.js';
 import { SHORTCUTS_KEY, applyComposerKeyBindings, defaultShortcutMap, hydrateChatShortcuts, syncComposerShortcuts } from './lib/shortcuts.js';
 import { nextStickyAfterWheel, shouldFollowBottom } from './lib/transcript.js';
 import { toggleVoiceInput } from './lib/voice.js';
@@ -54,7 +54,7 @@ export default class Chat extends View {
       lastAddr: null, lastRenderedAddr: null, lastPulseSeq: 0, lastPollKey: null, lastAutoSyncAddr: null, forceRefreshUntil: 0, confirmClose: null,
       inspectorTab: null, switcherTab: props()?.tab || 'theme', person: {}, personLoaded: false,
       viewerZoom: 1, artifactContent: '', artifactLoading: false, artifactError: null, artifactLoadedKey: '',
-      slashManualOpen: false, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '', mentionManualOpen: false, mentionSel: 0,
+      slashManualOpen: false, slashDismissedAt: null, slashSel: 0, slashTop: 0, slashOverlayList: [], slashOverlayLoading: false, slashFilter: '', mentionManualOpen: false, mentionSel: 0,
       fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
     });
     this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking }); this.slashCatalog = new SlashCatalog(); this.fileCatalog = new FileCatalog();
@@ -80,8 +80,10 @@ export default class Chat extends View {
       if (this.syncingDraft) return;
       updateActiveDraft(this, getCurrentTarget()?.address, this.ta.value(), { setShared }); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
       if (this.fileDismissedAt && this.fileDismissedAt !== this.draft) this.fileDismissedAt = null;
-      if (this.draft.startsWith('/')) this.refreshSlash(cx, getCurrentTarget(), false);
-      else if (detectFileMention(this.draft).open) refreshFileCatalog(this, cx, getCurrentTarget(), activeSpace()?.folder || '', false);
+      if (this.slashDismissedAt && this.slashDismissedAt !== this.draft) this.slashDismissedAt = null;
+      const cur = resolveCursorOffset(this.ta, this.draft);
+      if (detectSlashQuery(this.draft, false, null, cur).open) this.refreshSlash(cx, getCurrentTarget(), false);
+      else if (detectFileMention(this.draft, false, null, cur).open) refreshFileCatalog(this, cx, getCurrentTarget(), activeSpace()?.folder || '', false);
       cx.notify();
     });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; applyComposerKeyBindings(this, cx, shared(SHORTCUTS_KEY)?.map || defaultShortcutMap(), 0, { isMac: appWindow()?.platform === 'macos' }); cx.notify(); });
@@ -132,8 +134,8 @@ export default class Chat extends View {
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
   refreshTranscript(cx, address, forceScroll = false) { runTranscriptRefresh(this, cx, address, forceScroll); }
   refreshSlash(cx, target, force = false) { runSlashRefresh(this, cx, target, force); }
-  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx); } sendSlashCommand(name, cx) { runSlashSend(this, name, getCurrentTarget(), cx); }
-  toggleSlashMenu(cx) { toggleSlashMenu(this, getCurrentTarget(), cx); } closeSlashMenu(cx) { this.slashManualOpen = false; cx.notify(); }
+  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx, getCurrentTarget()?.address || ''); } sendSlashCommand(name, cx) { runSlashSend(this, name, getCurrentTarget(), cx); }
+  toggleSlashMenu(cx) { toggleSlashMenu(this, getCurrentTarget(), cx); } closeSlashMenu(cx) { this.slashManualOpen = false; this.slashDismissedAt = this.draft; cx.notify(); }
   moveSlashSel(delta, cx) { moveSlashSel(this, getCurrentTarget(), delta, cx); } confirmSlashSel(cx, runNow) { confirmSlashSel(this, getCurrentTarget(), cx, runNow); }
   setViewMode(mode, cx) { setExplicitView(this, mode, cx); } toggleChatTerminal(cx) { toggleExclusiveView(this, cx); }
   stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); } stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); } stepTab(cx, delta) { stepTabTarget(this, cx, delta); } selectTabNum(cx, n) { selectTabByIndex(this, cx, n); }
