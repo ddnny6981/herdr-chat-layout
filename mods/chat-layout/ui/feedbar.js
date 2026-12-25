@@ -11,7 +11,8 @@ import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from '../
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
-import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
+import { deriveSessionTitle, formatSessionDisplayLabel, formatSessionMonogram } from '../lib/session-title.js';
+import { getGlobalViewMode, isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { renderDoriHcFeedHeader } from './dori-hc-header.js';
 import { renderSplitPaneControls } from './feed-split-overlay.js';
@@ -46,8 +47,8 @@ const shortTabChip = (view, it, { sel, persona, channel, orderedTabIds, activeDr
     })
     .child(dot(it.status, t))
     .when(Boolean(persona), (e) => e.child(div().size(14).rounded(3).flex_shrink(0).flex().items_center().justify_center()
-      .bg(alpha(acc, 0.22)).text_size(8).font_bold().text_color(acc).child(persona.monogram)))
-    .child(div().max_w(64).truncate().text_size(11).font_semibold().text_color(sel ? t.foreground : (acc || t.muted)).child(persona?.displayName || it.name))
+      .bg(alpha(acc, 0.22)).text_size(8).font_bold().text_color(acc).child(formatSessionMonogram(it, persona))))
+    .child(div().max_w(110).truncate().text_size(11).font_semibold().text_color(sel ? t.foreground : (acc || t.muted)).child(formatSessionDisplayLabel(it, persona)))
     .when(Boolean(sel && persona?.role && persona.role !== persona.runtime), (e) => e.child(div().max_w(84).truncate().text_size(9.5).text_color(t.muted).child(`· ${persona.role}`)))
     .when(Boolean(shortId && (!persona || sel)), (e) => e.child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(shortId)))
     .child(h_flex().id('close-tab-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
@@ -180,7 +181,19 @@ export const renderFeedHeader = (ctx) => {
       .child(uiIcon(view.hdrActionsOpen ? 'x' : 'more', 12, view.hdrActionsOpen ? t.foreground : t.muted)))
     .child(headerDivider(t))
     .when(Boolean(ctx.onSplitRight), (e) => e.child(renderSplitPaneControls({ paneId: ctx.paneId || 'feed', splitCount: ctx.splitCount || 1, isActivePane: ctx.isActivePane !== false, t, onSplitRight: ctx.onSplitRight, onSplitDown: ctx.onSplitDown, onClosePane: ctx.onClosePane })))
-    .child(viewModeToggle('feed', false, (mode, cx) => view.setViewMode(mode, cx), t));
+    .child(viewModeToggle('feed', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
+};
+
+export const renderFeedTitleBar = (ctx) => {
+  const { t, target, nativeState, transcript, activePersona, channel } = ctx;
+  if (!target || target.isDori) return null;
+  const title = deriveSessionTitle({ target, nativeState, transcript, persona: activePersona, channel });
+  if (!title) return null;
+  const label = formatSessionDisplayLabel(target, activePersona), meta = [target.branch, nativeState?.model].filter(Boolean).join(' · ');
+  return h_flex().id(`feed-title-${ctx.paneId || 'feed'}`).w_full().min_w(0).h(26).flex_shrink(0).px(12).gap(6).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.7))
+    .child(dot(target.status, t)).child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(title))
+    .when(Boolean(label && label !== title), (e) => e.child(badge(label, t, false).max_w(130).truncate()))
+    .when(Boolean(meta), (e) => e.child(div().flex_shrink(0).max_w(160).truncate().text_size(10).text_color(t.muted).child(meta)));
 };
 
 export const renderFeedTabStrip = (ctx) => {

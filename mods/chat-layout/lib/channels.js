@@ -23,7 +23,7 @@ export const isGuiConfigCommand = (rawCmd) => GUI_CONFIG_CMD_RE.test(String(rawC
 
 export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
 
-export const resolveViewMode = (val) => (val === 'terminal' ? 'terminal' : 'chat');
+export const resolveViewMode = (val) => (val === 'terminal' ? 'terminal' : (val === 'split' ? 'split' : 'chat'));
 
 export const resolveTargetMachine = (target) => {
   if (!target) return null;
@@ -61,6 +61,11 @@ export const isRealAgent = (a) => Boolean(a?.program?.agent);
 export const wantsTerminalView = (item, viewMode = 'chat') => {
   if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
   return resolveViewMode(viewMode) === 'terminal';
+};
+
+export const wantsSplitChatTerminal = (item, viewMode = 'chat') => {
+  if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
+  return resolveViewMode(viewMode) === 'split';
 };
 
 export const describeAgent = (a, paneMap) => {

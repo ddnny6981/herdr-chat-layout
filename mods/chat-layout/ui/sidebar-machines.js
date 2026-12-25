@@ -9,6 +9,7 @@ import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { formatSessionDisplayLabel } from '../lib/session-title.js';
 import { archiveKeyForItem, archiveKeyForSpace, archiveKeyForWorkspace } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
@@ -196,7 +197,7 @@ export const buildMachineRows = ({
           .hover((st) => st.bg(isSel ? t.selected : t.hover))
           .on_click((_e, cx) => view.selectItem(info, false, cx))
           .child(dot(info.status, t))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : opAcc).child(op?.displayName || info.name))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : opAcc).child(formatSessionDisplayLabel(info, op)))
           .when(Boolean(miniStatusTag(info.status, t)), (e) => e.child(miniStatusTag(info.status, t)))
           .child(badge(bareAddr(info.address), t, isSel).max_w(58).truncate())
           .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))

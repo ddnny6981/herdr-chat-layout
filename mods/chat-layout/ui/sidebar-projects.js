@@ -139,16 +139,25 @@ export const buildProjectRows = ({
       const dragAddr = (item.kind === 'space' && item.sessions.length > 1 && item.space?.id)
         ? makeRoomAddress(item.space.id)
         : (item.primaryItem?.address || '');
+      const dragPayload = dragAddr ? { kind: item.kind, address: dragAddr, spaceId: item.space?.id || '', label: name } : null;
       rows.push(
         h_flex().id(`pj-item-${item.key}`).h(30).ml(14).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
           .bg(active ? t.selected : '#00000000')
           .border_l(2).border_color(active ? t.accent : t.border)
           .hover((st) => st.bg(active ? t.selected : t.hover))
-          .on_mouse_down('left', (_e, cx) => {
-            if (dragAddr) startSplitDrag({ kind: item.kind, address: dragAddr, spaceId: item.space?.id || '', label: name }, { setShared });
-            cx.notify();
+          .on_mouse_down('left', (e) => {
+            if (dragPayload) view._pendingSplit = { payload: dragPayload, x: e?.position?.x ?? 0, y: e?.position?.y ?? 0 };
           })
-          .on_click((_e, cx) => { clearSplitDrag({ setShared }); openItem(view, item, cx); })
+          .on_mouse_move((e, cx) => {
+            const ps = view._pendingSplit;
+            if (!ps || !dragPayload || ps.payload.address !== dragPayload.address) return;
+            if (Math.hypot((e?.position?.x ?? 0) - ps.x, (e?.position?.y ?? 0) - ps.y) >= 6) {
+              view._pendingSplit = null;
+              startSplitDrag(ps.payload, { setShared });
+              cx.notify();
+            }
+          })
+          .on_click((_e, cx) => { view._pendingSplit = null; clearSplitDrag({ setShared }); openItem(view, item, cx); })
           .when(sessions.length > 1, (e) => e.child(iconBtn(`pj-tog-${item.key}`, memOpen ? 'chevron-down' : 'chevron-right', t,
             (cx) => { toggleCollapsed(col, memKey, !active); cx.notify(); })))
           .child(dot(item.status, t))
@@ -157,6 +166,7 @@ export const buildProjectRows = ({
           .when(item.isWorktree, (e) => e.child(badge('wt', t, false)))
           .when(!item.isWorktree && Boolean(item.branch), (e) => e.child(badge(item.branch, t, false).max_w(64).truncate()))
           .when(Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))
+          .when(Boolean(dragPayload), (e) => e.child(iconBtn(`pj-split-${item.key}`, 'panel-right', t, (cx) => { startSplitDrag(dragPayload, { setShared }); cx.notify(); }, t.dim)))
           .when(Boolean(pin), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
           .child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key)))
       );

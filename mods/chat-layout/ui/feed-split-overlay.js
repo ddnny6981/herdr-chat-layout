@@ -37,17 +37,19 @@ export const renderSplitDropOverlay = ({ view, paneId, drag, t, onDrop, onCancel
     view._splitHoverZone = null;
     onCancel(cx);
   };
-  const zoneCell = (zone, part = '') => cell(div()).id(`split-zone-${zone}${part}-${paneId}`)
+  const fireDrop = (zone) => (_e, cx) => {
+    cx.stop_propagation();
+    view._splitHoverZone = null;
+    onDrop(zone, drag, cx);
+  };
+  const zoneCell = (zone, part = '') => cell(div()).id(`split-zone-${zone}${part}-${paneId}`).cursor_pointer()
     .on_mouse_move((_e, cx) => {
       if (view._splitHoverZone === zone) return;
       view._splitHoverZone = zone;
       cx.notify();
     })
-    .on_mouse_up('left', (_e, cx) => {
-      cx.stop_propagation();
-      view._splitHoverZone = null;
-      onDrop(zone, drag, cx);
-    });
+    .on_mouse_down('left', fireDrop(zone))
+    .on_mouse_up('left', fireDrop(zone));
   const middleRow = (part) => cell(h_flex())
     .child(cell(h_flex()).child(zoneCell('left', part)).child(zoneCell('center', `${part}a`)))
     .child(cell(h_flex()).child(zoneCell('center', `${part}b`)).child(zoneCell('right', part)));
@@ -55,15 +57,22 @@ export const renderSplitDropOverlay = ({ view, paneId, drag, t, onDrop, onCancel
   const zones = fill().child(v_flex().size_full()
     .child(cell(v_flex()).child(zoneCell('top')).child(middleRow('u')))
     .child(cell(v_flex()).child(middleRow('l')).child(zoneCell('bottom'))));
+  const hovered = Boolean(ZONE_LABELS[view._splitHoverZone]);
 
   return fill().id(`split-overlay-${paneId}`)
+    .bg(alpha(t.background || '#000000', 0.25))
     .on_mouse_down('right', cancel)
-    .when(Boolean(ZONE_LABELS[view._splitHoverZone]), (e) => e.child(preview(view._splitHoverZone, drag.label, t)))
+    .when(hovered, (e) => e.child(preview(view._splitHoverZone, drag.label, t)))
+    .when(!hovered, (e) => e.child(fill().flex().items_center().justify_center().child(
+      h_flex().px(14).py(7).gap(6).items_center().rounded(99).bg(t.raised).border(1).border_color(t.accent)
+        .child(uiIcon('panel-right', 12, t.accent))
+        .child(div().text_size(11.5).font_semibold().text_color(t.foreground).child(`${drag.label || '세션'} — 좌 · 우 · 상 · 하 클릭/드롭해 분할`)))))
     .child(zones)
     .child(h_flex().id(`split-cancel-${paneId}`).absolute().top(6).right(6).size(22).rounded(6)
       .items_center().justify_center().cursor_pointer()
       .bg(t.raised).border(1).border_color(t.border)
       .hover((s) => s.bg(t.hover).border_color(t.accent))
+      .on_mouse_down('left', cancel)
       .on_mouse_up('left', cancel)
       .child(uiIcon('x', 11, t.muted)));
 };

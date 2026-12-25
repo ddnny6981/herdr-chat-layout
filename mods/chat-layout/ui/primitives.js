@@ -78,24 +78,28 @@ export const reloadBtn = (id, loading, t, onClick) =>
 export const headerDivider = (t) =>
   div().w(1).h(16).mx(2).flex_shrink(0).bg(t.border);
 
-export const viewModeToggle = (idPrefix, isTerminal, onSetMode, t) => {
-  const seg = (id, label, iconName, active, mode) =>
-    h_flex().id(`${idPrefix}-${id}`).flex_1().h_full().gap(4).items_center().justify_center().rounded(5).cursor_pointer()
+export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
+  const cur = typeof modeOrIsTerminal === 'string' ? modeOrIsTerminal : (modeOrIsTerminal ? 'terminal' : 'chat');
+  const seg = (id, label, iconName, mode) => {
+    const active = cur === mode;
+    return h_flex().id(`${idPrefix}-${id}`).flex_1().h_full().gap(3).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(active ? t.selected : '#00000000')
-      .text_size(11).font_medium()
+      .text_size(10.5).font_medium()
       .text_color(active ? t.foreground : t.muted)
       .when(!active, (e) => e.hover((st) => st.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => {
         cx.stop_propagation();
         onSetMode(mode, cx);
       })
-      .child(uiIcon(iconName, 12, active ? t.foreground : t.muted))
+      .child(uiIcon(iconName, 11, active ? t.foreground : t.muted))
       .child(label);
+  };
 
-  return h_flex().id(`${idPrefix}-mode-seg`).w(130).h(26).flex_shrink(0).p(2).gap(2).items_center()
+  return h_flex().id(`${idPrefix}-mode-seg`).w(174).h(26).flex_shrink(0).p(2).gap(2).items_center()
     .rounded(7).bg(t.raised).border(1).border_color(t.border)
-    .child(seg('chat', 'Chat', 'message', !isTerminal, 'chat'))
-    .child(seg('term', 'Term', 'terminal', isTerminal, 'terminal'));
+    .child(seg('chat', 'Chat', 'message', 'chat'))
+    .child(seg('split', 'Split', 'panel-right', 'split'))
+    .child(seg('term', 'Term', 'terminal', 'terminal'));
 };
 
 export const chipBtn = (id, label, active, t, onClick) =>

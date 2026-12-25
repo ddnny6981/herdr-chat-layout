@@ -6,6 +6,7 @@ import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } 
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
+import { getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot, uiIcon } from './primitives.js';
@@ -44,6 +45,8 @@ export const renderTopBar = (ctx) => {
       .on_click(() => run(cmd))
       .child(uiIcon(iconName, 11, t.muted)));
   const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, stopDrag }) : null;
+  const sessionTitle = getSessionTitle(insp?.address, { shared }) || insp?.title || insp?.name || '';
+  const sessionMeta = [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ');
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
     .pl(chrome.padLeft).pr(chrome.padRight).gap(8)
     .border_b(1).border_color(t.border)
@@ -63,14 +66,19 @@ export const renderTopBar = (ctx) => {
     .when(!quickStrip, (el) => el
       .child(h_flex().flex_shrink(0).gap(6).items_center()
         .child(uiIcon('message', 13, t.muted))
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child('herdr')))
-      .child(div().flex_1().min_w(4))
-      .child(own(h_flex().id('top-palette-bar').flex_shrink(1).w(300).min_w(110).h(26).px(10).gap(6).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
+        .child(div().text_size(12.5).font_semibold().text_color(t.muted).child('herdr')))
+      .when(Boolean(sessionTitle), (x) => x.child(
+        h_flex().flex_1().min_w(0).overflow_hidden().gap(6).items_center().px(6)
+          .child(dot(insp?.status || 'idle', t))
+          .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(sessionTitle))
+          .when(Boolean(sessionMeta), (m) => m.child(badge(sessionMeta, t, false).max_w(160).truncate()))
+      ))
+      .when(!sessionTitle, (x) => x.child(div().flex_1().min_w(4)))
+      .child(own(h_flex().id('top-palette-bar').flex_shrink(0).h(26).px(8).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
-        .child(uiIcon('search', 12, t.dim))
-        .child(div().min_w(0).truncate().child(`Command palette (${chrome.paletteHint})`))))
-      .child(div().flex_1().min_w(4)))
+        .child(uiIcon('search', 11.5, t.dim))
+        .child(chrome.paletteHint))))
     .child(own(h_flex().id('top-theme-btn').h(26).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 480 }))

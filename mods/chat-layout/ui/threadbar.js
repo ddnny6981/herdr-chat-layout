@@ -9,6 +9,8 @@ import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { formatSessionDisplayLabel, formatSessionMonogram } from '../lib/session-title.js';
+import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { detectProvider } from '../providers/index.js';
 import { personaAccentColor } from './persona-avatar.js';
@@ -60,8 +62,8 @@ export const renderThreadBar = (ctx) => {
           })
           .child(dot(it.status, t))
           .when(Boolean(p), (e) => e.child(div().size(14).rounded(3).flex_shrink(0).flex().items_center().justify_center()
-            .bg(alpha(acc, 0.22)).text_size(8).font_bold().text_color(acc).child(p.monogram)))
-          .child(div().max_w(72).truncate().text_size(11).font_semibold().text_color(sel ? t.foreground : (acc || t.muted)).child(p?.displayName || it.name))
+            .bg(alpha(acc, 0.22)).text_size(8).font_bold().text_color(acc).child(formatSessionMonogram(it, p))))
+          .child(div().max_w(110).truncate().text_size(11).font_semibold().text_color(sel ? t.foreground : (acc || t.muted)).child(formatSessionDisplayLabel(it, p)))
           .when(Boolean(p?.role && p.role !== p.runtime), (e) => e.child(div().max_w(82).truncate().text_size(9.5).text_color(t.muted).child(`· ${p.role}`)))
           .child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(bareAddr(it.address)))
           .child(h_flex().id('th-close-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
@@ -89,7 +91,7 @@ export const renderThreadBar = (ctx) => {
           .border(1).border_color(sel ? t.accent : t.border).bg(sel ? t.selected : t.raised)
           .on_click((_e, cx) => view.selectItem(sub, false, cx))
           .child(dot(sub.status, t))
-          .child(div().max_w(100).truncate().text_size(10.5).text_color(sel ? t.foreground : (sAcc || t.muted)).child(sp?.displayName || sub.name))
+          .child(div().max_w(100).truncate().text_size(10.5).text_color(sel ? t.foreground : (sAcc || t.muted)).child(formatSessionDisplayLabel(sub, sp)))
           .child(div().text_size(9).text_color(t.dim).child(bareAddr(sub.address)));
       }))
       .child(h_flex().id('th-new-tab').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
@@ -118,7 +120,7 @@ export const renderThreadBar = (ctx) => {
       miniBtn('th-move-tab', 'Move', false, t, (_e, cx) => { cx.stop_propagation(); view.openMoveTo(cx, activeTarget); })
     ))
     .child(headerDivider(t))
-    .child(viewModeToggle('th', true, (mode, cx) => view.setViewMode(mode, cx), t));
+    .child(viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 };
 
 export const renderPaneHeader = (ctx) => {

@@ -131,7 +131,7 @@ export const renderSidebar = (ctx) => {
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
-    .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); clearSplitDrag({ setShared }); cx.notify(); })
+    .on_mouse_up('left', (_e, cx) => { view._pendingSplit = null; clearDrag(view, cx); clearSplitDrag({ setShared }); cx.notify(); })
     .on_size_change((sz, cx) => {
       const w = effectiveSidebarWidth(sz?.width, settings()?.zoom);
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); }

@@ -23,7 +23,7 @@ import { hydratePins } from './lib/pins.js';
 import { buildComposerMenuState, refreshFileCatalog } from './lib/file-mention-actions.js';
 import { hydrateSidebarState } from './lib/sidebar-archive.js';
 import { syncMeasuredWidth } from './lib/sidebar-groups.js';
-import { PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, clearSplitDrag, getSplitDrag } from './lib/split-layout.js';
+import { PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, clearSplitDrag, getSplitDrag, hasFeedSplits, setPaneTarget } from './lib/split-layout.js';
 import { emitWorkspaceSync, stopWorkspaceWatcher } from './lib/workspace-sync.js';
 import { FileCatalog, detectFileMention } from './lib/file-mentions.js';
 import { ImageCacheManager } from './lib/media.js';
@@ -42,7 +42,7 @@ import { initKeySettings } from './ui/keys-settings.js';
 import { initArtifactSidebar, renderRightSidebar } from './ui/right-sidebar.js';
 import { initAnswerInput, renderAnswerCard } from './ui/answer-card.js';
 import { renderDoriSourceBar } from './ui/dori-bar.js';
-import { renderFeedHeader, renderFeedTabStrip } from './ui/feedbar.js';
+import { renderFeedHeader, renderFeedTabStrip, renderFeedTitleBar } from './ui/feedbar.js';
 import { renderSplitDropOverlay } from './ui/feed-split-overlay.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
@@ -124,7 +124,12 @@ export default class Chat extends View {
   openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
 
   selectItem(item, openTerminal, cx) {
-    setShared(TARGET_KEY, item.address); if (item.isDori || item.isRoom) { applyTargetView(this, item, cx); return; }
+    const activePane = shared(SPLIT_ACTIVE_PANE_KEY) || PRIMARY_FEED_ID;
+    if (!openTerminal && activePane !== PRIMARY_FEED_ID && hasFeedSplits(layout())) {
+      setPaneTarget(activePane, item.address, { shared, setShared }); setShared(TARGET_KEY, item.address); emitFeedPulse(item.address, { focus: true }); cx.notify(); return;
+    }
+    setShared(TARGET_KEY, item.address); if (hasFeedSplits(layout())) setPaneTarget(PRIMARY_FEED_ID, item.address, { shared, setShared });
+    if (item.isDori || item.isRoom) { applyTargetView(this, item, cx); return; }
     if (openTerminal) { if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; } setGlobalViewMode('terminal', cx); }
     if (item.spaceId) run('space.select', { id: item.spaceId }); if (item.tabId) run('tab.select', { id: item.tabId });
     if (item.paneId && !openTerminal) run('pane.focus', { pane: item.paneId });
@@ -226,22 +231,15 @@ export default class Chat extends View {
     const menus = buildComposerMenuState({ view: this, activeTarget, channel, provider, nativeState, cx, spaceList: spaces(), allPanes, allAgents, liveTerminals, roomSessions: roomCtx.roomSessions, personaMap: roomCtx.personaMap });
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared });
-    const feedCtx = {
-      ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns,
-      onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane,
-      roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(activeTarget.spaceId) || []) : [],
-      turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []),
-      targetMachine: resolveTargetMachine(activeTarget),
-      canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending),
-      pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status),
-    };
+    const feedCtx = { ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(activeTarget.spaceId) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
     const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null;
     const splitOverlay = renderSplitDropOverlay({ view: this, paneId, drag: getSplitDrag({ shared }), t, onDrop: sp.onDrop, onCancel: sp.onCancel });
+    const titleBar = renderFeedTitleBar(feedCtx);
     return v_flex().id(`feed-root-${paneId}`).relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .when(sp.splitMeta.splitCount > 1, (e) => e.border(1).border_color(sp.splitMeta.isActivePane ? t.accent : t.border))
-      .on_mouse_down('left', (_e, cx) => { if (sp.splitMeta.splitCount > 1 && !sp.splitMeta.isActivePane) { setShared(SPLIT_ACTIVE_PANE_KEY, paneId); cx.notify(); } })
+      .on_mouse_down('left', (_e, cx) => { if (sp.splitMeta.splitCount > 1 && !sp.splitMeta.isActivePane) { setShared(SPLIT_ACTIVE_PANE_KEY, paneId); if (activeTarget?.address) setShared(TARGET_KEY, activeTarget.address); cx.notify(); } })
       .on_mouse_up('left', (_e, cx) => { clearDrag(this, cx); clearSplitDrag({ setShared }); }).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
+      .child(renderFeedHeader(feedCtx)).when(Boolean(titleBar), (el) => el.child(titleBar)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(Boolean(activeTarget?.isRoom), (el) => el.child(renderRoomFilterBar(feedCtx)))
       .when(!activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx) || div()))
       .child(v_flex().id(`feed-scroll-${paneId}`).track_scroll(this.scroll).flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)

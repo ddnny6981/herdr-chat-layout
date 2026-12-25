@@ -38,6 +38,18 @@ export const listFeedBlockIds = (tree) => {
 
 export const hasFeedSplits = (tree) => listFeedBlockIds(tree).length > 1;
 
+export const findFeedAreaRootId = (tree) => {
+  if (!tree) return PRIMARY_FEED_ID;
+  if (isFeedBlockNode(tree)) return tree.id;
+  if (isWrapper(tree) && listFeedBlockIds(tree).length > 0) return tree.id;
+  for (const child of tree.children || []) {
+    const hit = findFeedAreaRootId(child);
+    if (hit && hit !== PRIMARY_FEED_ID) return hit;
+    if (hit === PRIMARY_FEED_ID && hasId(child, PRIMARY_FEED_ID)) return hit;
+  }
+  return PRIMARY_FEED_ID;
+};
+
 export const nextSplitBlockId = (tree) => {
   // A wrapper can outlive the block it was named after, so both ids must be free.
   let n = 1;
