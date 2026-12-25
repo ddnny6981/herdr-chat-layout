@@ -74,7 +74,7 @@ export default class Chat extends View {
 
   initFeed(cx) {
     this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: getCurrentTarget });
-    this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
+    this.ta = TextareaState.new({ placeholder: '메시지 입력…' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;

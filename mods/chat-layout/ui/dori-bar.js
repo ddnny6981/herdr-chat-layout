@@ -4,15 +4,16 @@ import { run, setShared } from 'herdr';
 import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { collectDoriSources, formatDoriSourceLabel } from '../lib/dori-state.js';
 import { collectDoriThreads, doriTurnThreadKey, resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
-import { alpha } from '../lib/format.js';
-import { badge } from './primitives.js';
+import { alpha, semanticTokens } from '../lib/format.js';
+import { badge, uiIcon } from './primitives.js';
 
-const pill = (id, label, countText, active, t, onClick) =>
-  h_flex().id(id).px(8).py(2).gap(4).items_center().rounded(99).cursor_pointer().flex_shrink(0)
+const pill = (id, label, countText, active, t, onClick, iconName = null) =>
+  h_flex().id(id).h(24).px(8).gap(4).items_center().rounded(99).cursor_pointer().flex_shrink(0)
     .bg(active ? alpha(t.accent, 0.22) : t.raised)
     .border(1).border_color(active ? t.accent : alpha(t.border, 0.7))
     .hover((st) => st.bg(active ? alpha(t.accent, 0.28) : t.hover).border_color(t.accent))
     .on_click(onClick)
+    .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, active ? t.accent : t.muted)))
     .child(div().max_w(180).truncate().text_size(10.5).font_medium().text_color(active ? t.foreground : t.muted).child(label))
     .when(Boolean(countText), (e) => e.child(div().text_size(9.5).text_color(active ? t.accent : t.dim).child(countText)));
 
@@ -29,11 +30,13 @@ export const renderDoriSourceBar = (ctx) => {
   if (extSources.length === 0) {
     return h_flex().w_full().min_w(0).px(16).py(5).gap(6).items_center()
       .border_b(1).border_color(alpha(t.border, 0.55)).bg(alpha(t.surface, 0.5))
-      .child(badge('💬 다이렉트', t, true))
-      .child(div().flex_1().text_size(10.5).text_color(t.dim).child('외부 메신저 동기화됨 (새 스레드 없음)'))
-      .child(pill('dori-open-sb-empty', '◨ 슬랙 패널', '', false, t, (_e, cx) => {
+      .child(h_flex().h(20).px(6).gap(4).rounded(4).items_center().flex_shrink(0).bg(alpha(t.accent, 0.18))
+        .child(uiIcon('message', 10, t.accent))
+        .child(div().text_size(9.5).font_medium().text_color(t.accent).child('다이렉트')))
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('외부 메신저 동기화됨 (새 스레드 없음)'))
+      .child(pill('dori-open-sb-empty', '슬랙 패널', '', false, t, (_e, cx) => {
         cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, 'slack'); run('layout.show', { id: 'artifact-pane' }); cx.notify();
-      }));
+      }, 'panel-right'));
   }
 
   const shownThreads = activeFilter === 'direct'
@@ -41,17 +44,16 @@ export const renderDoriSourceBar = (ctx) => {
     : (activeFilter === 'all' ? threads.slice(0, 8) : threads.filter((th) => th.source === activeFilter));
 
   const row1 = h_flex().w_full().min_w(0).px(16).py(5).gap(6).items_center().flex_wrap()
-    .child(pill('dori-src-direct', '💬 다이렉트', String(directSrc.count), activeFilter === 'direct' && !activeThreadKey, t, (_e, cx) => {
+    .child(pill('dori-src-direct', '다이렉트', String(directSrc.count), activeFilter === 'direct' && !activeThreadKey, t, (_e, cx) => {
       cx.stop_propagation();
       view.doriSourceFilter = 'direct';
       view.doriThreadKey = '';
       view.doriReplyTarget = null;
       cx.notify();
-    }))
+    }, 'message'))
     .children(extSources.map((src) => {
       const srcThreads = threads.filter((th) => th.source === src.id);
-      const label = src.label;
-      return pill(`dori-src-${src.id}`, label, `${srcThreads.length}쓰레드`, activeFilter === src.id, t, (_e, cx) => {
+      return pill(`dori-src-${src.id}`, src.label, `${srcThreads.length}스레드`, activeFilter === src.id, t, (_e, cx) => {
         cx.stop_propagation();
         view.doriSourceFilter = src.id;
         view.doriThreadKey = srcThreads[0]?.key || '';
@@ -67,12 +69,12 @@ export const renderDoriSourceBar = (ctx) => {
       cx.notify();
     }))
     .child(div().flex_1())
-    .child(pill('dori-open-sb', '◨ 슬랙 패널', `${threads.length}`, false, t, (_e, cx) => {
+    .child(pill('dori-open-sb', '슬랙 패널', `${threads.length}`, false, t, (_e, cx) => {
       cx.stop_propagation();
       setShared(SIDEBAR_PANEL_KEY, 'slack');
       run('layout.show', { id: 'artifact-pane' });
       cx.notify();
-    }));
+    }, 'panel-right'));
 
   const row2 = shownThreads.length > 0
     ? h_flex().w_full().min_w(0).px(16).py(4).gap(5).items_center().flex_wrap()
@@ -107,7 +109,7 @@ export const renderDoriTurnHeaderMeta = (turn, idx, view, t) => {
     .child(badge(label, t, true))
     .when(Boolean(chDisp), (e) => e.child(badge(chDisp, t, false)))
     .when(Boolean(thDisp), (e) => e.child(badge(thDisp, t, false)))
-    .child(h_flex().id(`dori-reply-${idx}`).px(6).py(1).rounded(4).cursor_pointer().flex_shrink(0)
+    .child(h_flex().id(`dori-reply-${idx}`).h(20).px(6).gap(3).rounded(4).cursor_pointer().flex_shrink(0).items_center()
       .bg(t.raised).border(1).border_color(alpha(t.border, 0.75))
       .text_size(9.5).font_medium().text_color(t.accent)
       .hover((st) => st.bg(alpha(t.accent, 0.16)).border_color(t.accent))
@@ -128,13 +130,15 @@ export const renderDoriTurnHeaderMeta = (turn, idx, view, t) => {
         view.focusComposer(cx, true);
         cx.notify();
       })
-      .child(inThread ? '↩ 답장' : '# 스레드 열기'));
+      .child(uiIcon(inThread ? 'corner-up-right' : 'message', 10, t.accent))
+      .child(inThread ? '답장' : '스레드 열기'));
 };
 
 export const renderDoriReplyBanner = (ctx) => {
   const { view, t, turns = [] } = ctx;
   const rt = resolveEffectiveDoriReplyTarget(view, turns, formatDoriSourceLabel);
   if (!rt?.source) return null;
+  const sem = semanticTokens(t);
   const isExt = rt.mode === 'external';
   const locked = Boolean(rt.lockedToThread);
   const srcLabel = formatDoriSourceLabel(rt.source, rt.sourceKind);
@@ -142,13 +146,15 @@ export const renderDoriReplyBanner = (ctx) => {
   const thDisp = rt.threadTime ? ` · ${rt.threadTime} 스레드` : '';
   return v_flex().id('dori-reply-banner').mx(18).mt(4).mb(2).px(10).py(6).gap(4).rounded(8)
     .bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.5))
-    .child(h_flex().w_full().min_w(0).gap(6).items_center()
-      .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.accent).child(`💬 ${srcLabel}${chDisp ? ` (${chDisp}${thDisp})` : ''}`))
+    .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
+      .child(h_flex().flex_shrink(0).gap(4).items_center()
+        .child(uiIcon('message', 11, t.accent))
+        .child(div().text_size(10.5).font_semibold().text_color(t.accent).child(`${srcLabel}${chDisp ? ` (${chDisp}${thDisp})` : ''}`)))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(rt.preview || ''))
-      .child(h_flex().id('dori-reply-mode').px(7).py(2).rounded(5).cursor_pointer().flex_shrink(0)
-        .bg(isExt ? alpha(t.working || t.accent, 0.22) : t.surface)
-        .border(1).border_color(isExt ? (t.working || t.accent) : t.border)
-        .text_size(9.5).font_semibold().text_color(isExt ? (t.working || t.accent) : t.foreground)
+      .child(h_flex().id('dori-reply-mode').h(24).px(8).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+        .bg(isExt ? alpha(sem.working, 0.2) : t.raised)
+        .border(1).border_color(isExt ? sem.working : t.border)
+        .text_size(9.5).font_semibold().text_color(isExt ? sem.working : t.foreground)
         .hover((st) => st.bg(t.hover).border_color(t.accent))
         .on_click((_e, cx) => {
           cx.stop_propagation();
@@ -157,11 +163,11 @@ export const renderDoriReplyBanner = (ctx) => {
           if (view.doriReplyTarget) view.doriReplyTarget = { ...view.doriReplyTarget, mode: nextMode };
           cx.notify();
         })
-        .child(isExt ? '외부 스레드로 회신' : '도리와 논의 · 다이렉트 답변'))
-      .child(h_flex().id('dori-reply-clear').px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0)
-        .bg(t.surface).border(1).border_color(t.border)
+        .child(isExt ? '외부 스레드로 회신' : '다이렉트 논의'))
+      .child(h_flex().id('dori-reply-clear').h(24).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+        .bg(t.raised).border(1).border_color(t.border)
         .text_size(9.5).text_color(t.muted)
-        .hover((st) => st.bg(alpha(t.blocked, 0.18)).text_color(t.blocked))
+        .hover((st) => st.bg(alpha(sem.blocked, 0.18)).border_color(sem.blocked).text_color(sem.blocked))
         .on_click((_e, cx) => {
           cx.stop_propagation();
           if (locked) {
@@ -171,5 +177,6 @@ export const renderDoriReplyBanner = (ctx) => {
           view.doriReplyTarget = null;
           cx.notify();
         })
-        .child(locked ? '💬 다이렉트로' : '✕')));
+        .child(uiIcon(locked ? 'message' : 'x', 10, t.muted))
+        .when(locked, (e) => e.child('다이렉트로'))));
 };

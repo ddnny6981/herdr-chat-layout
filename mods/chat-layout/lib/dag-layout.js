@@ -110,7 +110,7 @@ export const layoutDagGraph2D = (nodes = [], canvasWidth = 384) => {
   const canvasW = Math.max(220, Math.floor(Number(canvasWidth) || 384));
   const gap = 8;
   const minBoxW = 114;
-  const perRow = Math.max(1, Math.min(3, Math.floor((canvasW + gap) / (minBoxW + gap))));
+  const perRow = Math.max(1, Math.min(4, Math.floor((canvasW + gap) / (minBoxW + gap))));
   const rows = [];
   const posById = new Map();
 
@@ -127,7 +127,7 @@ export const layoutDagGraph2D = (nodes = [], canvasWidth = 384) => {
         return { ...n, rowIndex, colIndex, boxW, centerX };
       });
       rows.push({
-        waveNum: wave.waveNum, waveIndex: wave.waveIndex, rowIndex,
+        waveNum: wave.waveNum, waveIndex: wave.waveIndex, waveTotal: wave.nodes.length, rowIndex,
         isContinuation: offset > 0, nodes: positioned, incomingEdges: [],
       });
     }
@@ -154,6 +154,65 @@ export const filterDagNodes = (nodes = [], query = '') => {
     [n?.id, n?.route, n?.model, n?.status, n?.mode, n?.channel, n?.laneAddress, n?.preview, n?.error]
       .filter(Boolean).join(' ').toLowerCase().includes(q)
   );
+};
+
+export const filterDagBoardTail = (tail = [], query = '') => {
+  const list = Array.isArray(tail) ? tail : [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((b) =>
+    [b?.sender, b?.channel, b?.text, b?.preview].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+};
+
+export const filterDagLibrary = (library = [], query = '') => {
+  const list = Array.isArray(library) ? library : [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((it) =>
+    [it?.name, it?.description, it?.scriptPath].filter(Boolean).join(' ').toLowerCase().includes(q)
+  );
+};
+
+export const formatDagDetail = (node) => {
+  if (!node) return { summaryPairs: [], rawText: '', truncated: false, isJson: false };
+  const raw = String(node.error || node.preview || '').trim();
+  const truncated = Boolean(node.previewTruncated);
+  const pairs = [];
+  const seen = new Set();
+  const pushPair = (k, v) => {
+    if (!k || seen.has(k) || v === undefined || v === null || v === '') return;
+    seen.add(k);
+    const val = typeof v === 'boolean' ? (v ? 'true' : 'false')
+      : (typeof v === 'number' ? String(v)
+        : (Array.isArray(v) ? `${v.length} items`
+          : (typeof v === 'object' ? `${Object.keys(v).length} keys` : String(v).trim().slice(0, 80))));
+    if (val) pairs.push({ key: String(k), value: val });
+  };
+  if (node.summary && typeof node.summary === 'object' && !Array.isArray(node.summary)) {
+    for (const [k, v] of Object.entries(node.summary)) pushPair(k, v);
+  }
+  let prettyRaw = raw;
+  let isJson = false;
+  if (!node.error && raw && (raw.startsWith('{') || raw.startsWith('['))) {
+    try {
+      const parsed = JSON.parse(raw);
+      isJson = true;
+      prettyRaw = JSON.stringify(parsed, null, 2);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && pairs.length === 0) {
+        for (const k of ['ok', 'status', 'error', 'verdict', 'summary', 'tests', 'passed', 'failed', 'files']) {
+          if (k in parsed) pushPair(k, parsed[k]);
+        }
+        for (const [k, v] of Object.entries(parsed)) {
+          if (pairs.length >= 8) break;
+          if (typeof v !== 'object' || Array.isArray(v)) pushPair(k, v);
+        }
+      }
+    } catch {
+      isJson = raw.startsWith('{');
+    }
+  }
+  return { summaryPairs: pairs.slice(0, 8), rawText: prettyRaw, truncated, isJson };
 };
 
 export const summarizeDagOverview = (dagData, fallbackDags = [], query = '', swarm = null) => {

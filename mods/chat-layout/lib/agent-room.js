@@ -141,6 +141,12 @@ export const buildRoomMentionChips = (agents = []) => {
   ];
 };
 
+export const formatRoomMentionDraft = (roomId = 'default', mentionId = 'all') => {
+  const cleanRoom = String(roomId || 'default').trim() || 'default';
+  const cleanMention = String(mentionId || 'all').trim().replace(/^@+/, '') || 'all';
+  return `[AgentRoom | ${cleanRoom}]\n@${cleanMention} `;
+};
+
 export const formatRoomPostPayload = ({ roomId = 'default', mentions = [], text = '' } = {}) => {
   const body = String(text || '').trim();
   if (!body) return '';

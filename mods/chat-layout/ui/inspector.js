@@ -1,12 +1,15 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run, setShared, shared } from 'herdr';
+import { hc, notify, run, setShared, settings, shared } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
-import { alpha, ctxColor, quotaColor } from '../lib/format.js';
-import { filterStatuslineQuotas, normalizeStatuslinePrefs } from '../lib/statusline-prefs.js';
-import { badge } from './primitives.js';
+import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
+import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import {
+  estimateChipWidth, filterStatuslineQuotas, fitStatusChips, normalizeStatuslinePrefs,
+} from '../lib/statusline-prefs.js';
+import { uiIcon } from './primitives.js';
 
 const openRightTab = (target, st, tab, cx) => {
   publishSessionArtifacts(target, st, { loading: false, guardCurrent: true });
@@ -15,9 +18,21 @@ const openRightTab = (target, st, tab, cx) => {
   cx.notify();
 };
 
+const statusChip = (t, { id = null, bg = null, clickable = false, onClick = null } = {}) => {
+  let el = h_flex().h(20).px(6).gap(3).rounded(4).flex_shrink(0).items_center()
+    .bg(bg || t.raised).border(1).border_color(alpha(t.border, 0.5));
+  if (id) el = el.id(id);
+  if (clickable && typeof onClick === 'function') {
+    el = el.cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent)).on_click(onClick);
+  }
+  return el;
+};
+
 export const renderStatusInspector = (ctx) => {
   const { view, t, target, provider, nativeState, isTerminalBar = false } = ctx;
-  if (target?.isDori) return isTerminalBar ? div().size_full().bg(t.chrome) : null;
+  const sem = semanticTokens(t);
+  const onResize = (sz, nextCx) => syncMeasuredWidth(view, 'statusBarWidth', sz?.width, settings()?.zoom, nextCx);
+  if (target?.isDori) return isTerminalBar ? div().size_full().bg(t.chrome).border_t(1).border_color(t.border).on_size_change(onResize) : null;
   const sharedInsp = (!nativeState && target?.address)
     ? (shared(INSPECTOR_DATA_KEY)?.address === target.address ? shared(INSPECTOR_DATA_KEY) : null)
     : null;
@@ -25,8 +40,9 @@ export const renderStatusInspector = (ctx) => {
   const effProvider = effState?.provider || provider;
   if (!target || (effProvider === 'generic' && !effState)) {
     return isTerminalBar
-      ? h_flex().size_full().px(14).items_center().overflow_x_hidden().border_t(1).border_color(alpha(t.border, 0.75)).bg(alpha(t.chrome, 0.9))
-          .child(div().truncate().text_size(10).text_color(t.dim).child(target ? `${target.name || 'Terminal'} · ${target.address || ''}${target.folder ? ` · ${target.folder}` : ''}` : '활성 터미널 없음'))
+      ? h_flex().size_full().px(12).items_center().overflow_x_hidden().border_t(1).border_color(t.border).bg(t.chrome)
+          .on_size_change(onResize)
+          .child(div().truncate().text_size(10).text_color(sem.subtleText).child(target ? `${target.name || 'Terminal'} · ${target.address || ''}${target.folder ? ` · ${target.folder}` : ''}` : '활성 터미널 없음'))
       : null;
   }
   const st = effState || {
@@ -37,95 +53,136 @@ export const renderStatusInspector = (ctx) => {
   const prefs = normalizeStatuslinePrefs(st.statuslinePrefs);
   const visibleQuotas = filterStatuslineQuotas(st.quotas || [], st.statuslinePrefs);
   const interactive = Boolean(target.address && !target.isDori);
-  const chips = [];
+  const items = [];
 
   if (st.model) {
-    chips.push(
-      h_flex().id('insp-model-btn').px(6).py(1).rounded(4).flex_shrink(0).items_center().gap(3)
-        .bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
-        .when(interactive, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
-          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); }))
-        .child(div().text_size(10).font_medium().text_color(t.foreground).child(st.model))
-    );
+    items.push({
+      id: 'model', priority: 1, width: estimateChipWidth(st.model, 16),
+      render: () => statusChip(t, {
+        id: 'insp-model-btn', clickable: interactive,
+        onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); },
+      }).child(div().text_size(10).font_medium().text_color(t.foreground).child(st.model)),
+    });
   }
   if (st.cycleMode) {
-    chips.push(
-      h_flex().id('insp-mode-btn').px(5).py(1).rounded(4).flex_shrink(0).items_center()
-        .bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
-        .when(interactive, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).border_color(t.accent))
-          .on_click((_e, cx) => {
-            cx.stop_propagation();
-            sendLiveKey(target, ['shift-tab'], view, cx, { hc, notify });
-            cx.timer.after(650, (nextCx) => view.refreshNative(nextCx, target, false, true));
-          }))
-        .child(div().text_size(9.5).font_medium().text_color(t.muted).child(st.cycleMode))
-    );
+    items.push({
+      id: 'mode', priority: 1, width: estimateChipWidth(st.cycleMode, 16),
+      render: () => statusChip(t, {
+        id: 'insp-mode-btn', clickable: interactive,
+        onClick: (_e, cx) => {
+          cx.stop_propagation();
+          sendLiveKey(target, ['shift-tab'], view, cx, { hc, notify });
+          cx.timer.after(650, (nextCx) => view.refreshNative(nextCx, target, false, true));
+        },
+      }).child(div().text_size(9.5).font_medium().text_color(t.muted).child(st.cycleMode)),
+    });
   }
   if (prefs.show_ctx && st.ctxPct != null) {
-    chips.push(h_flex().px(5).py(1).rounded(4).flex_shrink(0).bg(alpha(ctxColor(st.ctxPct, t), 0.16)).gap(3).items_center()
-      .child(div().text_size(9.5).text_color(t.muted).child('Ctx'))
-      .child(div().text_size(9.5).font_semibold().text_color(ctxColor(st.ctxPct, t)).child(`${st.ctxPct}%`)));
+    const cc = ctxColor(st.ctxPct, t);
+    items.push({
+      id: 'ctx', priority: 1, width: estimateChipWidth(`Ctx ${st.ctxPct}%`, 18),
+      render: () => statusChip(t, { bg: alpha(cc, 0.16) })
+        .child(div().text_size(9.5).text_color(t.muted).child('Ctx'))
+        .child(div().text_size(9.5).font_semibold().text_color(cc).child(`${st.ctxPct}%`)),
+    });
   }
   for (const q of visibleQuotas.slice(0, 4)) {
-    chips.push(h_flex().px(5).py(1).rounded(4).flex_shrink(0).bg(t.raised).gap(3).items_center()
-      .child(div().text_size(9.5).text_color(t.muted).child(q.label))
-      .child(div().text_size(9.5).font_semibold().text_color(quotaColor(q.pct, t)).child(`${q.pct}%`))
-      .when(Boolean(q.reset), (e) => e.child(div().text_size(9).text_color(t.dim).child(q.reset))));
+    const baseTxt = `${q.label} ${q.pct}%`;
+    const compactWidth = estimateChipWidth(baseTxt, 18);
+    const fullWidth = q.reset ? estimateChipWidth(`${baseTxt} ${q.reset}`, 22) : compactWidth;
+    items.push({
+      id: `quota:${q.label}`, priority: 2, width: fullWidth, compactWidth,
+      render: (compact) => statusChip(t)
+        .child(div().text_size(9.5).text_color(t.muted).child(q.label))
+        .child(div().text_size(9.5).font_semibold().text_color(quotaColor(q.pct, t)).child(`${q.pct}%`))
+        .when(Boolean(q.reset && !compact), (e) => e.child(div().text_size(9).text_color(sem.subtleText).child(q.reset))),
+    });
   }
   if (prefs.show_omo) {
-    if (st.ulwArmed || (st.keywords || []).some((k) => /ULW/i.test(k))) chips.push(badge('⚡ ULW', t, true));
+    if (st.ulwArmed || (st.keywords || []).some((k) => /ULW/i.test(k))) {
+      items.push({
+        id: 'ulw', priority: 3, width: estimateChipWidth('ULW', 28),
+        render: () => statusChip(t, { bg: alpha(sem.working, 0.16) })
+          .child(uiIcon('sparkles', 10, sem.working))
+          .child(div().text_size(9.5).font_semibold().text_color(sem.working).child('ULW')),
+      });
+    }
     if (st.swarm?.counts) {
       const working = (st.swarm.counts.working || 0) > 0;
-      chips.push(
-        h_flex().id('insp-swarm-pill').px(5).py(1).rounded(4).flex_shrink(0).cursor_pointer()
-          .bg(working ? alpha(t.accent, 0.2) : t.raised).hover((s) => s.bg(t.selected))
-          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'dag', cx); })
-          .child(div().text_size(9.5).font_medium().text_color(working ? t.accent : t.muted)
-            .child(`swarm ${st.swarm.counts.working || 0}w/${st.swarm.counts.live || 0}a`))
-      );
+      const txt = `swarm ${st.swarm.counts.working || 0}w/${st.swarm.counts.live || 0}a`;
+      items.push({
+        id: 'swarm', priority: 3, width: estimateChipWidth(txt, 16),
+        render: () => statusChip(t, {
+          id: 'insp-swarm-pill', bg: working ? alpha(t.accent, 0.18) : t.raised, clickable: true,
+          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'dag', cx); },
+        }).child(div().text_size(9.5).font_medium().text_color(working ? t.accent : t.muted).child(txt)),
+      });
     }
     if (st.goal) {
-      chips.push(
-        h_flex().id('insp-goal-pill').px(5).py(1).rounded(4).flex_shrink(0).cursor_pointer()
-          .bg(alpha(t.accent, 0.2)).hover((s) => s.bg(t.selected))
-          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'todos', cx); })
-          .child(div().text_size(9.5).font_medium().text_color(t.accent).child(`goal ${st.goal.id} ${st.goal.done}/${st.goal.total}`))
-      );
+      const txt = `goal ${st.goal.id} ${st.goal.done}/${st.goal.total}`;
+      items.push({
+        id: 'goal', priority: 3, width: estimateChipWidth(txt, 16),
+        render: () => statusChip(t, {
+          id: 'insp-goal-pill', bg: alpha(t.accent, 0.18), clickable: true,
+          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'todos', cx); },
+        }).child(div().text_size(9.5).font_medium().text_color(t.accent).child(txt)),
+      });
     }
     if (st.plan) {
-      chips.push(
-        h_flex().id('insp-plan-pill').px(5).py(1).rounded(4).flex_shrink(0).cursor_pointer()
-          .bg(t.raised).hover((s) => s.bg(t.selected))
-          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'todos', cx); })
-          .child(div().text_size(9.5).font_medium().text_color(t.muted).child(`plan ${st.plan.done}/${st.plan.total}`))
-      );
+      const txt = `plan ${st.plan.done}/${st.plan.total}`;
+      items.push({
+        id: 'plan', priority: 3, width: estimateChipWidth(txt, 16),
+        render: () => statusChip(t, {
+          id: 'insp-plan-pill', clickable: true,
+          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'todos', cx); },
+        }).child(div().text_size(9.5).font_medium().text_color(t.muted).child(txt)),
+      });
     }
     if (st.dags?.length) {
       const running = st.dags.some((d) => (d?.running || 0) > 0);
-      chips.push(
-        h_flex().id('insp-dag-pill').px(5).py(1).rounded(4).flex_shrink(0).cursor_pointer()
-          .bg(running ? alpha(t.accent, 0.2) : t.raised).hover((s) => s.bg(t.selected))
-          .on_click((_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'dag', cx); })
-          .child(div().text_size(9.5).font_medium().text_color(running ? t.accent : t.muted).child(`dag ${st.dags.length}`))
-      );
+      const txt = `dag ${st.dags.length}`;
+      items.push({
+        id: 'dag', priority: 3, width: estimateChipWidth(txt, 16),
+        render: () => statusChip(t, {
+          id: 'insp-dag-pill', bg: running ? alpha(t.accent, 0.18) : t.raised, clickable: true,
+          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'dag', cx); },
+        }).child(div().text_size(9.5).font_medium().text_color(running ? t.accent : t.muted).child(txt)),
+      });
     }
   }
   if (prefs.show_mem && st.mem) {
-    chips.push(badge(`mem:${st.mem.name} ${st.mem.age}${st.mem.kibitz ? ` k:${st.mem.kibitz}` : ''}`, t, false));
+    const txt = `mem:${st.mem.name} ${st.mem.age}${st.mem.kibitz ? ` k:${st.mem.kibitz}` : ''}`;
+    items.push({
+      id: 'mem', priority: 4, width: estimateChipWidth(txt, 16),
+      render: () => statusChip(t)
+        .child(div().text_size(9.5).font_medium().text_color(t.muted).child(txt)),
+    });
   }
-
-  const inlinePreview = st.activeTodoPreview
-    ? `▸ ${st.activeTodoPreview}`
-    : (st.swarm?.goal?.title ? `🎯 ${st.swarm.goal.title}` : '');
-  if (chips.length === 0 && !inlinePreview) {
-    return isTerminalBar ? div().size_full().bg(alpha(t.chrome, 0.9)).border_t(1).border_color(alpha(t.border, 0.75)) : null;
+  const hasTodo = Boolean(st.activeTodoPreview);
+  const previewText = hasTodo ? st.activeTodoPreview : (st.swarm?.goal?.title || '');
+  if (previewText) {
+    items.push({
+      id: 'preview', priority: 4, width: Math.min(180, Math.max(96, estimateChipWidth(previewText, 24))),
+      render: () => h_flex().flex_1().min_w(60).overflow_hidden().items_center().gap(4).pl(4)
+        .child(uiIcon(hasTodo ? 'list-checks' : 'sparkles', 10, hasTodo ? sem.working : t.accent))
+        .child(div().min_w(0).truncate().text_size(10).text_color(t.muted).child(previewText)),
+    });
   }
+  if (items.length === 0) {
+    return isTerminalBar ? div().size_full().bg(t.chrome).border_t(1).border_color(t.border).on_size_change(onResize) : null;
+  }
+  const measuredW = view?.statusBarWidth || view?.feedWidth || 540;
+  const { visible, overflowCount } = fitStatusChips(items, Math.max(80, measuredW - 28));
 
-  return v_flex().w_full().min_w(0).when(isTerminalBar, (e) => e.h_full()).when(!isTerminalBar, (e) => e.h(28)).justify_center()
-    .overflow_hidden().flex_shrink(0).border_t(1).border_color(alpha(t.border, 0.75)).bg(alpha(t.chrome, 0.9))
-    .child(h_flex().w_full().min_w(0).px(14).py(3).gap(5).items_center().overflow_x_hidden()
-      .children(chips)
-      .when(Boolean(inlinePreview), (e) => e.child(
-        div().flex_1().min_w(0).truncate().pl(4).text_size(10).text_color(t.muted).child(inlinePreview)
+  return v_flex().w_full().min_w(0).when(isTerminalBar, (e) => e.h_full()).when(!isTerminalBar, (e) => e.h(32))
+    .justify_center().overflow_hidden().flex_shrink(0).border_t(1).border_color(t.border).bg(t.chrome)
+    .on_size_change(onResize)
+    .child(h_flex().w_full().min_w(0).px(12).gap(5).items_center().overflow_hidden()
+      .children(visible.map((it) => it.render(Boolean(it.compact))))
+      .when(overflowCount > 0, (e) => e.child(
+        statusChip(t, {
+          id: 'insp-overflow-pill', clickable: true,
+          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'overview', cx); },
+        }).child(div().text_size(9.5).font_semibold().text_color(t.muted).child(`+${overflowCount}`))
       )));
 };

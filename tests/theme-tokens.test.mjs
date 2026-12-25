@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { contrastFg, fmtElapsedSec, isDarkColor, middleEllipsis, relativeLuminance, semanticTokens } from '../mods/chat-layout/lib/theme-tokens.js';
-import { ctxColor, quotaColor, statusColor } from '../mods/chat-layout/lib/format.js';
+import { alpha, ctxColor, quotaColor, statusColor } from '../mods/chat-layout/lib/format.js';
 
 const contrastRatio = (a, b) => {
   const l1 = relativeLuminance(a);
@@ -44,4 +44,9 @@ test('middleEllipsis preserves trailing worker suffixes and fmtElapsedSec format
   assert.equal(fmtElapsedSec(745.3), '12m 25s');
   assert.equal(fmtElapsedSec(1369.1), '22m 49s');
   assert.equal(fmtElapsedSec(3720), '1h 2m');
+});
+
+test('alpha multiplies existing 8-digit hex alpha instead of turning translucent borders black', () => {
+  assert.equal(alpha('#00000020', 0.75), '#00000018');
+  assert.equal(alpha('#7aa2f7', 0.5), '#7aa2f780');
 });

@@ -1,11 +1,11 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run, setShared } from 'herdr';
-import { SIDEBAR_PANEL_KEY, isGuiConfigCommand } from '../lib/channels.js';
+import { hc, notify, run } from 'herdr';
+import { isGuiConfigCommand } from '../lib/channels.js';
 import { emitFeedPulse, openConfigPanel } from '../lib/feed-sync.js';
-import { alpha } from '../lib/format.js';
+import { alpha, semanticTokens } from '../lib/format.js';
 import { probeAgentConfig, updateAgentConfig } from '../providers/tui-probes.js';
-import { badge } from './primitives.js';
+import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 export { isGuiConfigCommand, openConfigPanel };
 
@@ -54,7 +54,7 @@ export const applyAgentConfigPatch = (view, insp, fieldKey, nextVal, cx) => {
       if (view.configState?.key !== key) return;
       if (updated) {
         view.configState.data = updated;
-        view.configState.notice = '저장됨 ✓ — 다음 턴/핫리로더에 반영됩니다';
+        view.configState.notice = '저장됨 — 다음 턴/핫리로더에 반영됩니다';
         if (insp?.address) emitFeedPulse(insp.address, { focus: false });
       } else {
         view.configState.error = '설정 저장에 실패했습니다.';
@@ -85,11 +85,13 @@ export const openRawConfigPicker = (insp, cx) => {
 };
 
 export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
+  const sem = semanticTokens(t);
   const provider = String(insp?.provider || 'generic');
   const machine = insp?.machine || null;
   const key = `${machine || 'local'}|${provider}|${insp?.address || ''}`;
   if (cx && (!view.configState || view.configState.key !== key)) ensureAgentConfigLoaded(view, insp, cx, false);
   const st = view.configState || { loading: false, saving: '', data: null, error: null, notice: '' };
+  const openFields = view.configOpenFields || (view.configOpenFields = new Set());
   const q = String(query || '').trim().toLowerCase();
   const fields = (st.data?.fields || []).filter((f) => {
     if (!q) return true;
@@ -102,69 +104,107 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
     if (!sections.has(sec)) sections.set(sec, []);
     sections.get(sec).push(f);
   }
-  const header = v_flex().gap(5).pb(4).border_b(1).border_color(alpha(t.border, 0.7))
+
+  const header = v_flex().gap(5).pb(6).border_b(1).border_color(alpha(t.border, 0.7))
     .child(h_flex().gap(5).items_center().flex_wrap()
+      .child(uiIcon('wrench', 13, t.accent))
+      .child(div().text_size(11).font_semibold().text_color(t.foreground).child('모델 · 에이전트 설정'))
       .child(badge(provider.toUpperCase(), t, provider !== 'generic'))
       .child(badge(machine || 'local', t, false))
       .child(div().flex_1())
       .when(Boolean(insp?.address && provider !== 'generic'), (e) => e.child(
-        h_flex().id('cfg-tui-picker').px(6).py(2).rounded(5).cursor_pointer()
-          .bg(t.surface).border(1).border_color(t.border).text_size(9.5).font_medium().text_color(t.muted)
+        h_flex().id('cfg-tui-picker').h(26).px(7).gap(4).rounded(6).cursor_pointer().items_center()
+          .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).text_size(9.5).font_medium().text_color(t.muted)
           .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-          .on_click((_e, nextCx) => openRawConfigPicker(insp, nextCx)).child('↗ TUI 피커')
+          .on_click((_e, nextCx) => openRawConfigPicker(insp, nextCx))
+          .child(uiIcon('terminal', 11, t.muted))
+          .child('TUI 피커')
       ))
-      .child(h_flex().id('cfg-reload').px(6).py(2).rounded(5).cursor_pointer()
-        .bg(t.surface).border(1).border_color(t.border).text_size(10).text_color(t.muted)
-        .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-        .on_click((_e, nextCx) => ensureAgentConfigLoaded(view, insp, nextCx, true)).child(st.loading ? '…' : '↻')))
-    .when(Boolean(st.data?.configPath), (e) => e.child(div().text_size(9.5).text_color(t.dim).truncate().child(st.data.configPath)));
+      .child(reloadBtn('cfg-reload', Boolean(st.loading), t, (_e, nextCx) => ensureAgentConfigLoaded(view, insp, nextCx, true))))
+    .when(Boolean(st.data?.configPath), (e) => e.child(div().text_size(9.5).text_color(sem.subtleText).truncate().child(st.data.configPath)));
 
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .child(header)
-    .when(Boolean(st.saving), (e) => e.child(div().px(8).py(5).rounded(6).bg(alpha(t.accent, 0.14)).text_size(10.5).text_color(t.accent).child(`저장 중: ${st.saving}…`)))
-    .when(Boolean(st.notice && !st.saving), (e) => e.child(div().px(8).py(5).rounded(6).bg(alpha(t.done || t.accent, 0.15)).border(1).border_color(alpha(t.done || t.accent, 0.45)).text_size(10.5).text_color(t.done || t.accent).child(st.notice)))
-    .when(Boolean(st.error), (e) => e.child(div().px(8).py(5).rounded(6).bg(alpha(t.blocked, 0.14)).border(1).border_color(t.blocked).text_size(10.5).text_color(t.blocked).child(st.error)))
-    .when(provider === 'generic', (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('이 세션은 지원되는 AI 에이전트 설정이 없습니다.')))
-    .when(provider !== 'generic' && st.loading && !st.data, (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('원격/로컬 TUI 설정을 불러오는 중…')))
+    .when(Boolean(st.saving), (e) => e.child(
+      h_flex().px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(t.accent, 0.14))
+        .child(uiSpinner(11, t.accent))
+        .child(div().text_size(10.5).text_color(t.accent).child(`저장 중: ${st.saving}…`))
+    ))
+    .when(Boolean(st.notice && !st.saving), (e) => e.child(
+      h_flex().px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(sem.done, 0.15)).border(1).border_color(alpha(sem.done, 0.45))
+        .child(uiIcon('check', 11, sem.done))
+        .child(div().flex_1().min_w(0).text_size(10.5).text_color(sem.done).child(st.notice))
+    ))
+    .when(Boolean(st.error), (e) => e.child(
+      h_flex().px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(sem.blocked, 0.14)).border(1).border_color(sem.blocked)
+        .child(uiIcon('alert', 11, sem.blocked))
+        .child(div().flex_1().min_w(0).text_size(10.5).text_color(sem.blocked).child(st.error))
+    ))
+    .when(provider === 'generic', (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText).child('이 세션은 지원되는 AI 에이전트 설정이 없습니다.')))
+    .when(provider !== 'generic' && st.loading && !st.data, (e) => e.child(
+      h_flex().p(10).gap(6).items_center().rounded(7).bg(t.surface).border(1).border_color(t.border)
+        .child(uiSpinner(12, t.accent))
+        .child(div().text_size(11).text_color(t.muted).child('원격/로컬 TUI 설정을 불러오는 중…'))
+    ))
     .children([...sections.entries()].map(([secName, list]) =>
       v_flex().gap(6).p(8).rounded(7).bg(t.surface).border(1).border_color(t.border)
-        .child(div().text_size(9.5).font_semibold().text_color(t.dim).child(secName.toUpperCase()))
+        .child(div().text_size(9.5).font_semibold().text_color(sem.subtleText).child(secName))
         .children(list.map((f) => {
           if (f.type === 'toggle') {
             const on = Boolean(f.value);
             return h_flex().id(`cfg-tg-${f.key}`).gap(6).items_center().cursor_pointer().py(2)
               .on_click((_e, nextCx) => applyAgentConfigPatch(view, insp, f.key, !on, nextCx))
               .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(f.label))
-              .child(div().px(7).py(2).rounded(99).text_size(9.5).font_semibold()
-                .bg(on ? alpha(t.accent, 0.24) : t.raised).border(1).border_color(on ? t.accent : t.border)
+              .child(h_flex().h(24).px(8).rounded(6).items_center().justify_center().text_size(9.5).font_semibold()
+                .bg(on ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(on ? t.accent : t.border)
                 .text_color(on ? t.accent : t.muted).child(on ? 'ON' : 'OFF'));
           }
-          const isModel = f.key === 'model';
+          const opts = Array.isArray(f.options) ? f.options : [];
+          const isLongList = f.key === 'model' || opts.length > 6;
+          if (isLongList) {
+            const expanded = Boolean(q) || openFields.has(f.key);
+            return v_flex().gap(4)
+              .child(h_flex().id(`cfg-exp-${f.key}`).px(8).py(6).gap(6).items_center().rounded(6).cursor_pointer()
+                .bg(t.raised).border(1).border_color(expanded ? t.accent : alpha(t.border, 0.8))
+                .hover((s) => s.bg(t.hover).border_color(t.accent))
+                .on_click((_e, nextCx) => {
+                  if (openFields.has(f.key)) openFields.delete(f.key);
+                  else openFields.add(f.key);
+                  nextCx.notify();
+                })
+                .child(div().text_size(10).font_semibold().text_color(t.muted).child(f.label))
+                .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(String(f.value || '기본값')))
+                .child(badge(`${opts.length}`, t, false))
+                .child(uiIcon(expanded ? 'chevron-up' : 'chevron-down', 11, t.accent)))
+              .when(expanded, (e) => e.child(
+                v_flex().id(`cfg-list-${f.key}`).max_h(210).overflow_y_scrollbar().gap(3).p(4).rounded(6)
+                  .bg(t.background).border(1).border_color(alpha(t.border, 0.7))
+                  .children(opts.map((opt, oi) => {
+                    const sel = String(f.value) === String(opt);
+                    return h_flex().id(`cfg-${f.key}-${oi}`).px(7).py(4).gap(6).items_center().rounded(5).cursor_pointer()
+                      .bg(sel ? alpha(t.accent, 0.2) : t.raised)
+                      .border(1).border_color(sel ? t.accent : alpha(t.border, 0.6))
+                      .hover((s) => s.bg(sel ? alpha(t.accent, 0.26) : t.hover).border_color(t.accent))
+                      .on_click((_e, nextCx) => { if (!sel) applyAgentConfigPatch(view, insp, f.key, opt, nextCx); })
+                      .child(sel ? uiIcon('check', 11, t.accent) : div().size(11).flex_shrink(0))
+                      .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(sel ? t.foreground : t.muted).child(String(opt)));
+                  }))
+              ));
+          }
           return v_flex().gap(4)
             .child(h_flex().gap(6).items_center()
               .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.muted).child(f.label))
               .when(Boolean(f.value), (e) => e.child(div().max_w(160).truncate().text_size(9.5).text_color(t.accent).child(String(f.value)))))
-            .child(isModel
-              ? v_flex().gap(2).children((f.options || []).map((opt, oi) => {
-                  const sel = String(f.value) === String(opt);
-                  return h_flex().id(`cfg-${f.key}-${oi}`).px(7).py(4).gap(6).items_center().rounded(5).cursor_pointer()
-                    .bg(sel ? alpha(t.accent, 0.2) : t.raised)
-                    .border(1).border_color(sel ? t.accent : alpha(t.border, 0.6))
-                    .hover((s) => s.bg(sel ? alpha(t.accent, 0.26) : t.hover).border_color(t.accent))
-                    .on_click((_e, nextCx) => { if (!sel) applyAgentConfigPatch(view, insp, f.key, opt, nextCx); })
-                    .child(div().w(10).text_size(10).text_color(t.accent).child(sel ? '✓' : ''))
-                    .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(sel ? t.foreground : t.muted).child(String(opt)));
-                }))
-              : h_flex().gap(4).flex_wrap().children((f.options || []).map((opt, oi) => {
-                  const sel = String(f.value) === String(opt);
-                  return h_flex().id(`cfg-${f.key}-${oi}`).px(7).py(3).rounded(5).cursor_pointer()
-                    .bg(sel ? alpha(t.accent, 0.22) : t.raised)
-                    .border(1).border_color(sel ? t.accent : alpha(t.border, 0.7))
-                    .text_size(10).font_medium().text_color(sel ? t.accent : t.muted)
-                    .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-                    .on_click((_e, nextCx) => { if (!sel) applyAgentConfigPatch(view, insp, f.key, opt, nextCx); })
-                    .child(String(opt));
-                })));
+            .child(h_flex().gap(4).flex_wrap().children(opts.map((opt, oi) => {
+              const sel = String(f.value) === String(opt);
+              return h_flex().id(`cfg-${f.key}-${oi}`).h(24).px(7).items_center().rounded(6).cursor_pointer()
+                .bg(sel ? alpha(t.accent, 0.22) : t.raised)
+                .border(1).border_color(sel ? t.accent : alpha(t.border, 0.7))
+                .text_size(10).font_medium().text_color(sel ? t.accent : t.muted)
+                .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+                .on_click((_e, nextCx) => { if (!sel) applyAgentConfigPatch(view, insp, f.key, opt, nextCx); })
+                .child(String(opt));
+            })));
         }))
     ));
 };

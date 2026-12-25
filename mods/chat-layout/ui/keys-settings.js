@@ -1,12 +1,12 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, readTextFile, setShared, writeTextFile } from 'herdr';
-import { alpha } from '../lib/format.js';
+import { alpha, semanticTokens } from '../lib/format.js';
 import {
   SHORTCUT_DEFS, defaultShortcutMap, formatKeystroke, isBareModifierKey,
   normalizeKeystroke, parseChordList, readKeysState, saveChatShortcutsCAS,
 } from '../lib/shortcuts.js';
-import { badge } from './primitives.js';
+import { badge, uiIcon } from './primitives.js';
 
 const keyDeps = () => ({ appHome, checking, readTextFile, setShared, writeTextFile });
 
@@ -77,17 +77,19 @@ export const initKeySettings = (view, cx, { InputState, checking }) => {
 };
 
 export const renderKeysSettings = ({ view, t }) => {
+  const sem = semanticTokens(t);
   const map = view.shortcutMap || defaultShortcutMap();
   const defaults = defaultShortcutMap();
 
-  const smallBtn = (id, label, onClick, active = false) =>
-    h_flex().id(id).h(24).px(7).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+  const smallBtn = (id, label, onClick, active = false, iconName = null) =>
+    h_flex().id(id).h(24).px(label ? 7 : 6).gap(4).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(active ? alpha(t.accent, 0.2) : t.raised)
       .border(1).border_color(active ? t.accent : t.border)
       .text_size(10).font_medium().text_color(active ? t.accent : t.muted)
       .hover((st) => st.bg(active ? alpha(t.accent, 0.28) : t.hover).text_color(t.foreground))
       .on_click(onClick)
-      .child(label);
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, active ? t.accent : t.muted)))
+      .when(Boolean(label), (e) => e.child(label));
 
   const root = v_flex().id('sw-keys-root').flex_1().min_h(0).w_full()
     .when(Boolean(view.keyFocus), (e) => e.track_focus(view.keyFocus))
@@ -120,13 +122,13 @@ export const renderKeysSettings = ({ view, t }) => {
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child('keys.json (layout:chat) · 즉시 적용'))
       .child(smallBtn('keys-reset-all', '기본값 복원', (_e, cx) => {
         applyMapUpdate(view, defaultShortcutMap(), '모든 단축키가 기본값으로 복원되었습니다.', cx);
-      })))
+      }, false, 'rotate')))
     .when(Boolean(view.keysMsg), (e) => e.child(
-      div().mx(10).mt(8).px(9).py(5).rounded(6)
-        .bg(view.keysMsg.kind === 'error' ? alpha(t.blocked, 0.16) : alpha(t.accent, 0.12))
-        .border(1).border_color(view.keysMsg.kind === 'error' ? t.blocked : alpha(t.accent, 0.35))
-        .text_size(10.5).text_color(view.keysMsg.kind === 'error' ? t.blocked : t.foreground)
-        .child(view.keysMsg.text)
+      h_flex().mx(10).mt(8).px(9).py(5).gap(5).items_center().rounded(6)
+        .bg(view.keysMsg.kind === 'error' ? alpha(sem.blocked, 0.16) : alpha(t.accent, 0.12))
+        .border(1).border_color(view.keysMsg.kind === 'error' ? sem.blocked : alpha(t.accent, 0.35))
+        .child(uiIcon(view.keysMsg.kind === 'error' ? 'alert' : (view.keysMsg.kind === 'ok' ? 'check' : 'info'), 11, view.keysMsg.kind === 'error' ? sem.blocked : (view.keysMsg.kind === 'ok' ? sem.done : t.accent)))
+        .child(div().flex_1().min_w(0).text_size(10.5).text_color(view.keysMsg.kind === 'error' ? sem.blocked : t.foreground).child(view.keysMsg.text))
     ))
     .child(v_flex().id('sw-keys-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(6)
       .children(SHORTCUT_DEFS.map((def) => {
@@ -144,20 +146,24 @@ export const renderKeysSettings = ({ view, t }) => {
               view.recordingAction = isRec ? null : def.id;
               if (!isRec) view.keyFocus?.focus?.();
               cx.notify();
-            }, isRec))
-            .child(smallBtn(`key-ed-${def.id}`, '✎', (_e, cx) => {
+            }, isRec, isRec ? 'x' : 'circle'))
+            .child(smallBtn(`key-ed-${def.id}`, '', (_e, cx) => {
               view.recordingAction = null;
               view.editingAction = isEdit ? null : def.id;
-              if (!isEdit) view.keyEditInput?.set_value?.(chords.join(', '));
+              if (!isEdit) {
+                view.keyEditInput?.set_value?.(chords.join(', '));
+                view.keyEditInput?.focus?.();
+                cx?.timer?.after?.(20, () => view.keyEditInput?.focus?.());
+              }
               cx.notify();
-            }, isEdit))
-            .when(changed, (e) => e.child(smallBtn(`key-rs-${def.id}`, '↺', (_e, cx) => {
+            }, isEdit, 'pencil'))
+            .when(changed, (e) => e.child(smallBtn(`key-rs-${def.id}`, '', (_e, cx) => {
               const next = { ...map, [def.id]: [...(defaults[def.id] || [])] };
               applyMapUpdate(view, next, `${def.label}: 기본값 복원됨`, cx);
-            }))))
+            }, false, 'rotate'))))
           .child(h_flex().gap(4).flex_wrap().items_center()
             .when(chords.length > 0, (e) => e.children(chords.map((c) => badge(formatKeystroke(c), t, isRec))))
-            .when(chords.length === 0, (e) => e.child(div().text_size(10).text_color(t.dim).child('미지정'))))
+            .when(chords.length === 0, (e) => e.child(div().text_size(10).text_color(sem.subtleText).child('미지정'))))
           .when(isRec, (e) => e.child(
             div().text_size(10).text_color(t.accent).child('원하는 키 조합을 누르세요… (Esc 취소 · Backspace 해제)')
           ))
@@ -172,11 +178,11 @@ export const renderKeysSettings = ({ view, t }) => {
                 }
                 const next = { ...map, [def.id]: parsed };
                 applyMapUpdate(view, next, `${def.label} 저장됨 · 즉시 적용`, cx);
-              }, true))
+              }, true, 'check'))
               .child(smallBtn(`key-cn-${def.id}`, '취소', (_e, cx) => {
                 view.editingAction = null;
                 cx.notify();
-              }))
+              }, false, 'x'))
           ));
       })));
 };

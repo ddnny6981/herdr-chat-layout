@@ -31,11 +31,12 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
   const entries = buildTopQuickEntries({ doriTarget, pinnedRows, machineGroups, activeTarget, doriSelected });
   if (entries.length === 0) return null;
 
-  return h_flex().id('top-quick-strip').flex_1().min_w(0).overflow_hidden().items_center().gap(6)
+  return h_flex().id('top-quick-strip').flex_1().min_w(0).h(32).overflow_x_scroll().items_center().gap(6)
     .children(entries.map((e) => {
       const isDori = e.kind === 'dori';
       const baseBg = e.active ? t.selected : (isDori ? alpha(t.accent, 0.12) : t.surface);
       const baseBd = e.active ? t.accent : (isDori ? alpha(t.accent, 0.45) : t.border);
+      const cleanLabel = isDori ? e.label : String(e.label || '').replace(/^#+\s*/, '');
       const onClick = (_ev, cx) => {
         if (isDori) { view?.selectItem?.(e.target, false, cx); return; }
         if (e.kind === 'space') {
@@ -47,20 +48,15 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
         }
         view?.selectItem?.(e.live, false, cx);
       };
-      return h_flex().id(e.id).h(26).px(6).gap(5).items_center().rounded(6).max_w(132).flex_shrink(0)
+      return h_flex().id(e.id).h(26).px(8).gap(6).items_center().rounded(6).max_w(172).flex_shrink(0)
         .overflow_hidden().cursor_pointer().bg(baseBg).border(1).border_color(baseBd)
         .hover((st) => st.bg(e.active ? t.selected : t.hover).border_color(t.accent))
         .on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag)
         .on_click(onClick)
-        .when(isDori, (el) => el.child(botAvatar(e.avatarRel, 16, '✦', t)))
-        .when(!isDori, (el) => el
-          .child(h_flex().size(18).rounded(4).flex_shrink(0).items_center().justify_center()
-            .bg(e.active ? alpha(t.accent, 0.24) : t.raised)
-            .text_size(9).font_semibold().text_color(e.active ? t.accent : t.foreground)
-            .child(e.monogram || '#'))
-          .child(dot(e.status, t)))
-        .child(div().min_w(0).truncate().text_size(10.5).font_medium()
-          .text_color(e.active || isDori ? t.foreground : t.muted).child(e.label))
+        .when(isDori, (el) => el.child(botAvatar(e.avatarRel, 16, '', t)))
+        .when(!isDori, (el) => el.child(dot(e.status, t)))
+        .child(div().min_w(0).truncate().text_size(11).font_medium()
+          .text_color(e.active || isDori ? t.foreground : t.muted).child(cleanLabel))
         .when(isDori && e.status === 'working', (el) => el.child(dot('working', t)));
     }));
 };

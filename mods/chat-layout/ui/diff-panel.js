@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { Scrollbar, h_flex, v_flex } from 'gpui-base';
 import { diffLineWidth, filterDiffFiles, parseDiffLines, summarizeDiffStats } from '../lib/diff-parse.js';
-import { alpha } from '../lib/format.js';
+import { alpha, semanticTokens } from '../lib/format.js';
 import { probeWorkspaceDiff } from '../providers/tui-probes.js';
 import { badge, reloadBtn } from './primitives.js';
 
@@ -40,13 +40,14 @@ const loadDiff = (view, insp, filePath, cx, force = false) => {
   return st;
 };
 
-const diffStatusColor = (status, t) => {
-  if (status === 'D') return t.blocked;
-  if (status === 'A' || status === '??') return t.done || t.accent;
-  return t.working || t.accent;
+const diffStatusColor = (status, sem) => {
+  if (status === 'D') return sem.blocked;
+  if (status === 'A' || status === '??') return sem.done;
+  return sem.working;
 };
 
 export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
+  const sem = semanticTokens(t);
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
   const machine = insp?.machine || null;
   const key = `${machine || ''}|${cwd}`;
@@ -73,37 +74,37 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
     .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
       .when(Boolean(data?.branch), (e) => e.child(badge(data.branch, t, true)))
       .child(badge(`${stats.count} files`, t, false))
-      .when(stats.additions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(t.done || t.accent).child(`+${stats.additions}`)))
-      .when(stats.deletions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(t.blocked).child(`-${stats.deletions}`)))
+      .when(stats.additions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(sem.done).child(`+${stats.additions}`)))
+      .when(stats.deletions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(sem.blocked).child(`-${stats.deletions}`)))
       .child(div().flex_1())
       .child(reloadBtn('rs-diff-reload', st.loading, t, (_e, nextCx) => { loadDiff(view, insp, st.selected, nextCx, true); nextCx.notify(); })))
     .when(st.loading && !data, (e) => e.child(
       div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('변경 사항을 확인하는 중…')
     ))
     .when(Boolean(st.error), (e) => e.child(
-      div().p(10).rounded(7).bg(alpha(t.blocked, 0.14)).border(1).border_color(t.blocked).text_size(11).text_color(t.blocked).child(st.error)
+      div().p(10).rounded(7).bg(alpha(sem.blocked, 0.14)).border(1).border_color(sem.blocked).text_size(11).text_color(sem.blocked).child(st.error)
     ))
     .when(data && !data.isRepo, (e) => e.child(
-      div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('Git 저장소가 아닌 작업 디렉터리입니다.')
+      div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText).child('Git 저장소가 아닌 작업 디렉터리입니다.')
     ))
     .when(data?.isRepo && allFiles.length === 0, (e) => e.child(
-      div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.dim).child('커밋되지 않은 변경 사항이 없습니다.')
+      div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText).child('커밋되지 않은 변경 사항이 없습니다.')
     ))
     .when(files.length > 0, (e) => e.child(
       v_flex().id('rs-diff-files').w_full().min_w(0).max_h(160).overflow_y_scrollbar().gap(2).p(4)
         .rounded(7).bg(t.surface).border(1).border_color(t.border)
         .children(files.map((f, i) => {
           const active = f.path === (st.selected || data?.selectedPath);
-          const sc = diffStatusColor(f.status, t);
+          const sc = diffStatusColor(f.status, sem);
           return h_flex().id(`rs-df-${i}`).w_full().min_w(0).px(6).py(3).gap(5).items_center().rounded(5).cursor_pointer()
             .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
             .hover((s) => s.bg(active ? t.selected : t.hover))
             .on_click((_ev, nextCx) => { loadDiff(view, insp, f.path, nextCx, true); nextCx.notify(); })
             .child(div().w(16).flex_shrink(0).text_size(9.5).font_semibold().text_color(sc).child(f.status))
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(active ? t.foreground : t.muted).child(f.path))
-            .when(f.staged, (x) => x.child(div().flex_shrink(0).text_size(8.5).text_color(t.accent).child('S')))
-            .when(f.additions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(t.done || t.accent).child(`+${f.additions}`)))
-            .when(f.deletions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(t.blocked).child(`-${f.deletions}`)));
+            .when(f.staged, (x) => x.child(div().flex_shrink(0).text_size(8.5).text_color(sem.info).child('S')))
+            .when(f.additions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(sem.done).child(`+${f.additions}`)))
+            .when(f.deletions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(sem.blocked).child(`-${f.deletions}`)));
         }))
     ))
     .when(parsed.lines.length > 0, (e) => e.child(
@@ -114,14 +115,14 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
         .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().px(6).pt(6).pb(14)
           .child(v_flex().w(lineW).min_w_full().flex_shrink(0).gap(1)
             .children(parsed.lines.map((ln) => {
-              const bg = ln.kind === 'add' ? alpha(t.done || '#9ece6a', 0.14)
-                : ln.kind === 'del' ? alpha(t.blocked || '#f7768e', 0.14)
-                : ln.kind === 'hunk' ? alpha(t.accent, 0.12)
+              const bg = ln.kind === 'add' ? alpha(sem.done, sem.dark ? 0.14 : 0.12)
+                : ln.kind === 'del' ? alpha(sem.blocked, sem.dark ? 0.14 : 0.12)
+                : ln.kind === 'hunk' ? alpha(sem.info, sem.dark ? 0.14 : 0.10)
                 : '#00000000';
-              const fg = ln.kind === 'add' ? (t.done || t.foreground)
-                : ln.kind === 'del' ? (t.blocked || t.foreground)
-                : ln.kind === 'hunk' ? t.accent
-                : ln.kind === 'meta' ? t.dim
+              const fg = ln.kind === 'add' ? sem.done
+                : ln.kind === 'del' ? sem.blocked
+                : ln.kind === 'hunk' ? sem.info
+                : ln.kind === 'meta' ? sem.subtleText
                 : t.foreground;
               return div().w_full().px(4).whitespace_nowrap().bg(bg).text_size(10.5).text_color(fg).child(ln.text || ' ');
             }))))

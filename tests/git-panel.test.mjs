@@ -13,6 +13,12 @@ import {
   parseGitHubRepoSlug,
   summarizeGitOverview,
 } from '../mods/chat-layout/lib/git-state.js';
+import {
+  buildCommitLabels,
+  formatAheadBehind,
+  gitLaneColors,
+} from '../mods/chat-layout/lib/git-graph-labels.js';
+import { relativeLuminance } from '../mods/chat-layout/lib/theme-tokens.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROBE_PATH = path.join(__dirname, '..', 'mods', 'chat-layout', 'providers', 'git_probe.py');
@@ -112,4 +118,34 @@ test('git_probe.py extracts commit graph, branch, worktrees, and commit stat det
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('gitLaneColors uses semantic light/dark contrast, buildCommitLabels strips raw tag emoji, and formatAheadBehind omits zeros', () => {
+  const lightTheme = { background: '#faf8f5', foreground: '#1f2328', accent: '#0969da' };
+  const lightLanes = gitLaneColors(lightTheme);
+  assert.ok(lightLanes.length >= 6);
+  for (const hex of lightLanes) {
+    const l1 = relativeLuminance(lightTheme.background);
+    const l2 = relativeLuminance(hex);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    assert.ok(ratio >= 4.5, `Light lane color ${hex} contrast ratio ${ratio.toFixed(2)} < 4.5`);
+  }
+
+  const labels = buildCommitLabels({
+    hash: 'abc1234',
+    refItems: [
+      { kind: 'branch', name: 'main', head: true },
+      { kind: 'remote', name: 'origin/main', head: false },
+      { kind: 'tag', name: 'v0.1.0', head: false },
+    ],
+  });
+  const tagLabel = labels.find((l) => l.kind === 'tag');
+  assert.ok(tagLabel);
+  assert.equal(tagLabel.parts[0].text, 'v0.1.0');
+  assert.equal(tagLabel.parts[0].text.includes('🏷'), false);
+
+  assert.equal(formatAheadBehind(7, 0), '↑7');
+  assert.equal(formatAheadBehind(0, 3), '↓3');
+  assert.equal(formatAheadBehind(2, 4), '↑2 ↓4');
+  assert.equal(formatAheadBehind(0, 0), '');
 });

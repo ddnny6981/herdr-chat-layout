@@ -1,3 +1,5 @@
+import { semanticTokens } from './theme-tokens.js';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad2 = (n) => String(n).padStart(2, '0');
 const fitLabel = (s, max = 22) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
@@ -9,20 +11,10 @@ export const GIT_GRAPH_DEFAULTS = Object.freeze({
   showTags: true,
 });
 
-export const gitLaneColors = (t) => [
-  t.ansi4 || t.accent,
-  t.ansi2 || t.done || '#9ece6a',
-  t.ansi5 || '#bb9af7',
-  t.ansi3 || t.working || '#e0af68',
-  t.ansi6 || '#7dcfff',
-  t.ansi1 || t.blocked || '#f7768e',
-  t.ansi12 || t.accent,
-  t.ansi10 || '#73daca',
-  t.ansi13 || '#c0caf5',
-  t.ansi11 || '#ff9e64',
-  t.ansi14 || '#2ac3de',
-  t.ansi9 || '#f7768e',
-];
+export const gitLaneColors = (t) => semanticTokens(t).laneColors;
+
+export const formatAheadBehind = (ahead = 0, behind = 0) =>
+  [ahead > 0 ? `↑${ahead}` : '', behind > 0 ? `↓${behind}` : ''].filter(Boolean).join(' ');
 
 export const formatGitAgo = (unixSec, fallbackDate = '') => {
   if (!Number.isFinite(unixSec) || unixSec <= 0) return fallbackDate || '';
@@ -93,7 +85,7 @@ export const buildCommitLabels = (commit, { showRemotes = true, showTags = true 
   if (showTags) {
     for (const ref of items) {
       if (ref.kind === 'tag') {
-        labels.push({ kind: 'tag', head: false, tagName: ref.name, parts: [{ kind: 'tag', name: ref.name, text: `🏷 ${fitLabel(ref.name, 18)}` }] });
+        labels.push({ kind: 'tag', head: false, tagName: ref.name, parts: [{ kind: 'tag', name: ref.name, text: fitLabel(ref.name, 18) }] });
       }
     }
   }

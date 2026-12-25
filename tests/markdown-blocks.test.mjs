@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   MAX_CODE_LINES, MAX_TABLE_CELLS_PER_MSG, MAX_TABLE_ROWS, codeBlockWidth, computeColumnWidths, computeUserBubbleMaxWidth, displayWidth,
-  parseRenderedBlocks, splitMarkdownBlocks, splitTableCells, tableTotalWidth, wrapLongTokens, wrapMarkdownProse,
+  fitColumnWidths, parseRenderedBlocks, splitMarkdownBlocks, splitTableCells, tableTotalWidth, wrapLongTokens, wrapMarkdownProse,
 } from '../mods/chat-layout/lib/markdown-blocks.js';
 
 test('splitTableCells handles escaped pipes and outer delimiters', () => {
@@ -125,4 +125,50 @@ test('parseRenderedBlocks enforces total cell budget across multiple tables and 
   assert.equal(totalShownCells, 162);
   assert.ok(totalShownCells <= MAX_TABLE_CELLS_PER_MSG + 42);
   assert.ok(blocks.some((b) => b.omittedRows > 0));
+});
+
+test('fitColumnWidths shrinks proportionally within availW with minColW water-filling', () => {
+  const shrunk = fitColumnWidths([72, 240, 240, 240], 400, 68);
+  assert.equal(shrunk.scrollable, false);
+  assert.equal(shrunk.totalW, 400);
+  assert.equal(shrunk.widths.length, 4);
+  assert.ok(shrunk.widths.every((w) => w >= 68));
+  assert.equal(shrunk.widths[0], 68);
+  assert.equal(tableTotalWidth(shrunk.widths), 400);
+
+  const even = fitColumnWidths([180, 180, 180, 180], 480, 68);
+  assert.equal(even.scrollable, false);
+  assert.deepEqual(even.widths, [120, 120, 120, 120]);
+  assert.equal(even.totalW, 480);
+});
+
+test('fitColumnWidths expands narrow tables cleanly and scrolls only when cols * minColW > availW', () => {
+  const expanded = fitColumnWidths([80, 120], 500, 68);
+  assert.equal(expanded.scrollable, false);
+  assert.deepEqual(expanded.widths, [200, 300]);
+  assert.equal(expanded.totalW, 500);
+
+  const exact = fitColumnWidths([100, 150], 250, 68);
+  assert.equal(exact.scrollable, false);
+  assert.deepEqual(exact.widths, [100, 150]);
+  assert.equal(exact.totalW, 250);
+
+  const wide = fitColumnWidths([100, 120, 110, 130, 100, 90], 360, 68);
+  assert.equal(wide.scrollable, true);
+  assert.equal(wide.widths.length, 6);
+  assert.equal(wide.totalW, 650);
+
+  assert.deepEqual(fitColumnWidths([], 400), { widths: [], totalW: 0, scrollable: false });
+  assert.deepEqual(fitColumnWidths([90, 110], 0), { widths: [90, 110], totalW: 200, scrollable: false });
+});
+
+test('parseRenderedBlocks stores full rawMarkdown including omitted rows for table copy', () => {
+  const rows = Array.from({ length: MAX_TABLE_ROWS + 3 }, (_, i) => `| item_${i} | val\\|${i} |`);
+  const md = `| Name | Value |\n| :--- | ---: |\n${rows.join('\n')}`;
+  const [tbl] = parseRenderedBlocks(md);
+  assert.equal(tbl.type, 'table');
+  assert.equal(tbl.omittedRows, 3);
+  assert.ok(tbl.rawMarkdown.includes(`item_${MAX_TABLE_ROWS + 2}`));
+  assert.ok(tbl.rawMarkdown.includes('val\\|0'));
+  assert.ok(!tbl.rawMarkdown.includes('\u200B'));
 });

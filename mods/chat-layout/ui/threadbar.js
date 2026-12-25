@@ -6,7 +6,7 @@ import { resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
-import { alpha, bareAddr } from '../lib/format.js';
+import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { detectProvider } from '../providers/index.js';
 import { badge, dot, headerDivider, icon, miniBtn, uiIcon, viewModeToggle } from './primitives.js';
@@ -14,6 +14,7 @@ import { openLauncherOverlay } from './launcher.js';
 
 export const renderThreadBar = (ctx) => {
   const { view, t, channel, activeTarget, tabItems, subItems, paneCountByTab } = ctx;
+  const sem = semanticTokens(t);
   const termProvider = detectProvider(activeTarget);
   const termMachine = resolveTargetMachine(activeTarget);
   const col = view.collapsed || (view.collapsed = new Map());
@@ -25,7 +26,7 @@ export const renderThreadBar = (ctx) => {
   const liveDraft = activeTarget?.address ? String(shared(DRAFTS_KEY)?.[activeTarget.address] || '').trim() : '';
   const draftPreview = liveDraft.replace(/\s+/g, ' ').slice(0, 28) + (liveDraft.length > 28 ? '…' : '');
 
-  return h_flex().size_full().min_w(0).px(10).gap(5).items_center().bg(t.chrome)
+  return h_flex().w_full().h(40).min_w(0).px(10).gap(5).items_center().bg(t.chrome)
     .border_b(1).border_color(t.border).text_color(t.foreground).overflow_hidden()
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .child(h_flex().id('th-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
@@ -55,40 +56,45 @@ export const renderThreadBar = (ctx) => {
           .child(div().max_w(110).truncate().text_size(11).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
           .child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(bareAddr(it.address)))
           .child(h_flex().id('th-close-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
-            .bg(cl ? alpha(t.blocked, 0.25) : '#00000000').text_color(cl ? t.blocked : t.dim)
-            .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+            .bg(cl ? alpha(sem.blocked, 0.25) : '#00000000').text_color(cl ? sem.blocked : t.dim)
+            .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
             .on_mouse_down('left', stop).on_mouse_up('left', stop)
             .on_click((_e, cx) => { cx.stop_propagation(); view.requestClose(ck, () => closeTabItem(it, paneCountByTab.get(it.tabId) || 1), cx); })
             .child(cl ? div().text_size(9.5).child('?') : uiIcon('x', 11, t.dim)));
       }))
       .when(subItems.length > 0, (e) => e.child(
-        h_flex().id('th-sub-toggle').h(24).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
+        h_flex().id('th-sub-toggle').h(26).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(!subsHidden ? t.accent : t.border)
           .bg(!subsHidden ? alpha(t.accent, 0.16) : t.raised)
           .text_size(10).font_semibold().text_color(!subsHidden ? t.accent : t.muted)
           .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, subsKey, true); cx.notify(); })
-          .child(`${subsHidden ? '▸' : '▾'} ↳ ${subItems.length}`)
+          .child(uiIcon(subsHidden ? 'chevron-right' : 'chevron-down', 10, !subsHidden ? t.accent : t.muted))
+          .child(uiIcon('bot', 10, !subsHidden ? t.accent : t.muted))
+          .child(String(subItems.length))
       ))
       .children(subsHidden ? [] : subItems.map((sub) => {
         const sel = activeTarget?.address === sub.address;
-        return h_flex().id('th-sub-chip-' + sub.address).h(24).flex_shrink(0).px(6).gap(4).items_center().rounded(5).cursor_pointer()
+        return h_flex().id('th-sub-chip-' + sub.address).h(26).flex_shrink(0).px(6).gap(4).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(sel ? t.accent : t.border).bg(sel ? t.selected : t.raised)
           .on_click((_e, cx) => view.selectItem(sub, false, cx))
           .child(dot(sub.status, t))
           .child(div().max_w(100).truncate().text_size(10.5).text_color(sel ? t.foreground : t.muted).child(sub.name))
           .child(div().text_size(9).text_color(t.dim).child(bareAddr(sub.address)));
       }))
-      .child(h_flex().id('th-new-tab').h(24).w(24).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+      .child(h_flex().id('th-new-tab').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
         .border(1).border_color(t.border).bg(t.surface).text_color(t.muted)
         .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel)).child(uiIcon('plus', 12, t.muted))))
     .when(Boolean(liveDraft && activeTarget?.address), (e) => e.child(
-      h_flex().id('th-live-draft').h(24).flex_shrink(0).px(6).gap(4).items_center().rounded(6)
+      h_flex().id('th-live-draft').h(26).flex_shrink(0).px(6).gap(4).items_center().rounded(6)
         .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.5))
-        .child(div().max_w(130).truncate().text_size(10).text_color(t.foreground).child(`✎ ${draftPreview}`))
-        .child(div().id('th-draft-send').px(4).py(1).rounded(4).cursor_pointer().bg(t.solid).text_size(9.5).font_semibold().text_color(t.solid_foreground)
+        .child(uiIcon('pencil', 10, t.accent))
+        .child(div().max_w(130).truncate().text_size(10).text_color(t.foreground).child(draftPreview))
+        .child(h_flex().id('th-draft-send').h(18).px(5).rounded(4).items_center().justify_center().cursor_pointer().bg(t.solid).text_size(9.5).font_semibold().text_color(t.solid_foreground)
           .on_click((_e, cx) => { cx.stop_propagation(); const txt = liveDraft; removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); cx.spawn(async () => { const r = await sendWithForceRetry(hc, activeTarget.address, txt, { status: activeTarget.status }); if (r.code !== 0) notify({ title: '전송 실패', body: (r.stderr || r.stdout || '').trim(), level: 'error' }); }); }).child('전송'))
-        .child(div().id('th-draft-clear').px(3).rounded(4).cursor_pointer().text_size(9.5).text_color(t.muted)
-          .on_click((_e, cx) => { cx.stop_propagation(); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); }).child('✕'))
+        .child(h_flex().id('th-draft-clear').size(18).rounded(4).items_center().justify_center().cursor_pointer()
+          .hover((st) => st.bg(t.hover))
+          .on_click((_e, cx) => { cx.stop_propagation(); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); })
+          .child(uiIcon('x', 10, t.muted)))
     ))
     .when(Boolean(activeTarget?.address && termProvider !== 'generic'), (e) => e.child(
       miniBtn('th-slash-btn', '/', true, t, () => openOverlay({
@@ -106,21 +112,22 @@ export const renderThreadBar = (ctx) => {
 
 export const renderPaneHeader = (ctx) => {
   const { view, t, allPanes } = ctx;
+  const sem = semanticTokens(t);
   const p = allPanes.find((x) => x.pane === props().pane);
   const paneCloseKey = `pane-close-${p?.pane || 'x'}`;
   const paneClosing = view.isConfirming(paneCloseKey);
-  return h_flex().size_full().px(10).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_color(t.foreground).text_size(11)
+  return h_flex().size_full().min_w(0).px(10).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_color(t.foreground).text_size(11)
     .child(icon(p?.program, t, 22))
-    .child(div().font_semibold().child(p?.name || p?.program?.name || 'Terminal'))
+    .child(div().min_w(0).truncate().font_semibold().child(p?.name || p?.program?.name || 'Terminal'))
     .when(Boolean(p?.terminal), (e) => e.child(badge(p.terminal, t, false)))
-    .when(Boolean(p?.branch), (e) => e.child(div().text_size(10).text_color(t.muted).truncate().child(p.branch)))
-    .child(div().flex_1())
+    .when(Boolean(p?.branch), (e) => e.child(div().min_w(0).truncate().text_size(10).text_color(t.muted).child(p.branch)))
+    .child(div().flex_1().min_w(4))
     .child(dot(p?.status, t))
     .when(Boolean(p?.pane), (e) => e.child(
-      div().id('close-pane-' + p.pane).px(5).py(1).rounded(4).cursor_pointer().text_size(10)
-        .bg(paneClosing ? alpha(t.blocked, 0.25) : '#00000000').text_color(paneClosing ? t.blocked : t.dim)
-        .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+      h_flex().id('close-pane-' + p.pane).h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+        .bg(paneClosing ? alpha(sem.blocked, 0.25) : '#00000000').text_color(paneClosing ? sem.blocked : t.dim)
+        .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
         .on_click((_e, cx) => { cx.stop_propagation(); view.requestClose(paneCloseKey, () => run('pane.close', { pane: p.pane }), cx); })
-        .child(paneClosing ? '닫기?' : '✕')
+        .child(paneClosing ? div().text_size(10).child('닫기?') : uiIcon('x', 11, t.dim))
     ));
 };

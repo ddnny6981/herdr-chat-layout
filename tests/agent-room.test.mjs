@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   buildAgentRoomSummary,
   buildRoomMentionChips,
+  formatRoomMentionDraft,
   formatRoomPostPayload,
   normalizeAgentBusMessages,
   normalizeAgentRegistry,
@@ -47,6 +48,14 @@ test('agent-room normalizes registry, hop guard, icons, mentions, and room paylo
   assert.equal(sum.agents.length, 1);
   assert.equal(sum.messages.length, 1);
   assert.equal(formatRoomPostPayload({ roomId: 'agent-hub', mentions: ['grok-bot'], text: 'Check status' }), '[AgentRoom | agent-hub]\n@grok-bot Check status');
+  assert.equal(formatRoomPostPayload({ roomId: 'agent-hub', mentions: ['all'], text: '' }), '');
+});
+
+test('formatRoomMentionDraft preserves room routing header before message text is typed', () => {
+  assert.equal(formatRoomMentionDraft('agent-hub', 'all'), '[AgentRoom | agent-hub]\n@all ');
+  assert.equal(formatRoomMentionDraft('agent-hub', '@grok-bot'), '[AgentRoom | agent-hub]\n@grok-bot ');
+  assert.equal(formatRoomMentionDraft('  shared-room ', '  muse-agent '), '[AgentRoom | shared-room]\n@muse-agent ');
+  assert.equal(formatRoomMentionDraft('', ''), '[AgentRoom | default]\n@all ');
 });
 
 test('concatenated dori_rooms.py + dori_probe.py reads agents.json, kill-switch state, and agent-bus.jsonl', () => {

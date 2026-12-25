@@ -1,11 +1,12 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { run, setShared, shared } from 'herdr';
+import { run, setShared, settings, shared } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterTodoItems } from '../lib/artifact-state.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
+import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
 import { renderConfigPanel } from './config-panel.js';
@@ -19,15 +20,52 @@ import { renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
 import { uiIcon } from './primitives.js';
 
+const SEARCH_PLACEHOLDERS = {
+  overview: '홈 검색… (설정 · Todo · 워커 · Git · 아티팩트)',
+  artifacts: '아티팩트 검색… (파일명 · 문서 · 이미지)',
+  todos: 'Todo 검색… (제목 · 상태)',
+  subagents: '서브에이전트 검색… (이름 · 모델 · 주소)',
+  dag: 'DAG · 보드 · 라이브러리 검색…',
+  diff: 'Diff 검색… (경로 · staged · unstaged)',
+  git: 'Git 검색… (커밋 · 브랜치 · PR · 이슈)',
+  config: '설정 항목 검색…',
+  slack: 'Slack 스레드 · 메시지 검색…',
+  rooms: '룸 · 에이전트 검색…',
+};
+
+const getTabSearchInput = (view, tab) => {
+  if (!view._InputState) return view.artifactSearchInput || null;
+  const map = view._searchInputs || (view._searchInputs = new Map());
+  let inp = map.get(tab);
+  if (!inp) {
+    inp = view._InputState.new({ placeholder: SEARCH_PLACEHOLDERS[tab] || '검색…' });
+    inp.on('change', (_e, nextCx) => {
+      if (view._syncingSearchInput) return;
+      view.artifactQuery = inp.value();
+      nextCx.notify();
+    });
+    map.set(tab, inp);
+  }
+  if (view._lastSearchTab !== tab) {
+    view._lastSearchTab = tab;
+    const curVal = String(view.artifactQuery || '');
+    if (inp.value?.() !== curVal) {
+      view._syncingSearchInput = true;
+      try { inp.set_value?.(curVal); } finally { view._syncingSearchInput = false; }
+    }
+  }
+  view.artifactSearchInput = inp;
+  return inp;
+};
+
 export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checking }) => {
   view.artifactListScroll = ScrollHandle.new();
   view.artifactQuery = '';
   view.artifactKindFilter = 'all';
-  view.artifactSearchInput = InputState.new({ placeholder: '검색… (홈 · 메시지 · 아티팩트 · 설정)' });
-  view.artifactSearchInput.on('change', (_e, cx) => {
-    view.artifactQuery = view.artifactSearchInput.value();
-    cx.notify();
-  });
+  view.sideSearchOpen = null;
+  view._InputState = InputState;
+  view._searchInputs = new Map();
+  view.artifactSearchInput = getTabSearchInput(view, DEFAULT_SIDEBAR_TAB);
   if (!checking()) {
     if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
     view.startArtifactSync(cx);
@@ -76,14 +114,19 @@ export const renderRightSidebar = (ctx) => {
       ? `DAG ${dagActiveCount}`
       : (swLive > 0 ? `DAG·Sw ${swLive}` : (dagRunTotal > 0 ? `DAG ${dagRunTotal}` : 'DAG')));
 
+  const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id;
-    return h_flex().id(`rs-tab-${id}`).h(26).px(5).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+    return h_flex().id(`rs-tab-${id}`).h(26).px(6).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(on ? t.selected : '#00000000')
       .border(1).border_color(on ? t.accent : '#00000000')
       .text_size(9.5).font_semibold().text_color(on ? t.foreground : t.muted)
       .hover((st) => st.bg(on ? t.selected : t.hover))
-      .on_click((_e, nextCx) => { setShared(SIDEBAR_PANEL_KEY, id); nextCx.notify(); })
+      .on_click((_e, nextCx) => {
+        if (!searching) view.sideSearchOpen = null;
+        setShared(SIDEBAR_PANEL_KEY, id);
+        nextCx.notify();
+      })
       .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.accent : t.muted)))
       .when(Boolean(label), (e) => e.child(label));
   };
@@ -102,50 +145,84 @@ export const renderRightSidebar = (ctx) => {
   const doriState = isDori
     ? buildDoriSlackPanelState({ turns: shared(DORI_FEED_KEY)?.turns || [], query: q, labelFn: formatDoriSourceLabel })
     : null;
-  const hasArtFilter = activeTab === 'artifacts' || (!isDori && activeTab === 'overview');
-  const tabBar = h_flex().w_full().min_w(0).overflow_hidden().h(36).flex_shrink(0).px(6).gap(2).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+  const hasArtFilter = activeTab === 'artifacts';
+  const defaultSearchOpen = activeTab === 'artifacts' || activeTab === 'slack';
+  const searchOpen = Boolean(searching || (view.sideSearchOpen != null ? view.sideSearchOpen : defaultSearchOpen));
+  const activeSearchInput = searchOpen ? getTabSearchInput(view, activeTab) : null;
+
+  const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(2).items_center()
     .child(tabBtn('overview', '홈', 'panel'))
     .when(isDori, (e) => e
-      .child(tabBtn('slack', searching ? `Slack ${doriState.messages.length}` : `Slack ${doriState.allThreadCount}`, 'message'))
+      .child(tabBtn('slack', cntTab('Slack', searching ? doriState.messages.length : doriState.allThreadCount), 'message'))
       .child(tabBtn('rooms', '룸', 'bot'))
-      .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}` : `Art ${artCount}`, 'file-text')))
+      .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
-      .child(tabBtn('artifacts', searching || artFilter !== 'all' ? `Art ${artFiltered}` : `Art ${artCount}`, 'file-text'))
-      .child(tabBtn('todos', searching ? `Todo ${todoFiltered}` : `Todo ${todoTotal > 0 ? `${todoDone}/${todoTotal}` : '0'}`, 'list-checks'))
-      .child(tabBtn('subagents', searching ? `Sub ${subFiltered}` : `Sub ${subTotal}`, 'cpu'))
+      .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
+      .child(tabBtn('todos', searching ? cntTab('Todo', todoFiltered) : (todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo'), 'list-checks'))
+      .child(tabBtn('subagents', cntTab('Sub', searching ? subFiltered : subTotal), 'cpu'))
       .child(tabBtn('dag', dagLabel, 'sparkles'))
       .child(tabBtn('diff', 'Diff', 'code'))
       .child(tabBtn('git', 'Git', 'git-branch'))
-      .child(tabBtn('config', '', 'wrench')))
-    .child(div().flex_1())
-    .child(h_flex().id('rs-close').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+      .child(tabBtn('config', '설정', 'wrench')));
+
+  const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+    .child(tabsStrip)
+    .child(h_flex().id('rs-search-toggle').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+      .bg(searchOpen ? t.selected : '#00000000')
+      .border(1).border_color(searchOpen ? t.accent : '#00000000')
+      .hover((st) => st.bg(searchOpen ? t.selected : t.hover))
+      .on_click((_e, nextCx) => {
+        if (searchOpen) {
+          if (searching) {
+            view.artifactQuery = '';
+            view.artifactSearchInput?.set_value?.('');
+          }
+          view.sideSearchOpen = false;
+        } else {
+          view.sideSearchOpen = true;
+          getTabSearchInput(view, activeTab)?.focus?.();
+        }
+        nextCx.notify();
+      })
+      .child(uiIcon('search', 12, searchOpen ? t.accent : t.muted)))
+    .child(h_flex().id('rs-close').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => run('layout.hide', { id: 'artifact-pane' }))
       .child(uiIcon('x', 12, t.muted)));
 
-  const searchBar = view.artifactSearchInput
+  const searchBar = activeSearchInput
     ? h_flex().flex_shrink(0).px(10).py(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
         .child(h_flex().flex_1().min_w(0).h(26).px(7).gap(5).items_center().rounded(6)
           .bg(t.surface).border(1).border_color(searching || (hasArtFilter && artFilter !== 'all') ? t.accent : t.border)
           .child(uiIcon('search', 12, t.dim))
-          .child(Input.new(view.artifactSearchInput).flex_1().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000'))
+          .child(Input.new(activeSearchInput).flex_1().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000'))
           .when(searching, (x) => x.child(
             h_flex().id('rs-search-clear').px(3).rounded(4).items_center().justify_center().cursor_pointer().text_color(t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
-              .on_click((_ev, cx) => { view.artifactQuery = ''; view.artifactSearchInput?.set_value?.(''); cx.notify(); })
+              .on_click((_ev, nextCx) => { view.artifactQuery = ''; activeSearchInput.set_value?.(''); nextCx.notify(); })
               .child(uiIcon('x', 11, t.muted))
           )))
         .when(hasArtFilter, (x) => x
           .child(fPill('av-flt-all', '전체', 'all'))
-          .child(fPill('av-flt-doc', '', 'doc', 'file-text'))
-          .child(fPill('av-flt-img', '', 'image', 'image')))
+          .child(fPill('av-flt-doc', '문서', 'doc', 'file-text'))
+          .child(fPill('av-flt-img', '이미지', 'image', 'image')))
     : null;
 
+  const measureWidth = (sz, nextCx) => syncMeasuredWidth(view, 'rightSidebarWidth', sz?.width, settings()?.zoom, nextCx);
+
   if (activeTab === 'artifacts') {
-    return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
+    return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)
       .child(tabBar)
       .when(Boolean(searchBar), (e) => e.child(searchBar))
       .child(div().flex_1().min_h(0).w_full().child(renderArtifactViewer(ctx, true)));
+  }
+
+  if (!isDori && activeTab === 'git') {
+    return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)
+      .child(tabBar)
+      .when(Boolean(searchBar), (e) => e.child(searchBar))
+      .child(v_flex().flex_1().min_w(0).min_h(0).w_full().overflow_hidden().bg(t.background)
+        .child(renderGitPanel(view, insp, t, q, cx)));
   }
 
   const scrollId = `sb-${activeTab}-scroll`;
@@ -156,7 +233,7 @@ export const renderRightSidebar = (ctx) => {
     : activeTab === 'overview'
       ? (view.subSelectedWorker
         ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
-        : renderOverviewPanel(view, insp, artItems, artFilter, t, q, cx))
+        : renderOverviewPanel(view, insp, artItems, 'all', t, q, cx))
       : activeTab === 'todos' ? renderTodoPanel(insp, t, q)
       : activeTab === 'subagents'
         ? (view.subSelectedWorker
@@ -164,10 +241,9 @@ export const renderRightSidebar = (ctx) => {
           : renderSubagentsPanel(view, insp, t, q))
         : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
         : activeTab === 'diff' ? renderDiffPanel(view, insp, t, q, cx)
-        : activeTab === 'git' ? renderGitPanel(view, insp, t, q, cx)
         : renderConfigPanel(view, insp, t, q, cx);
 
-  return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
+  return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)
     .child(tabBar)
     .when(Boolean(searchBar), (e) => e.child(searchBar))
     .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().bg(t.background)

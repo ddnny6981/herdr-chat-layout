@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { filterDagNodes, layoutDagGraph2D, layoutDagWaves, mergeSupersetRuns, partitionDagRuns, projectSwarmAsDagRun, summarizeDagOverview } from '../mods/chat-layout/lib/dag-layout.js';
+import {
+  filterDagBoardTail, filterDagLibrary, filterDagNodes, formatDagDetail, layoutDagGraph2D,
+  layoutDagWaves, mergeSupersetRuns, partitionDagRuns, projectSwarmAsDagRun, summarizeDagOverview,
+} from '../mods/chat-layout/lib/dag-layout.js';
 
 const PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/dag_probe.py');
 const AGY_PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/agy_probe.py');
@@ -293,4 +296,67 @@ test('layoutDagWaves infers W0/W1/W2 stages and mergeSupersetRuns still projects
   ], liveSwarm);
   assert.equal(merged.length, 2);
   assert.equal(merged[0].kind, 'swarm');
+});
+
+test('dag_probe extracts summary dicts + 2000-char previewTruncated, and layoutDagGraph2D/formatDagDetail/filters work cleanly', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-dag-detail-'));
+  try {
+    const runsDir = path.join(tmp, '.omo', 'dags', 'runs');
+    fs.mkdirSync(runsDir, { recursive: true });
+    const longPayload = {
+      ok: true,
+      status: 'passed',
+      tests: { passed: 42, failed: 0, total: 42 },
+      files: ['a.js', 'b.js', 'c.js'],
+      details: 'x'.repeat(2400),
+    };
+    fs.writeFileSync(path.join(runsDir, 'detail-run.json'), JSON.stringify({
+      key: 'detail-run',
+      name: 'Detail Run',
+      nodes: {
+        'worker-long': { status: 'completed', wave: 1, result: longPayload },
+        'worker-short': { status: 'completed', wave: 1, result: { ok: false, error: 'boom' } },
+      },
+    }));
+    const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+    const out = JSON.parse(execFileSync('python3', ['-B', PROBE, tmp, 'list', ''], { env, encoding: 'utf8' }));
+    const longNode = out.runs[0].nodes.find((n) => n.id === 'worker-long');
+    const shortNode = out.runs[0].nodes.find((n) => n.id === 'worker-short');
+    assert.equal(longNode.preview.length, 2000);
+    assert.equal(longNode.previewTruncated, true);
+    assert.equal(longNode.summary.ok, true);
+    assert.equal(longNode.summary['tests.passed'], 42);
+    assert.equal(longNode.summary.files, 3);
+    assert.equal(shortNode.previewTruncated, false);
+    assert.equal(shortNode.summary.error, 'boom');
+
+    const detLong = formatDagDetail(longNode);
+    assert.equal(detLong.truncated, true);
+    assert.equal(detLong.isJson, true);
+    assert.ok(detLong.summaryPairs.some((p) => p.key === 'ok' && p.value === 'true'));
+    assert.ok(detLong.summaryPairs.some((p) => p.key === 'tests.passed' && p.value === '42'));
+
+    const detJsonFallback = formatDagDetail({ preview: '{"ok":true,"status":"green","files":["x","y"]}' });
+    assert.equal(detJsonFallback.isJson, true);
+    assert.ok(detJsonFallback.rawText.includes('\n'));
+    assert.ok(detJsonFallback.summaryPairs.some((p) => p.key === 'files' && p.value === '2 items'));
+
+    const wideGraph = layoutDagGraph2D([
+      { id: 'n1', status: 'completed', wave: 1 },
+      { id: 'n2', status: 'completed', wave: 1 },
+      { id: 'n3', status: 'completed', wave: 1 },
+      { id: 'n4', status: 'completed', wave: 1 },
+      { id: 'n5', status: 'completed', wave: 1 },
+    ], 600);
+    assert.equal(wideGraph.perRow, 4);
+    assert.equal(wideGraph.rows.length, 2);
+    assert.equal(wideGraph.rows[0].waveTotal, 5);
+
+    const tail = [{ sender: 'qa', channel: 'verify', text: 'All green' }, { sender: 'dev', text: 'Refactored API' }];
+    assert.equal(filterDagBoardTail(tail, 'api').length, 1);
+    const lib = [{ name: 'release-gate', description: 'Verify PR' }, { name: 'nightly', description: 'Sweep' }];
+    assert.deepEqual(filterDagLibrary(lib, 'verify').map((x) => x.name), ['release-gate']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

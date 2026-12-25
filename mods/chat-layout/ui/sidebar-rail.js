@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { run, setShared, settings, spaces } from 'herdr';
 import { TARGET_KEY, describeAgent } from '../lib/channels.js';
 import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
-import { alpha } from '../lib/format.js';
+import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 import { COMPACT_SIDEBAR_PX, effectiveSidebarWidth, isCompactSidebar } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay } from './launcher.js';
 import { botAvatar, dot, uiIcon } from './primitives.js';
@@ -20,17 +20,23 @@ const monogram = (name) => {
   return s.slice(0, 2).toUpperCase();
 };
 
+const railDot = (status, t) => {
+  const el = div().size(6).rounded(99).flex_shrink(0).bg(statusColor(status, t));
+  return (status === 'working' || status === 'blocked')
+    ? el.loop('opacity', { from: 0.35, to: 1, period: 1000 })
+    : el;
+};
+
 const iconTile = (id, label, active, status, t, onClick) =>
   div().id(id).relative().size(34).flex_shrink(0).rounded(8).cursor_pointer()
     .flex().items_center().justify_center()
     .bg(active ? t.selected : t.surface)
     .border(1).border_color(active ? t.accent : t.border)
-    .text_size(11).font_semibold().text_color(active ? t.foreground : t.muted)
     .hover((st) => st.bg(active ? t.selected : t.hover).border_color(t.accent))
     .when(typeof onClick === 'function', (e) => e.on_click(onClick))
-    .child(label)
+    .child(div().pb(3).text_size(11).font_semibold().text_color(active ? t.foreground : t.muted).child(label))
     .when(Boolean(status), (e) => e.child(
-      div().absolute().right(2).bottom(2).child(dot(status, t))
+      div().absolute().right(3).bottom(2).child(railDot(status, t))
     ));
 
 export const renderSidebarRail = (ctx) => {
@@ -38,6 +44,7 @@ export const renderSidebarRail = (ctx) => {
     view, t, channel, allMachineGroups = [], blockedAgents = [],
     doriTarget = null, doriSelected = false, chatAgents = [], paneMap, activeTarget = null,
   } = ctx;
+  const sem = semanticTokens(t);
 
   const tiles = [];
   const spIds = [];
@@ -64,19 +71,19 @@ export const renderSidebarRail = (ctx) => {
         cx.notify();
       }
     })
-    .child(v_flex().w_full().flex_shrink(0).py(8).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(h_flex().id('sidebar-expand-btn').size(30).rounded(7).items_center().justify_center().cursor_pointer()
+    .child(h_flex().w_full().h(40).flex_shrink(0).items_center().justify_center().border_b(1).border_color(t.border)
+      .child(h_flex().id('sidebar-expand-btn').size(28).rounded(6).items_center().justify_center().cursor_pointer()
         .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-        .on_click(() => run('layout.resize', { id: 'sidebar', px: 220 }))
-        .child(uiIcon('chevron-right', 13, t.muted)))
-      .child(h_flex().id('sidebar-rail-new').size(30).rounded(7).items_center().justify_center().cursor_pointer()
+        .on_click(() => run('layout.resize', { id: 'sidebar', px: 232 }))
+        .child(uiIcon('chevron-right', 13, t.muted))))
+    .child(v_flex().id('sidebar-rail-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full()
+      .overflow_y_scrollbar().items_center().gap(6).py(8)
+      .child(h_flex().id('sidebar-rail-new').size(34).flex_shrink(0).rounded(8).items_center().justify_center().cursor_pointer()
         .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
         .on_click(() => openLauncherOverlay(channel))
-        .child(uiIcon('plus', 13, t.muted))))
-    .child(v_flex().id('sidebar-rail-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full()
-      .overflow_y_scrollbar().items_center().gap(6).py(8)
+        .child(uiIcon('plus', 14, t.muted)))
       .when(Boolean(doriTarget), (e) => e.child(
         h_flex().id('rail-dori').size(34).flex_shrink(0).rounded(8).cursor_pointer()
           .items_center().justify_center()
@@ -84,18 +91,18 @@ export const renderSidebarRail = (ctx) => {
           .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
           .hover((st) => st.border_color(t.accent))
           .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
-          .child(botAvatar(doriTarget.avatarRel, 26, '✦', t))
+          .child(botAvatar(doriTarget.avatarRel, 26, '', t))
       ))
       .when(blockedAgents.length > 0, (e) => e.child(
-        h_flex().id('rail-blocked').size(34).flex_shrink(0).rounded(8).cursor_pointer()
+        h_flex().id('rail-blocked').size(34).flex_shrink(0).rounded(8).gap(2).cursor_pointer()
           .items_center().justify_center()
-          .bg(alpha(t.blocked, 0.22)).border(1).border_color(t.blocked)
-          .text_size(10.5).font_semibold().text_color(t.blocked)
+          .bg(alpha(sem.blocked, 0.2)).border(1).border_color(sem.blocked)
           .on_click((_e, cx) => {
             const first = blockedAgents[0];
             if (first) view.selectItem(describeAgent(first, paneMap), false, cx);
           })
-          .child(`!${blockedAgents.length}`)
+          .child(uiIcon('alert', 11, sem.blocked))
+          .child(div().text_size(10).font_semibold().text_color(sem.blocked).child(String(blockedAgents.length)))
       ))
       .children(tiles.map(({ s, ws, multi }) => {
         const active = multi
@@ -128,7 +135,7 @@ export const renderSidebarRail = (ctx) => {
             run('chat-layout.refresh');
           });
       })))
-    .child(v_flex().w_full().flex_shrink(0).py(8).gap(2).items_center().border_t(1).border_color(t.border)
+    .child(h_flex().w_full().h(32).flex_shrink(0).gap(5).items_center().justify_center().border_t(1).border_color(t.border)
       .child(dot(aggStatus, t))
-      .child(div().text_size(9.5).text_color(t.muted).child(String(chatAgents.length))));
+      .child(div().text_size(10.5).font_medium().text_color(t.muted).child(String(chatAgents.length))));
 };

@@ -3,6 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, layout, layouts, openOverlay, props, run, setShared, settings, shared, themes, window as appWindow } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB } from '../lib/artifact-state.js';
 import { APPEARANCE_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { renderKeysSettings } from './keys-settings.js';
@@ -12,6 +13,7 @@ import { renderTopQuickStrip } from './topbar-strip.js';
 
 export const renderTopBar = (ctx) => {
   const { view, t, sidebarHidden, artifactHidden } = ctx;
+  const sem = semanticTokens(t);
   const currentTheme = String(settings()?.theme || 'theme');
   const currentLayout = String(shared('layout') || 'chat');
   const apMode = shared(APPEARANCE_KEY);
@@ -24,16 +26,16 @@ export const renderTopBar = (ctx) => {
     zoom: settings()?.zoom,
     basePad: 12,
   });
-  const winBtn = (id, glyph, cmd, isClose = false) =>
+  const winBtn = (id, iconName, cmd, isClose = false) =>
     own(h_flex().id(id).w(chrome.isWindows ? 32 : 26).h(26).flex_shrink(0).items_center().justify_center()
       .rounded(chrome.isWindows ? 5 : 99).cursor_pointer()
       .bg(chrome.isWindows ? '#00000000' : t.surface)
-      .text_size(11).text_color(t.muted)
+      .text_color(t.muted)
       .hover((st) => isClose
-        ? st.bg(alphaDanger(t)).text_color('#ffffff')
+        ? st.bg(sem.dangerBg).text_color('#ffffff')
         : st.bg(t.hover).text_color(t.foreground))
       .on_click(() => run(cmd))
-      .child(glyph));
+      .child(uiIcon(iconName, 11, t.muted)));
   const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, stopDrag }) : null;
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
     .pl(chrome.padLeft).pr(chrome.padRight).gap(8)
@@ -50,7 +52,7 @@ export const renderTopBar = (ctx) => {
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
         .child(uiIcon('search', 12, t.muted))
-        .child(chrome.isMac ? '⌘P' : 'Ctrl+P'))))
+        .child(chrome.paletteHint))))
     .when(!quickStrip, (el) => el
       .child(h_flex().flex_shrink(0).gap(6).items_center()
         .child(uiIcon('message', 14, t.accent))
@@ -76,9 +78,9 @@ export const renderTopBar = (ctx) => {
     .child(own(h_flex().id('top-mode-btn').h(26).px(9).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 }))
-      .child(uiIcon('terminal', 12, t.muted))
-      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(`Mode · ${currentLayout}`))))
-    .child(own(h_flex().id('top-right-sidebar-btn').h(26).px(8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+      .child(uiIcon('panel', 12, t.muted))
+      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(`Layout · ${currentLayout}`))))
+    .child(own(h_flex().id('top-right-sidebar-btn').relative().w(30).h(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(!artifactHidden ? t.selected : t.surface).border(1).border_color(!artifactHidden ? t.accent : t.border)
       .text_size(12).text_color(!artifactHidden ? t.accent : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -86,17 +88,15 @@ export const renderTopBar = (ctx) => {
         if (artifactHidden) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
         run('layout.toggle', { id: 'artifact-pane' });
       })
-      .when(swarmWorking, (e) => e.child(div().size(6).rounded(99).bg(t.working || t.accent)))
-      .child(uiIcon('panel', 13, !artifactHidden ? t.accent : t.muted))))
+      .child(uiIcon('panel-right', 13, !artifactHidden ? t.accent : t.muted))
+      .when(swarmWorking, (e) => e.child(div().absolute().top(3).right(3).size(6).rounded(99).bg(sem.working)))))
     .when(chrome.showWindowButtons, (el) => el.child(
       h_flex().flex_shrink(0).pl(4).gap(chrome.isWindows ? 2 : 5).items_center()
-        .child(winBtn('top-win-min', '─', 'window.minimize'))
-        .child(winBtn('top-win-max', chrome.maximized ? '❐' : '□', 'window.maximize'))
-        .child(winBtn('top-win-close', '✕', 'window.close', true))
+        .child(winBtn('top-win-min', 'minus', 'window.minimize'))
+        .child(winBtn('top-win-max', chrome.maximized ? 'square' : 'maximize', 'window.maximize'))
+        .child(winBtn('top-win-close', 'x', 'window.close', true))
     ));
 };
-
-const alphaDanger = (t) => t.blocked || '#e05561';
 
 export const renderSwitcher = (ctx) => {
   const { view, t, feedHidden } = ctx;
@@ -145,7 +145,7 @@ export const renderSwitcher = (ctx) => {
       .hover((st) => st.bg(selected ? t.selected : t.hover))
       .on_click((_e, cx) => {
         run('app.theme', { name: th.name });
-        if (currentMode && ((currentMode === 'dark' && th.light) || (currentMode === 'light' && !th.light))) {
+        if ((isDarkNow && th.light) || (!isDarkNow && !th.light)) {
           view.saveAppearance(th.light ? 'light' : 'dark', cx);
         }
       })
@@ -153,7 +153,7 @@ export const renderSwitcher = (ctx) => {
         .child(div().size(11).rounded(3).bg(bgSwatch).border(1).border_color(t.border))
         .child(div().size(11).rounded(3).bg(accSwatch)))
       .child(div().flex_1().truncate().text_size(12).font_medium().text_color(selected ? t.foreground : t.muted).child(th.name))
-      .when(selected, (e) => e.child(badge('selected', t, true)));
+      .when(selected, (e) => e.child(badge('선택됨', t, true)));
   };
 
   const actionRow = (id, label, kbd, onClick) =>
@@ -193,7 +193,7 @@ export const renderSwitcher = (ctx) => {
             .on_click(() => { if (overlayId) closeOverlay(overlayId); run('layout.switch', { name }); })
             .child(dot(selected ? 'done' : 'idle', t))
             .child(div().flex_1().truncate().text_size(12.5).font_medium().text_color(selected ? t.foreground : t.muted).child(name))
-            .when(selected, (e) => e.child(badge('active', t, true)));
+            .when(selected, (e) => e.child(badge('활성', t, true)));
         }))
         .child(div().px(6).pt(10).pb(2).text_size(10.5).font_semibold().text_color(t.muted).child('QUICK MODS & TOOLS'))
         .child(actionRow('sw-launch', 'Launch agent (멀티 머신)', '+', () => openLauncherOverlay(null)))
@@ -203,14 +203,15 @@ export const renderSwitcher = (ctx) => {
         .child(actionRow('sw-settings', 'Herdr Settings (Look)', 'Ctrl+,', () => run('app.settings', { section: 'look' })))
         .child(actionRow('sw-palette', 'Command Palette', 'Ctrl+Shift+P', () => run('app.palette')));
 
-  return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
+  return v_flex().size_full().bg(t.popover).text_color(t.foreground).border(1).border_color(t.border).overflow_hidden()
+    .on_key_down((e, cx) => { if (String(e.key || '').toLowerCase() === 'escape' && !view.recordingAction) { if (overlayId) closeOverlay(overlayId); cx.stop_propagation(); } })
     .child(h_flex().px(10).py(8).gap(6).items_center().border_b(1).border_color(t.border)
       .child(tabBtn('theme', 'Theme'))
-      .child(tabBtn('mode', 'Mode'))
+      .child(tabBtn('mode', 'Layout'))
       .child(tabBtn('keys', 'Keys'))
       .child(h_flex().id('sw-close').size(26).rounded(6).items_center().justify_center().cursor_pointer()
-        .text_size(11).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => { if (overlayId) closeOverlay(overlayId); })
-        .child('✕')))
+        .child(uiIcon('x', 12, t.muted))))
     .child(body);
 };

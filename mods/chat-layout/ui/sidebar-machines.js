@@ -1,0 +1,164 @@
+import { div } from 'gpui-kit';
+import { h_flex } from 'gpui-base';
+import { run, setShared, spaces } from 'herdr';
+import { TARGET_KEY } from '../lib/channels.js';
+import { computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
+import { alpha, semanticTokens } from '../lib/format.js';
+import { isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
+import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
+import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
+import { closeBtn, pinBtn, renderSubRow } from './sidebar-pins.js';
+
+const statusCountTag = (label, color) =>
+  h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
+    .bg(alpha(color, 0.16)).text_size(9).font_semibold().text_color(color).child(label);
+
+export const buildMachineRows = ({
+  view, t, col, machineGroups, hasDef, pins, activeTarget, doriSelected,
+}) => {
+  const sem = semanticTokens(t);
+  const rows = [];
+
+  const chevron = (id, key, defaultCollapsed = false) => {
+    const hidden = isCollapsed(col, key, defaultCollapsed);
+    return h_flex().id(id).size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, key, defaultCollapsed); cx.notify(); })
+      .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 10, t.muted));
+  };
+
+  const subTogglePill = (id, key, count) => {
+    const hidden = isCollapsed(col, key);
+    return h_flex().id(id).h(18).px(4).gap(2).flex_shrink(0).items_center().rounded(4).cursor_pointer()
+      .bg(hidden ? alpha(t.accent, 0.14) : t.raised).border(1).border_color(hidden ? alpha(t.accent, 0.45) : t.border)
+      .text_size(9).font_medium().text_color(hidden ? t.accent : t.muted)
+      .hover((st) => st.border_color(t.accent).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, key); cx.notify(); })
+      .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 9, hidden ? t.accent : t.muted))
+      .child(String(count));
+  };
+
+  for (const mg of machineGroups) {
+    const launchCtx = { machine: mg.name, spaceId: '' };
+    const mKey = `m:${mg.id}`;
+    const isEmpty = mg.spaces.length === 0 && mg.orphanAgents.length === 0;
+    const mHidden = isCollapsed(col, mKey, isEmpty);
+    const mStatus = mg.blockedCount > 0 ? 'blocked' : (mg.ready ? (mg.sessionCount > 0 ? 'done' : 'idle') : 'blocked');
+    rows.push(
+      h_flex().id(`m-hdr-${mg.id}`).h(30).mx(8).mt(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+        .bg(t.surface).border(1).border_color(t.border)
+        .hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => { toggleCollapsed(col, mKey, isEmpty); cx.notify(); })
+        .child(chevron(`m-tog-${mg.id}`, mKey, isEmpty))
+        .child(dot(mStatus, t))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(mg.label))
+        .child(badge(String(mg.sessionCount), t, mg.sessionCount > 0))
+        .when(hasDef && mg.ready, (e) => e.child(
+          h_flex().id(`m-quick-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+            .hover((st) => st.bg(alpha(t.accent, 0.2)))
+            .on_click((_e, cx) => { cx.stop_propagation(); quickLaunchDefault(launchCtx); })
+            .child(uiIcon('sparkles', 11, t.accent))
+        ))
+        .when(mg.ready || mg.status !== 'unavailable', (e) => e.child(
+          h_flex().id(`m-add-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+            .hover((st) => st.bg(t.hover))
+            .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(launchCtx); })
+            .child(uiIcon('plus', 11, t.muted))
+        ))
+    );
+    if (mHidden) continue;
+
+    if (isEmpty) {
+      rows.push(
+        h_flex().id(`m-empty-${mg.id}`).h(26).ml(12).mr(6).px(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          .text_size(10.5).text_color(t.dim).hover((st) => st.bg(t.hover).text_color(t.muted))
+          .on_click(() => openLauncherOverlay(launchCtx))
+          .child(div().flex_1().min_w(0).truncate().child('에이전트 없음 · 클릭하여 열기'))
+      );
+      continue;
+    }
+
+    const spIds = mg.spaces.map((x) => x.space.id);
+    const spDrag = view.drag?.kind === 'space' ? view.drag : null;
+    for (const { space: s, summary, workspaces } of mg.spaces) {
+      if (workspaces && workspaces.length >= 2) {
+        for (const ws of workspaces) {
+          const isWsActive = Boolean(s.active && !doriSelected && activeTarget
+            && (ws.tabItems.some((it) => it.address === activeTarget.address) || ws.subItems.some((it) => it.address === activeTarget.address)));
+          const wsPinItem = ws.summary?.primaryItem;
+          const wsPin = wsPinItem ? { ...makeItemPin(wsPinItem), label: ws.label } : null;
+          const wsBlocked = ws.summary?.blockedCount || 0;
+          const wsWorking = ws.summary?.workingCount || 0;
+          rows.push(
+            h_flex().id(`ws-${ws.key}`).h(30).ml(8).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+              .bg(isWsActive ? t.selected : '#00000000').border_l(2).border_color(isWsActive ? t.accent : '#00000000')
+              .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
+              .on_click((_e, cx) => { if (wsPinItem) { view.selectItem(wsPinItem, false, cx); return; } setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh'); })
+              .child(dot(ws.summary?.aggStatus || s.status || 'idle', t))
+              .child(div().text_color(isWsActive ? t.accent : t.dim).text_size(12).child('#'))
+              .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isWsActive ? t.foreground : t.muted).child(ws.label))
+              .when(wsBlocked > 0, (e) => e.child(statusCountTag(wsBlocked > 1 ? `대기 ${wsBlocked}` : '대기', sem.blocked)))
+              .when(wsWorking > 1, (e) => e.child(statusCountTag(`작업중 ${wsWorking}`, sem.working)))
+              .when(Boolean(wsPin), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
+          );
+        }
+        continue;
+      }
+      const isSpActive = Boolean(s.active && !doriSelected);
+      const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;
+      const sameMach = Boolean(spDrag && (spDrag.meta?.machine ?? null) === (s.machine ?? null));
+      const isDragged = Boolean(sameMach && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
+      const showLine = Boolean(sameMach && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
+      const spBlocked = summary?.blockedCount || 0;
+      const spWorking = summary?.workingCount || 0;
+      rows.push(
+        h_flex().id(`space-${s.id}`).relative().h(30).ml(8).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          .bg(isSpActive ? t.selected : '#00000000').border_l(2).border_color(isSpActive ? t.accent : '#00000000')
+          .when(isDragged, (e) => e.opacity(0.5))
+          .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
+          .hover((st) => st.bg(isSpActive ? t.selected : t.hover))
+          .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); view.openMenu('space', { id: s.id }, cx); })
+          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id, { machine: s.machine ?? null }); })
+          .on_mouse_move((_e, cx) => hoverDrag(view, 'space', s.id, cx, (d) => (d.meta?.machine ?? null) === (s.machine ?? null)))
+          .on_mouse_up('left', (_e, cx) => {
+            cx.stop_propagation();
+            const res = finishDrag(view, 'space', s.id, cx);
+            if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
+            if (summary?.primaryItem) { view.selectItem(summary.primaryItem, false, cx); return; }
+            setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh');
+          })
+          .child(dot(summary?.aggStatus || s.status || 'idle', t))
+          .child(div().text_color(isSpActive ? t.accent : t.dim).text_size(12).child('#'))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isSpActive ? t.foreground : t.muted).child(s.name))
+          .when(spBlocked > 0, (e) => e.child(statusCountTag(spBlocked > 1 ? `대기 ${spBlocked}` : '대기', sem.blocked)))
+          .when(spWorking > 1, (e) => e.child(statusCountTag(`작업중 ${spWorking}`, sem.working)))
+          .child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t))
+      );
+    }
+
+    for (const { info, children } of mg.orphanAgents) {
+      const isSel = !doriSelected && activeTarget?.address === info.address;
+      const oKey = `m-ag-${info.address}`;
+      const subKey = `sub:${info.address}`;
+      rows.push(
+        h_flex().id(oKey).h(30).ml(8).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          .bg(isSel ? t.selected : '#00000000')
+          .border_l(2).border_color(isSel ? t.accent : t.border)
+          .hover((st) => st.bg(isSel ? t.selected : t.hover))
+          .on_click((_e, cx) => view.selectItem(info, false, cx))
+          .child(dot(info.status, t))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(info.name))
+          .when(Boolean(miniStatusTag(info.status, t)), (e) => e.child(miniStatusTag(info.status, t)))
+          .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))
+          .child(badge(info.address.includes('/') ? info.address.split('/')[1] : info.address, t, isSel).max_w(58).truncate())
+          .child(pinBtn(`pin-${oKey}`, makeItemPin(info), isPinned(pins, pinKeyForItem(info)), t))
+          .child(closeBtn(`kill-${oKey}`, oKey, '?', view, t, () => run('terminal.kill', { terminal: info.address })))
+      );
+      if (children.length > 0 && !isCollapsed(col, subKey)) {
+        for (const ch of children) rows.push(renderSubRow(ch, activeTarget, 'mo', view, t, pins));
+      }
+    }
+  }
+  return rows;
+};

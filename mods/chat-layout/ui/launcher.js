@@ -6,12 +6,12 @@ import {
   pickFolder, props, run, setShared, shared, spaces,
 } from 'herdr';
 import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
-import { alpha } from '../lib/format.js';
+import { alpha, semanticTokens } from '../lib/format.js';
 import {
   buildLaunchCommand, buildMachineOptions, loadLauncherAgents, machineKey,
   resolveDefaultAgentArgv, saveDefaultAgent, spacesForMachine,
 } from '../lib/launcher.js';
-import { badge, dot, icon } from './primitives.js';
+import { badge, dot, icon, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 export const openLauncherOverlay = (target) => {
   openOverlay({
@@ -37,6 +37,7 @@ const stepHeader = (num, title, t) =>
 
 export const renderLauncherOverlay = (ctx) => {
   const { view, t } = ctx;
+  const sem = semanticTokens(t);
   const overlayId = props()?.overlay;
   const deps = { knownAgents, checking };
   const machineOpts = buildMachineOptions(machines());
@@ -92,11 +93,13 @@ export const renderLauncherOverlay = (ctx) => {
     });
   };
 
-  const pillBtn = (id, label, active, onClick, status) =>
-    h_flex().id(id).px(9).py(5).gap(6).items_center().rounded(7).cursor_pointer()
+  const pillBtn = (id, label, active, onClick, status, disabled = false, iconName = null) =>
+    h_flex().id(id).px(9).py(5).gap(6).items_center().rounded(7)
       .bg(active ? t.selected : t.surface).border(1).border_color(active ? t.accent : t.border)
-      .hover((st) => st.bg(active ? t.selected : t.hover)).on_click(onClick)
+      .when(!disabled, (e) => e.cursor_pointer().hover((st) => st.bg(active ? t.selected : t.hover)).on_click(onClick))
+      .when(disabled, (e) => e.opacity(0.45))
       .when(Boolean(status), (e) => e.child(dot(status, t)))
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, active ? t.accent : t.muted)))
       .child(div().text_size(11.5).font_medium().text_color(active ? t.foreground : t.muted).child(label));
 
   const agentRow = (id, agentObj, prog, title, cmdText, isReady, onClick) => {
@@ -108,56 +111,83 @@ export const renderLauncherOverlay = (ctx) => {
       .child(icon(prog, t, 26))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(12).font_semibold().text_color(t.foreground).truncate().child(title))
-        .child(div().text_size(10).text_color(t.dim).truncate().child(cmdText)))
+        .child(div().text_size(10).text_color(sem.subtleText).truncate().child(cmdText)))
       .when(Boolean(isReady && agentObj), (e) => e.child(
-        h_flex().id(`${id}-def`).px(7).py(3).rounded(5).cursor_pointer()
+        h_flex().id(`${id}-def`).px(7).py(3).gap(4).items_center().rounded(5).cursor_pointer()
           .bg(starred ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(starred ? t.accent : t.border)
           .text_size(10).font_semibold().text_color(starred ? t.accent : t.muted)
           .hover((st) => st.border_color(t.accent).text_color(t.accent))
           .on_click((_e, cx) => { cx.stop_propagation(); toggleDefault(agentObj, cx); })
-          .child(starred ? '★ 기본' : '☆ 기본')
+          .child(uiIcon('pin', 10.5, starred ? t.accent : t.muted))
+          .child('기본')
       ))
       .when(!isReady, (e) => e.child(badge('미설치', t, false)))
       .when(isReady, (e) => e.child(badge('실행', t, true)));
   };
 
-  return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
-    .child(h_flex().h(46).flex_shrink(0).px(14).gap(8).items_center().border_b(1).border_color(t.border)
-      .child(div().text_size(13.5).font_semibold().child('Launch agent / terminal'))
-      .child(div().flex_1())
-      .child(div().id('ln-reload').px(7).py(3).rounded(6).cursor_pointer().text_size(11.5).text_color(t.muted)
-        .hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => loadLauncherAgents(view, cx, selectedNorm, deps, true)).child('↻'))
-      .child(div().id('ln-close').size(26).rounded(6).flex().items_center().justify_center().cursor_pointer()
-        .text_size(11).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_click(() => { if (overlayId) closeOverlay(overlayId); }).child('✕')))
+  return v_flex().id('ln-root').size_full().bg(t.popover).text_color(t.foreground)
+    .border(1).border_color(t.border).overflow_hidden()
+    .on_key_down((e, cx) => {
+      if (String(e.key || '').toLowerCase() === 'escape') {
+        if (overlayId) closeOverlay(overlayId);
+        cx.stop_propagation();
+      }
+    })
+    .child(modalHeader(t, {
+      id: 'ln-hdr',
+      iconName: 'terminal',
+      title: '에이전트 · 터미널 실행',
+      actions: [reloadBtn('ln-reload', Boolean(view.launcherLoading), t, (_e, cx) => loadLauncherAgents(view, cx, selectedNorm, deps, true))],
+      closeId: 'ln-close',
+      onClose: () => { if (overlayId) closeOverlay(overlayId); },
+    }))
     .child(v_flex().id('launcher-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(14).gap(10)
-      .child(v_flex().gap(6).child(stepHeader('1', 'MACHINE (실행할 머신 선택)', t))
-        .child(h_flex().flex_wrap().gap(6).children(machineOpts.map((m) =>
-          pillBtn(`ln-m-${m.id}`, m.label, m.id === selectedKey, (_e, cx) => selectMachine(m, cx), m.ready ? 'done' : m.status === 'loading' ? 'working' : 'blocked')))))
-      .child(v_flex().gap(6).child(stepHeader('2', 'SPACE & FOLDER (실행 위치)', t))
+      .child(v_flex().gap(6).child(stepHeader('1', '실행 머신', t))
+        .child(h_flex().flex_wrap().gap(6).children(machineOpts.map((m) => {
+          const unavailable = !m.ready && m.status === 'unavailable';
+          return pillBtn(
+            `ln-m-${m.id}`,
+            m.label,
+            m.id === selectedKey,
+            (_e, cx) => selectMachine(m, cx),
+            m.ready ? 'done' : m.status === 'loading' ? 'working' : 'blocked',
+            unavailable
+          );
+        }))))
+      .child(v_flex().gap(6).child(stepHeader('2', '스페이스 · 작업 폴더', t))
         .child(h_flex().flex_wrap().gap(6)
-          .child(pillBtn('ln-sp-new', '+ 새 스페이스', !activeSpaceObj, (_e, cx) => { view.launcherSpaceId = ''; cx.notify(); }))
+          .child(pillBtn('ln-sp-new', '새 스페이스', !activeSpaceObj, (_e, cx) => { view.launcherSpaceId = ''; cx.notify(); }, null, false, 'plus'))
           .children(machineSpaces.map((s) => pillBtn(`ln-sp-${s.id}`, `# ${s.name}`, activeSpaceObj?.id === s.id, (_e, cx) => { view.launcherSpaceId = s.id; cx.notify(); }))))
         .child(h_flex().gap(6).items_center()
           .when(Boolean(view.launcherFolderInput), (e) => e.child(Input.new(view.launcherFolderInput).flex_1().h(30).px(8).rounded(6).bg(t.surface).border(1).border_color(t.input).text_size(11.5).text_color(t.foreground)))
-          .when(selectedNorm === null, (e) => e.child(h_flex().id('ln-pick-folder').h(30).px(10).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer().bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => browseLocalFolder(cx)).child('폴더 선택')))))
-      .child(v_flex().gap(6).child(stepHeader('3', 'AGENT OR TERMINAL (실행할 에이전트 / 셸)', t))
+          .when(selectedNorm === null, (e) => e.child(
+            h_flex().id('ln-pick-folder').h(30).px(10).gap(5).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+              .bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted)
+              .hover((st) => st.bg(t.hover).text_color(t.foreground))
+              .on_click((_e, cx) => browseLocalFolder(cx))
+              .child(uiIcon('folder', 11.5, t.muted))
+              .child('폴더 선택')
+          ))))
+      .child(v_flex().gap(6).child(stepHeader('3', '에이전트 · 셸', t))
         .when(Boolean(savedDef && defArgv), (e) => e.child(
-          h_flex().id('ln-run-default').px(10).py(7).gap(8).items_center().rounded(8).cursor_pointer()
+          h_flex().id('ln-run-default').w_full().min_w(0).px(10).py(7).gap(8).items_center().rounded(8).cursor_pointer()
             .bg(alpha(t.accent, 0.16)).border(1).border_color(t.accent)
             .hover((st) => st.bg(alpha(t.accent, 0.25)))
             .on_click(() => launch(defArgv))
-            .child(div().text_size(12).text_color(t.accent).child('⚡'))
-            .child(div().flex_1().text_size(12).font_semibold().text_color(t.foreground).child(`기본 에이전트로 바로 실행: ${savedDef.name || savedDef.key}`))
+            .child(uiIcon('sparkles', 13, t.accent))
+            .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(`기본 에이전트로 바로 실행: ${savedDef.name || savedDef.key}`))
             .child(badge(defArgv.join(' '), t, true))
         ))
-        .when(Boolean(view.launcherError), (e) => e.child(div().text_size(11).text_color(t.blocked).child(view.launcherError)))
-        .when(view.launcherLoading && agentList.length === 0, (e) => e.child(div().px(6).py(8).text_size(11.5).text_color(t.muted).child('설치된 에이전트 확인 중…')))
+        .when(Boolean(view.launcherError), (e) => e.child(div().text_size(11).text_color(sem.blocked).child(view.launcherError)))
+        .when(view.launcherLoading && agentList.length === 0, (e) => e.child(
+          h_flex().px(6).py(8).gap(6).items_center()
+            .child(uiSpinner(12, t.accent))
+            .child(div().text_size(11.5).text_color(t.muted).child('설치된 에이전트 확인 중…'))
+        ))
         .child(agentRow('ln-plain-term', null, { icon: 'icons/shell.svg', tint: true }, 'Plain Terminal (shell)', '기본 셸 열기', true, () => launch(null)))
         .children(installed.map((a, i) => agentRow(`ln-ag-${i}`, a, a, a.name || a.key, (a.run || []).join(' '), true, () => launch(a.run))))
-        .when(missing.length > 0, (e) => e.child(div().pt(4).text_size(10).text_color(t.dim).child('미설치')))
+        .when(missing.length > 0, (e) => e.child(div().pt(4).text_size(10).text_color(sem.subtleText).child('미설치')))
         .children(missing.map((a, i) => agentRow(`ln-ms-${i}`, a, a, a.name || a.key, (a.run || []).join(' '), false, null)))))
-    .child(h_flex().h(34).flex_shrink(0).px(14).items_center().border_t(1).border_color(t.border).text_size(10.5).text_color(t.dim)
-      .child(`${selectedOpt?.label || 'This machine (local)'} · ${activeSpaceObj ? `# ${activeSpaceObj.name}` : '새 스페이스'} · ☆ 기본 저장 후 ⚡ 즉시 실행 가능`));
+    .child(h_flex().h(32).flex_shrink(0).px(14).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(10).text_color(sem.subtleText)
+      .child(`${selectedOpt?.label || 'This machine (local)'} · ${activeSpaceObj ? `# ${activeSpaceObj.name}` : '새 스페이스'} · 기본 지정 후 즉시 실행 · [Esc] 닫기`));
 };

@@ -4,7 +4,7 @@ import { run, shared } from 'herdr';
 import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
-import { alpha, bareAddr } from '../lib/format.js';
+import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
@@ -12,7 +12,7 @@ import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSp
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { pinBtn } from './sidebar-pins.js';
 
-const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneCountByTab, t }) => {
+const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneCountByTab, t, sem }) => {
   const ck = `chip-tab-${it.address}`;
   const cl = view.isConfirming(ck);
   const stop = (_e, cx) => cx.stop_propagation();
@@ -38,15 +38,10 @@ const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneC
     .child(dot(it.status, t))
     .child(div().max_w(116).truncate().text_size(11).font_medium().text_color(sel ? t.foreground : t.muted).child(it.name))
     .when(Boolean(shortId), (e) => e.child(div().text_size(9.5).text_color(sel ? t.accent : t.dim).child(shortId)))
-    .when(sel, (e) => e.child(h_flex().id('open-thread-' + it.address).px(3).py(1).rounded(4).items_center().justify_center().text_color(t.muted)
-      .hover((st) => st.bg(t.raised).text_color(t.foreground))
-      .on_mouse_down('left', stop).on_mouse_up('left', stop)
-      .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(it, true, cx); })
-      .child(uiIcon('corner-up-right', 11, t.muted))))
     .child(h_flex().id('close-tab-chip-' + it.address).px(3).py(1).rounded(4).items_center().justify_center()
-      .bg(cl ? alpha(t.blocked, 0.25) : '#00000000')
-      .text_color(cl ? t.blocked : t.dim)
-      .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+      .bg(cl ? alpha(sem.blocked, 0.25) : '#00000000')
+      .text_color(cl ? sem.blocked : t.dim)
+      .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
       .on_mouse_down('left', stop).on_mouse_up('left', stop)
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -57,6 +52,7 @@ const shortTabChip = (view, it, { sel, channel, orderedTabIds, activeDrag, paneC
 
 export const renderFeedHeader = (ctx) => {
   const { view, t, channel, target, transcript, tabItems, subItems, paneCountByTab } = ctx;
+  const sem = semanticTokens(t);
   const verboseOn = isVerboseOn();
   const isDori = Boolean(target?.isDori);
   const col = view.collapsed || (view.collapsed = new Map());
@@ -70,56 +66,60 @@ export const renderFeedHeader = (ctx) => {
       ? statusPill('blocked', t, '응답 대기')
       : (isDori && (view.sending || transcript?.waiting) ? statusPill('working', t, `${target.name || 'Dori'} 대기…`) : null));
 
+  const scrollBottomBtn = h_flex().id('scroll-bottom-btn').h(26).px(7).gap(3).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
+    .bg(t.raised).border(1).border_color(view.hasUnseenBelow ? t.accent : alpha(t.border, 0.8))
+    .hover((s) => s.bg(t.hover).border_color(t.accent))
+    .on_click((_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
+    .child(uiIcon('arrow-down', 11, view.hasUnseenBelow ? t.accent : t.muted))
+    .when(Boolean(view.hasUnseenBelow), (e) => e.child(div().text_size(9.5).font_medium().text_color(t.accent).child('최신')));
+
   if (isDori) {
-    return h_flex().w_full().min_w(0).overflow_hidden().h(38).flex_shrink(0).px(12).gap(6).items_center()
+    return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(10).gap(5).items_center()
       .bg(t.chrome).border_b(1).border_color(t.border)
-      .child(botAvatar(target.avatarRel, 22, '✦', t))
-      .child(div().min_w(0).text_size(13.5).font_semibold().truncate().child(target.name || 'Dori'))
+      .child(botAvatar(target.avatarRel, 22, '', t))
+      .child(div().min_w(0).text_size(13).font_semibold().truncate().child(target.name || 'Dori'))
       .child(badge(target.machine || 'local', t, true))
       .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())
       .child(miniBtn('toggle-verbose-btn', 'Verbose', verboseOn, t, (_e, cx) => toggleVerboseMode(cx)))
-      .child(miniBtn('scroll-bottom-btn', view.hasUnseenBelow ? '↓ 최신' : '↓', view.hasUnseenBelow, t, (_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); }))
-      .child(h_flex().id('refresh-chat').h(24).px(6).gap(4).items_center().rounded(5).cursor_pointer().flex_shrink(0)
+      .child(scrollBottomBtn)
+      .child(h_flex().id('refresh-chat').h(26).px(7).gap(4).items_center().rounded(6).cursor_pointer().flex_shrink(0)
         .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).hover((s) => s.bg(t.hover).border_color(t.accent))
         .on_click((_e, cx) => { view.refreshTranscript(cx, target.address, true); })
         .child(view.readingAddr === target.address ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))
         .when(Boolean(transcript?.updatedAt), (e) => e.child(div().text_size(9.5).text_color(t.muted).child(transcript.updatedAt))));
   }
 
-  return h_flex().w_full().min_w(0).overflow_hidden().h(38).flex_shrink(0).px(10).gap(5).items_center()
+  return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(10).gap(5).items_center()
     .bg(t.chrome).border_b(1).border_color(t.border)
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .child(h_flex().id('feed-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
       .when(tabItems.length === 0, (e) => e.child(div().text_size(12.5).font_semibold().text_color(t.foreground).truncate().child(`# ${channel?.name || ''}`)))
-      .children(tabItems.map((it) => shortTabChip(view, it, { sel: target?.address === it.address, channel, orderedTabIds, activeDrag, paneCountByTab, t })))
+      .children(tabItems.map((it) => shortTabChip(view, it, { sel: target?.address === it.address, channel, orderedTabIds, activeDrag, paneCountByTab, t, sem })))
       .when(subItems.length > 0, (e) => e.child(
-        h_flex().id('feed-sub-toggle').h(24).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
+        h_flex().id('feed-sub-toggle').h(26).flex_shrink(0).px(6).gap(3).items_center().rounded(6).cursor_pointer()
           .border(1).border_color(!subsHidden ? t.accent : t.border)
           .bg(!subsHidden ? alpha(t.accent, 0.16) : t.raised)
           .text_size(10).font_semibold().text_color(!subsHidden ? t.accent : t.muted)
           .hover((st) => st.border_color(t.accent).text_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, subsKey, true); cx.notify(); })
-          .child(`${subsHidden ? '▸' : '▾'} ↳ ${subItems.length}`)
+          .child(uiIcon(subsHidden ? 'chevron-right' : 'chevron-down', 10, !subsHidden ? t.accent : t.muted))
+          .child(uiIcon('bot', 10, !subsHidden ? t.accent : t.muted))
+          .child(String(subItems.length))
       ))
       .when(Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length), (e) => e.child(
-        h_flex().id('feed-quick-agent').h(24).w(24).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+        h_flex().id('feed-quick-agent').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
           .border(1).border_color(alpha(t.accent, 0.65)).bg(alpha(t.accent, 0.14)).text_color(t.accent)
           .hover((st) => st.bg(alpha(t.accent, 0.25))).on_click(() => quickLaunchDefault(channel))
           .child(uiIcon('sparkles', 12, t.accent))
       ))
-      .child(h_flex().id('feed-new-tab').h(24).w(24).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+      .child(h_flex().id('feed-new-tab').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
         .border(1).border_color(t.border).bg(t.surface).text_color(t.muted)
         .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel))
         .child(uiIcon('plus', 12, t.muted))))
     .when(Boolean(livePill), (e) => e.child(livePill))
-    .child(h_flex().id('scroll-bottom-btn').h(24).px(6).gap(3).items_center().justify_center().rounded(5).cursor_pointer().flex_shrink(0)
-      .bg(t.raised).border(1).border_color(view.hasUnseenBelow ? t.accent : alpha(t.border, 0.8))
-      .hover((s) => s.bg(t.hover).border_color(t.accent))
-      .on_click((_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
-      .child(uiIcon('arrow-down', 11, view.hasUnseenBelow ? t.accent : t.muted))
-      .when(Boolean(view.hasUnseenBelow), (e) => e.child(div().text_size(9.5).font_medium().text_color(t.accent).child('최신'))))
-    .child(h_flex().id('hdr-more-btn').h(24).w(26).items_center().justify_center().rounded(5).cursor_pointer().flex_shrink(0)
+    .child(scrollBottomBtn)
+    .child(h_flex().id('hdr-more-btn').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
       .bg(view.hdrActionsOpen ? t.selected : t.raised).border(1).border_color(view.hdrActionsOpen ? t.accent : alpha(t.border, 0.8))
       .hover((s) => s.bg(t.hover).border_color(t.accent))
       .on_click((_e, cx) => { view.hdrActionsOpen = !view.hdrActionsOpen; cx.notify(); })
@@ -130,6 +130,7 @@ export const renderFeedHeader = (ctx) => {
 
 export const renderFeedTabStrip = (ctx) => {
   const { view, t, channel, target, transcript, subItems } = ctx;
+  const sem = semanticTokens(t);
   const col = view.collapsed || (view.collapsed = new Map());
   const subsKey = `feed-subs:${channel?.id || ''}`;
   const showSubs = subItems.length > 0 && !isCollapsed(col, subsKey, true);
@@ -144,32 +145,44 @@ export const renderFeedTabStrip = (ctx) => {
   const meta = target ? [channel?.name ? `#${channel.name}` : '', target.branch, target.title].filter(Boolean).join(' · ') : '';
 
   return h_flex().w_full().min_w(0).flex_shrink(0).px(12).py(4).gap(5).items_center().flex_wrap()
-    .border_b(1).border_color(alpha(t.border, 0.7)).bg(alpha(t.surface, 0.7))
+    .border_b(1).border_color(t.border).bg(t.surface)
     .when(showSubs, (e) => e.children(subItems.map((sub) => {
       const sel = target?.address === sub.address;
       const sk = `chip-sub-${sub.address}`;
       const kl = view.isConfirming(sk);
-      return h_flex().id('sub-chip-' + sub.address).h(24).px(6).gap(4).items_center().rounded(5).cursor_pointer()
+      return h_flex().id('sub-chip-' + sub.address).h(24).px(6).gap(4).items_center().rounded(6).cursor_pointer()
         .border(1).border_color(sel ? t.accent : t.border).bg(sel ? t.selected : t.raised)
         .on_click((_ev, cx) => view.selectItem(sub, false, cx))
-        .child(div().text_size(9.5).text_color(t.dim).child('↳'))
+        .child(uiIcon('bot', 10, t.dim))
         .child(dot(sub.status, t))
         .child(div().max_w(130).truncate().text_size(10.5).text_color(sel ? t.foreground : t.muted).child(sub.name))
         .child(div().text_size(9).text_color(t.dim).child(bareAddr(sub.address)))
-        .child(div().id('peek-sub-' + sub.address).px(3).rounded(4).text_size(9.5).text_color(t.muted)
-          .on_click((_ev, cx) => { cx.stop_propagation(); view.selectItem(sub, true, cx); }).child('↗'))
-        .child(div().id('kill-sub-chip-' + sub.address).px(3).rounded(4).text_size(9.5).text_color(kl ? t.blocked : t.dim)
+        .child(h_flex().id('peek-sub-' + sub.address).size(18).rounded(4).items_center().justify_center()
+          .hover((st) => st.bg(t.hover))
+          .on_click((_ev, cx) => { cx.stop_propagation(); view.selectItem(sub, true, cx); })
+          .child(uiIcon('corner-up-right', 10, t.muted)))
+        .child(h_flex().id('kill-sub-chip-' + sub.address).size(18).rounded(4).items_center().justify_center()
+          .bg(kl ? alpha(sem.blocked, 0.22) : '#00000000')
+          .text_color(kl ? sem.blocked : t.dim)
+          .hover((st) => st.bg(alpha(sem.blocked, 0.18)).text_color(sem.blocked))
           .on_click((_ev, cx) => { cx.stop_propagation(); view.requestClose(sk, () => run('terminal.kill', { terminal: sub.address }), cx); })
-          .child(kl ? '?' : '✕'));
+          .child(kl ? div().text_size(9.5).child('?') : uiIcon('x', 10, t.dim)));
     })))
     .when(showMore, (e) => e
       .when(Boolean(meta), (x) => x.child(div().flex_1().min_w(80).truncate().text_size(10).text_color(t.muted).child(meta)))
       .when(!meta, (x) => x.child(div().flex_1()))
       .child(miniBtn('toggle-verbose-btn', 'Verbose', verboseOn, t, (_ev, cx) => toggleVerboseMode(cx)))
-      .when(Boolean(target?.address), (x) => x.child(miniBtn('refresh-chat', view.readingAddr === target.address ? '…' : `↻${transcript?.updatedAt ? ` ${transcript.updatedAt}` : ''}`, false, t, (_ev, cx) => {
-        view.refreshTranscript(cx, target.address, true);
-        view.refreshNative(cx, target, true, true);
-      })))
+      .when(Boolean(target?.address), (x) => x.child(
+        h_flex().id('refresh-chat').h(26).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+          .bg(t.raised).border(1).border_color(alpha(t.border, 0.8))
+          .hover((s) => s.bg(t.hover).border_color(t.accent))
+          .on_click((_ev, cx) => {
+            view.refreshTranscript(cx, target.address, true);
+            view.refreshNative(cx, target, true, true);
+          })
+          .child(view.readingAddr === target.address ? uiSpinner(11, t.accent) : uiIcon('rotate', 11, t.muted))
+          .when(Boolean(transcript?.updatedAt), (y) => y.child(div().text_size(9.5).text_color(t.muted).child(transcript.updatedAt)))
+      ))
       .when(Boolean(target?.address), (x) => x.child(pinBtn('hdr-pin', makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)))
       .when(Boolean(target && !target.isSubAgent && (target.paneId || target.tabId)), (x) => x.child(miniBtn('move-active-tab', 'Move', false, t, (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))
       .when(Boolean(target?.address), (x) => x.child(miniBtn('kill-active-agent', killOn ? '종료?' : 'End', killOn, t, (_ev, cx) => {

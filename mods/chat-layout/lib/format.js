@@ -16,7 +16,9 @@ for (let i = 0; i < B64_CHARS.length; i += 1) B64_DEC_MAP[B64_CHARS.charCodeAt(i
 export const alpha = (hex, a) => {
   if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return hex || '#00000000';
   const base = hex.length >= 7 ? hex.slice(0, 7) : hex;
-  const byte = Math.max(0, Math.min(255, Math.round(a * 255))).toString(16).padStart(2, '0');
+  const orig = hex.length === 9 ? parseInt(hex.slice(7, 9), 16) / 255 : 1;
+  const eff = Number.isNaN(orig) ? a : orig * a;
+  const byte = Math.max(0, Math.min(255, Math.round(eff * 255))).toString(16).padStart(2, '0');
   return `${base}${byte}`;
 };
 

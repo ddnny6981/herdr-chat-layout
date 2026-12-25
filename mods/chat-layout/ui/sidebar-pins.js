@@ -4,36 +4,37 @@ import { h_flex, v_flex } from 'gpui-base';
 import { appHome, run, setShared, shared } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
-import { alpha } from '../lib/format.js';
+import { alpha, semanticTokens } from '../lib/format.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem, reorderPinList, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { badge, botAvatar, dot, miniStatusTag } from './primitives.js';
+import { badge, botAvatar, dot, miniStatusTag, uiIcon } from './primitives.js';
 
 export const closeBtn = (id, key, label, view, t, onConfirm) => {
+  const sem = semanticTokens(t);
   const confirming = view.isConfirming(key);
   const stop = (_e, cx) => cx.stop_propagation();
-  return div().id(id).px(4).py(1).rounded(4).flex_shrink(0).text_size(9.5)
-    .bg(confirming ? alpha(t.blocked, 0.25) : '#00000000')
-    .text_color(confirming ? t.blocked : t.dim)
-    .hover((st) => st.bg(alpha(t.blocked, 0.2)).text_color(t.blocked))
+  return h_flex().id(id).h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+    .bg(confirming ? alpha(sem.blocked, 0.25) : '#00000000')
+    .text_color(confirming ? sem.blocked : t.dim)
+    .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
     .on_mouse_down('left', stop).on_mouse_up('left', stop)
     .on_click((_e, cx) => {
       cx.stop_propagation();
       view.requestClose(key, onConfirm, cx);
     })
-    .child(confirming ? label : '✕');
+    .child(confirming ? div().text_size(9.5).child(label) : uiIcon('x', 11, t.dim));
 };
 
 export const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
   const isSel = activeTarget?.address === sub.address;
   const key = `${prefix}-sub-${sub.address}`;
   const tag = miniStatusTag(sub.status, t);
-  return h_flex().id(key).h(28).ml(28).mr(8).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(5).cursor_pointer()
-    .bg(isSel ? alpha(t.selected, 0.85) : '#00000000')
+  return h_flex().id(key).h(28).ml(24).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+    .bg(isSel ? t.selected : '#00000000')
     .border_l(2).border_color(isSel ? t.accent : t.border)
-    .hover((st) => st.bg(isSel ? alpha(t.selected, 0.85) : t.hover))
+    .hover((st) => st.bg(isSel ? t.selected : t.hover))
     .on_click((_e, cx) => view.selectItem(sub, false, cx))
-    .child(div().text_size(10).text_color(t.dim).child('↳'))
+    .child(uiIcon('corner-up-right', 10, t.dim))
     .child(dot(sub.status, t))
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(sub.name))
     .when(Boolean(tag), (e) => e.child(tag))
@@ -66,16 +67,15 @@ export const triggerReorderPins = (fromKey, toKey, cx) => {
 
 export const pinBtn = (id, entry, pinned, t) => {
   const stop = (_e, cx) => cx.stop_propagation();
-  return div().id(id).px(3).py(1).rounded(4).flex_shrink(0).cursor_pointer().text_size(10)
-    .text_color(pinned ? t.accent : t.dim)
-    .opacity(pinned ? 1 : 0.55)
-    .hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)).text_color(t.accent))
+  return h_flex().id(id).size(20).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+    .opacity(pinned ? 1 : 0.45)
+    .hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)))
     .on_mouse_down('left', stop).on_mouse_up('left', stop)
     .on_click((_e, cx) => {
       cx.stop_propagation();
       triggerTogglePin(entry, cx);
     })
-    .child(pinned ? '★' : '☆');
+    .child(uiIcon('pin', 11, pinned ? t.accent : t.dim));
 };
 
 export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, activeTarget, doriSelected }) => {
@@ -85,14 +85,20 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
   const hidden = isCollapsed(col, pKey);
   const orderedPinKeys = rows.map((r) => r.pin.key);
   const pinDrag = view.drag?.kind === 'pin' ? view.drag : null;
+  const spaceEntryById = new Map();
+  for (const mg of machineGroups || []) {
+    for (const sp of [...(mg.spaces || []), ...(mg.shellSpaces || [])]) {
+      if (sp?.space?.id) spaceEntryById.set(sp.space.id, sp);
+    }
+  }
   const dropLine = (dir) => div().absolute().left(0).right(0).h(2).bg(t.accent)
     .when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0));
 
   return v_flex().w_full().min_w(0).gap(2)
     .child(
-      h_flex().id('pinned-hdr').px(12).pt(12).pb(3).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
+      h_flex().id('pinned-hdr').px(10).pt(10).pb(3).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
         .on_click((_e, cx) => { toggleCollapsed(col, pKey); cx.notify(); })
-        .child(div().flex_shrink(0).text_size(9.5).text_color(t.muted).child(hidden ? '▸' : '▾'))
+        .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 10, t.muted))
         .child(div().flex_1().min_w(0).truncate().text_size(10).font_semibold().text_color(t.accent).child('PINNED'))
         .child(badge(String(rows.length), t, true))
     )
@@ -100,9 +106,9 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
       const dir = pinDrag ? dragDirection(orderedPinKeys, pinDrag.fromId, pin.key) : null;
       const isDragged = Boolean(pinDrag && pinDrag.fromId === pin.key && pinDrag.overId && pinDrag.overId !== pin.key);
       const showLine = Boolean(pinDrag && pinDrag.overId === pin.key && pinDrag.fromId !== pin.key && dir);
+      const spEntry = kind === 'space' ? spaceEntryById.get(live.id) : null;
       const onSelect = (cx) => {
         if (kind === 'space') {
-          const spEntry = machineGroups.flatMap((mg) => mg.spaces || []).find((x) => x.space?.id === live.id);
           if (spEntry?.summary?.primaryItem) { view.selectItem(spEntry.summary.primaryItem, false, cx); return; }
           setShared(TARGET_KEY, null);
           run('space.select', { id: live.id });
@@ -122,11 +128,13 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
         });
       if (kind === 'space') {
         const active = Boolean(live.active && !doriSelected);
-        return dragBind(h_flex().id(`pin-sp-${live.id}`).h(28).mx(8).px(8).gap(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-          .bg(active ? t.selected : alpha(t.surface, 0.7))
-          .border(1).border_color(active ? t.accent : alpha(t.border, 0.7))
+        const aggStatus = spEntry?.summary?.aggStatus || live.status || 'idle';
+        return dragBind(h_flex().id(`pin-sp-${live.id}`).h(30).mx(8).px(7).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+          .bg(active ? t.selected : t.surface)
+          .border(1).border_color(active ? t.accent : t.border)
           .hover((st) => st.bg(active ? t.selected : t.hover)))
-          .child(div().text_size(13).text_color(active ? t.accent : t.muted).child('#'))
+          .child(dot(aggStatus, t))
+          .child(div().text_size(12).text_color(active ? t.accent : t.dim).child('#'))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(active ? t.foreground : t.muted).child(live.name))
           .when(Boolean(live.machine), (e) => e.child(badge(live.machine, t, false).max_w(64).truncate()))
           .child(pinBtn(`unpin-sp-${live.id}`, pin, true, t));
@@ -137,11 +145,11 @@ export const renderPinnedSection = ({ view, t, col, machineGroups, doriTarget, a
       const itemLabel = live.folder && live.folder !== '~' && live.folder.toLowerCase() !== String(live.name || '').toLowerCase()
         ? `${live.name} · ${live.folder}`
         : (live.name || live.tabLabel);
-      return dragBind(h_flex().id(`pin-it-${live.address}`).h(30).mx(8).px(8).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-        .bg(isSel ? t.selected : alpha(t.surface, 0.7))
-        .border(1).border_color(isSel ? t.accent : alpha(t.border, 0.7))
+      return dragBind(h_flex().id(`pin-it-${live.address}`).h(30).mx(8).px(7).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+        .bg(isSel ? t.selected : t.surface)
+        .border(1).border_color(isSel ? t.accent : t.border)
         .hover((st) => st.bg(isSel ? t.selected : t.hover)))
-        .child(live.isDori ? botAvatar(live.avatarRel, 16, '✦', t) : dot(live.status, t))
+        .child(live.isDori ? botAvatar(live.avatarRel, 16, '', t) : dot(live.status, t))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : t.muted).child(itemLabel))
         .when(Boolean(tag), (e) => e.child(tag))
         .child(badge(shortAddr, t, isSel).max_w(64).truncate())

@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import datetime
-import glob
-import hashlib
-import json
-import os
-import re
-import sys
-import tempfile
+import datetime, glob, hashlib, json, os, re, sys, tempfile
 
 TASK_PHASE_RE = re.compile(r"^-\s+\[phase\]\s+(.+)$")
 TASK_AGENT_RE = re.compile(r"^-\s+\[agent:([^\]]+)\]\s+([^:]+):\s+(running|done|completed|failed|cancelled)(?:\s+\(([0-9a-f-]{8,})\))?(?::\s+(.*))?$", re.I)
@@ -76,12 +69,8 @@ def parse_workflow_task_logs(conv_id: str) -> tuple[dict[str, dict], list[dict]]
                 nid_clean = nid.strip()
                 st = "completed" if st_raw.lower() in ("done", "completed") else st_raw.lower()
                 rec = {
-                    "id": nid_clean,
-                    "route": route.strip(),
-                    "status": st,
-                    "wave": cur_wave,
-                    "phase": phases[-1] if phases else "",
-                    "conversationId": (child_cid or "").strip(),
+                    "id": nid_clean, "route": route.strip(), "status": st, "wave": cur_wave,
+                    "phase": phases[-1] if phases else "", "conversationId": (child_cid or "").strip(),
                     "preview": (tail or "").strip().strip('"')[:320],
                 }
                 by_node[nid_clean] = rec
@@ -94,49 +83,65 @@ def parse_workflow_task_logs(conv_id: str) -> tuple[dict[str, dict], list[dict]]
     return by_node, synthetic_runs
 
 
+def summarize_result(val) -> dict | None:
+    if isinstance(val, str) and val.strip().startswith("{") and val.strip().endswith("}"):
+        try:
+            val = json.loads(val)
+        except ValueError:
+            return None
+    if not isinstance(val, dict):
+        return None
+    out: dict = {}
+    priority = ("ok", "status", "error", "summary", "verdict", "phase", "passed", "failed", "tests", "files", "changedFiles")
+    ordered_keys = [k for k in priority if k in val] + [k for k in val if k not in priority]
+    for k in ordered_keys:
+        if len(out) >= 8:
+            break
+        v = val.get(k)
+        if v is None or k in out:
+            continue
+        if isinstance(v, (bool, int, float)):
+            out[k] = v
+        elif isinstance(v, str) and v.strip():
+            out[k] = v.strip()[:120]
+        elif k in priority and isinstance(v, list):
+            out[k] = len(v)
+        elif k in priority and isinstance(v, dict):
+            for sk in ("passed", "failed", "total", "ok", "status"):
+                if sk in v and isinstance(v[sk], (bool, int, float, str)) and len(out) < 8:
+                    out[f"{k}.{sk}"] = v[sk]
+    return out or None
+
+
 def normalize_node(nid: str, raw: dict, log_meta: dict | None, now_ts: float) -> dict:
     st = str(raw.get("status") or (log_meta or {}).get("status") or "pending").lower()
-    if st == "done":
-        st = "completed"
-    started = parse_iso_ts(raw.get("started_at"))
-    completed = parse_iso_ts(raw.get("completed_at"))
-    elapsed = None
-    if started is not None:
-        end_t = completed if completed is not None else (now_ts if st == "running" else None)
-        if end_t is not None and end_t >= started:
-            elapsed = round(end_t - started, 1)
+    st = "completed" if st == "done" else st
+    started, completed = parse_iso_ts(raw.get("started_at")), parse_iso_ts(raw.get("completed_at"))
+    end_t = completed if completed is not None else (now_ts if st == "running" else None)
+    elapsed = round(end_t - started, 1) if (started is not None and end_t is not None and end_t >= started) else None
     res_val = raw.get("result")
-    preview = ""
-    if isinstance(res_val, str):
-        preview = res_val.strip()[:600]
-    elif res_val is not None:
-        preview = json.dumps(res_val, ensure_ascii=False)[:600]
-    elif log_meta and log_meta.get("preview"):
-        preview = str(log_meta["preview"])
+    summary = summarize_result(res_val)
+    raw_preview = (
+        res_val.strip() if isinstance(res_val, str)
+        else (json.dumps(res_val, ensure_ascii=False) if res_val is not None else str((log_meta or {}).get("preview") or ""))
+    )
     deps = raw.get("deps") if isinstance(raw.get("deps"), list) else (raw.get("dependsOn") if isinstance(raw.get("dependsOn"), list) else [])
     raw_mode = str(raw.get("mode") or "").strip().lower()
-    if raw_mode == "swarm":
-        raw_mode = "swarm_group"
-    mode = raw_mode or ("hc_lane" if raw.get("lane_address") else ("swarm_group" if raw.get("channel") else "agent"))
+    mode = ("swarm_group" if raw_mode == "swarm" else raw_mode) or ("hc_lane" if raw.get("lane_address") else ("swarm_group" if raw.get("channel") else "agent"))
     verifiers = raw.get("verifier_for") if isinstance(raw.get("verifier_for"), list) else []
     return {
-        "id": str(nid),
-        "status": st,
+        "id": str(nid), "status": st,
         "wave": int(raw["wave"]) if isinstance(raw.get("wave"), int) and raw["wave"] > 0 else ((log_meta or {}).get("wave") or 1),
         "route": str(raw.get("route") or raw.get("category") or (log_meta or {}).get("route") or ""),
-        "model": str(raw.get("model") or raw.get("tier") or ""),
-        "mode": mode,
+        "model": str(raw.get("model") or raw.get("tier") or ""), "mode": mode,
         "deps": [str(d) for d in deps if str(d).strip()],
-        "cached": bool(raw.get("cached")),
-        "dynamic": bool(raw.get("dynamic")),
+        "cached": bool(raw.get("cached")), "dynamic": bool(raw.get("dynamic")),
         "forkOf": str(raw.get("fork_of") or ""),
         "verifierFor": [str(v) for v in verifiers if str(v).strip()],
         "conversationId": str(raw.get("conversation_id") or (log_meta or {}).get("conversationId") or ""),
-        "laneAddress": str(raw.get("lane_address") or ""),
-        "channel": str(raw.get("channel") or ""),
-        "elapsedSec": elapsed,
-        "error": str(raw.get("error") or "")[:500] if raw.get("error") else "",
-        "preview": preview,
+        "laneAddress": str(raw.get("lane_address") or ""), "channel": str(raw.get("channel") or ""),
+        "elapsedSec": elapsed, "error": str(raw.get("error") or "")[:500] if raw.get("error") else "",
+        "preview": raw_preview[:2000], "previewTruncated": len(raw_preview) > 2000, "summary": summary,
     }
 
 
@@ -164,24 +169,17 @@ def collect_runs(root: str, conv_id: str) -> list[dict]:
         if rkey in by_key:
             continue
         norm_nodes = [normalize_node(str(nid), nraw, log_by_node.get(str(nid)), now_ts) for nid, nraw in doc["nodes"].items() if isinstance(nraw, dict)]
-        for n in norm_nodes:
-            seen_nodes.add(n["id"])
+        seen_nodes.update(n["id"] for n in norm_nodes)
         counts = {"running": 0, "completed": 0, "failed": 0, "pending": 0, "skipped": 0}
         for n in norm_nodes:
             counts[n["status"] if n["status"] in counts else "pending"] += 1
         doc_st = str(doc.get("status") or "").strip().lower()
         overall = "paused" if doc_st == "paused" else ("running" if counts["running"] > 0 else ("failed" if counts["failed"] > 0 else ("completed" if counts["completed"] == len(norm_nodes) else "pending")))
         by_key[rkey] = {
-            "key": rkey,
-            "name": str(doc.get("name") or rkey),
-            "kind": str(doc.get("kind") or "dag"),
-            "phase": str(doc.get("phase") or ""),
-            "status": overall,
-            "schemaVersion": int(doc.get("schemaVersion") or 1),
-            "updatedAt": str(doc.get("updated_at") or "")[:19].replace("T", " "),
-            "mtime": os.path.getmtime(fp),
-            "counts": counts,
-            "total": len(norm_nodes),
+            "key": rkey, "name": str(doc.get("name") or rkey), "kind": str(doc.get("kind") or "dag"),
+            "phase": str(doc.get("phase") or ""), "status": overall, "schemaVersion": int(doc.get("schemaVersion") or 1),
+            "updatedAt": str(doc.get("updated_at") or "")[:19].replace("T", " "), "mtime": os.path.getmtime(fp),
+            "counts": counts, "total": len(norm_nodes),
             "budget": doc.get("budget") if isinstance(doc.get("budget"), dict) else None,
             "boardTail": (doc.get("board_tail") if isinstance(doc.get("board_tail"), list) else [])[-30:],
             "nodes": norm_nodes,
@@ -238,11 +236,7 @@ def invalidate_run(root: str, key: str, target: str) -> dict:
     nodes = doc["nodes"]
     removed = []
     for nid in list(nodes.keys()):
-        if target == "failed":
-            if (nodes[nid] or {}).get("status") != "completed":
-                nodes.pop(nid, None)
-                removed.append(nid)
-        elif target in ("all", nid):
+        if (target == "failed" and (nodes[nid] or {}).get("status") != "completed") or target in ("all", nid):
             nodes.pop(nid, None)
             removed.append(nid)
     tmp = f"{fp}.{os.getpid()}.tmp"
@@ -253,19 +247,13 @@ def invalidate_run(root: str, key: str, target: str) -> dict:
 
 
 def main() -> None:
-    cwd = sys.argv[1] if len(sys.argv) > 1 else ""
-    mode = sys.argv[2] if len(sys.argv) > 2 else "list"
-    conv_id = sys.argv[3] if len(sys.argv) > 3 else ""
+    cwd, mode, conv_id = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else "list"), (sys.argv[3] if len(sys.argv) > 3 else "")
     root = find_project_root(cwd)
     if mode == "invalidate":
-        key = sys.argv[3] if len(sys.argv) > 3 else ""
-        target = sys.argv[4] if len(sys.argv) > 4 else "failed"
-        sys.stdout.write(json.dumps(invalidate_run(root, key, target), ensure_ascii=False))
+        sys.stdout.write(json.dumps(invalidate_run(root, conv_id, sys.argv[4] if len(sys.argv) > 4 else "failed"), ensure_ascii=False))
         return
-    runs = collect_runs(root, conv_id)
-    lib = collect_library(root)
-    active_count = sum(1 for r in runs if r["status"] == "running")
-    sys.stdout.write(json.dumps({"root": root, "activeCount": active_count, "runs": runs, "library": lib}, ensure_ascii=False))
+    runs, lib = collect_runs(root, conv_id), collect_library(root)
+    sys.stdout.write(json.dumps({"root": root, "activeCount": sum(1 for r in runs if r["status"] == "running"), "runs": runs, "library": lib}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
