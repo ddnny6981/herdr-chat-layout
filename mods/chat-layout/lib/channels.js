@@ -14,6 +14,8 @@ export const DORI_FEED_KEY = 'chat-layout.dori-feed';
 export const DORI_ACTION_KEY = 'chat-layout.dori-action';
 export const DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';
 export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert';
+export const SIDEBAR_STATE_KEY = 'chat-layout.sidebar-state';
+export const WORKSPACE_SYNC_KEY = 'chat-layout:workspace-sync';
 
 const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissions|effort|thinking)$/i;
 
