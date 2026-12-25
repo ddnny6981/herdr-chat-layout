@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   VERBOSE_KEY,
+  VIEW_MODE_KEY,
   buildChannelItems,
   filterNavigableAgents,
   hasLiveAnchoredParent,
@@ -9,6 +10,7 @@ import {
   resolveActiveTarget,
   resolveTargetItem,
   resolveVerboseMode,
+  resolveViewMode,
   shouldTriggerTargetSync,
   wantsTerminalView,
 } from '../mods/chat-layout/lib/channels.js';
@@ -19,15 +21,29 @@ test('isRealAgent excludes non-agent OSC 7501 programs like mole', () => {
   assert.equal(isRealAgent({ program: { key: 'bash', agent: false } }), false);
 });
 
-test('wantsTerminalView defaults agents to chat, plain terms to terminal, and honors overrides', () => {
-  const ag = { address: 't1', isAgent: true, isSubAgent: false };
-  const sh = { address: 't2', isAgent: false, isSubAgent: false };
-  const sub = { address: 't3', isAgent: false, isSubAgent: true };
-  assert.equal(wantsTerminalView(ag, {}), false);
-  assert.equal(wantsTerminalView(sh, {}), true);
-  assert.equal(wantsTerminalView(sub, {}), false);
-  assert.equal(wantsTerminalView(ag, { t1: 'terminal' }), true);
-  assert.equal(wantsTerminalView(sh, { t2: 'chat' }), false);
+test('wantsTerminalView follows global chat/terminal mode across sessions while keeping virtual and headless targets in chat', () => {
+  const ag1 = { address: 't1', paneId: 'p1', isAgent: true, isSubAgent: false };
+  const ag2 = { address: 't2', paneId: 'p2', isAgent: true, isSubAgent: false };
+  const sh = { address: 't3', paneId: 'p3', isAgent: false, isSubAgent: false };
+  const sub = { address: 't4', paneId: null, isAgent: true, isSubAgent: true };
+  const headless = { address: 't5', paneId: null, isAgent: true, isSubAgent: false };
+  const dori = { address: 'dori://local', isDori: true, isAgent: false, isSubAgent: false };
+
+  assert.equal(VIEW_MODE_KEY, 'chat-layout.view-mode');
+  assert.equal(resolveViewMode(undefined), 'chat');
+  assert.equal(resolveViewMode('chat'), 'chat');
+  assert.equal(resolveViewMode('terminal'), 'terminal');
+
+  assert.equal(wantsTerminalView(ag1, 'chat'), false);
+  assert.equal(wantsTerminalView(ag2, 'chat'), false);
+  assert.equal(wantsTerminalView(sh, 'chat'), false);
+
+  assert.equal(wantsTerminalView(ag1, 'terminal'), true);
+  assert.equal(wantsTerminalView(ag2, 'terminal'), true);
+  assert.equal(wantsTerminalView(sh, 'terminal'), true);
+  assert.equal(wantsTerminalView(sub, 'terminal'), false);
+  assert.equal(wantsTerminalView(headless, 'terminal'), false);
+  assert.equal(wantsTerminalView(dori, 'terminal'), false);
 });
 
 test('buildChannelItems and resolveTargetItem handle sub-agents and external tab switches', () => {

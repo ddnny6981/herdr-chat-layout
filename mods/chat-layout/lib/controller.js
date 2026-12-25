@@ -4,7 +4,7 @@ import {
 import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
 } from './artifact-sync.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, VIEW_OVERRIDE_KEY, buildChannelItems, collectLiveChildren,
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, buildChannelItems, collectLiveChildren,
   describeSubTerminal, findNode, resolveActiveTarget, resolveTargetMachine, wantsTerminalView,
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
@@ -17,25 +17,16 @@ import {
   activeSpace, selectTabByIndex as runSelectTabByIndex, stepAgentTarget as runStepAgent,
   stepSpaceTarget as runStepSpace, stepTabTarget as runStepTab, syncExternalSpaceTab as runSyncSpaceTab,
 } from './nav-controller.js';
+import { getGlobalViewMode, setGlobalViewMode } from './settings-store.js';
 import { parseScreenTranscript } from './transcript.js';
 import { detectProvider, mergeProviderState, probeProvider } from '../providers/index.js';
 
-export { activeSpace, getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync };
+export {
+  activeSpace, getFocusedSessionTarget, getGlobalViewMode, publishSessionArtifacts,
+  runLoadArtifact, runStartArtifactSync, setGlobalViewMode,
+};
 
 export const isHidden = (id) => Boolean(findNode(layout(), id)?.hidden);
-
-export const getOverrides = () => {
-  const v = shared(VIEW_OVERRIDE_KEY);
-  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
-};
-
-export const setOverride = (address, mode) => {
-  if (!address) return;
-  const next = { ...getOverrides() };
-  if (!mode) delete next[address];
-  else next[address] = mode;
-  setShared(VIEW_OVERRIDE_KEY, next);
-};
 
 export const getCurrentTarget = () => {
   const saved = shared(TARGET_KEY);
@@ -68,7 +59,7 @@ export const applyTargetView = (view, item, cx) => {
   } else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) {
     publishSessionArtifacts(item, null, { loading: detectProvider(item) !== 'generic', guardCurrent: false });
   }
-  if (wantsTerminalView(item, getOverrides())) {
+  if (wantsTerminalView(item, getGlobalViewMode())) {
     if (!isHidden('feed')) run('layout.hide', { id: 'feed' });
     if (isHidden('thread')) run('layout.show', { id: 'thread' });
     run('pane.focus', { terminal: item.address });
@@ -91,13 +82,12 @@ export const setExplicitView = (view, mode, cx) => {
   const target = getCurrentTarget();
   if (target?.isDori && mode === 'terminal') return;
   if (mode === 'terminal') {
-    if (target && !target.paneId) {
+    if (target && (target.isSubAgent || !target.paneId)) {
       if (target.address) run('terminal.peek', { terminal: target.address });
       cx?.notify?.();
       return;
     }
-    if (isHidden('feed') && !isHidden('thread')) return;
-    if (target && !target.isSubAgent) setOverride(target.address, target.isAgent ? 'terminal' : null);
+    setGlobalViewMode('terminal', cx);
     if (!isHidden('feed')) run('layout.hide', { id: 'feed' });
     if (isHidden('thread')) run('layout.show', { id: 'thread' });
     if (target?.address) run('pane.focus', { terminal: target.address });
@@ -105,19 +95,21 @@ export const setExplicitView = (view, mode, cx) => {
     return;
   }
   if (mode === 'chat') {
-    if (!isHidden('feed') && isHidden('thread')) return;
-    if (target && !target.isSubAgent) setOverride(target.address, target.isAgent ? null : 'chat');
+    const wasTerm = isHidden('feed') || !isHidden('thread');
+    setGlobalViewMode('chat', cx);
     if (!isHidden('thread')) run('layout.hide', { id: 'thread' });
     if (isHidden('feed')) run('layout.show', { id: 'feed' });
-    if (view.ta) {
-      view.focusComposer(cx);
-      if (target) {
-        view.refreshTranscript(cx, target.address, true);
-        view.refreshNative(cx, target, true, true);
-        view.refreshSlash(cx, target, false);
+    if (wasTerm) {
+      if (view.ta) {
+        view.focusComposer(cx);
+        if (target) {
+          view.refreshTranscript(cx, target.address, true);
+          view.refreshNative(cx, target, true, true);
+          view.refreshSlash(cx, target, false);
+        }
+      } else {
+        emitFeedPulse(target?.address || '', { focus: true });
       }
-    } else {
-      emitFeedPulse(target?.address || '', { focus: true });
     }
     cx?.notify?.();
   }
@@ -141,9 +133,10 @@ export const tickTopSync = (view, cx, { visible }) => {
   if (!target?.address) return;
   const bothVisible = !isHidden('feed') && !isHidden('thread');
   const switched = target.address !== view.lastAutoSyncAddr;
-  if (bothVisible || switched) {
+  const modeMismatch = wantsTerminalView(target, getGlobalViewMode()) !== isHidden('feed');
+  if (bothVisible || switched || modeMismatch) {
     view.lastAutoSyncAddr = target.address;
-    if (bothVisible || wantsTerminalView(target, getOverrides()) !== isHidden('feed')) applyTargetView(view, target, cx);
+    if (bothVisible || modeMismatch) applyTargetView(view, target, cx);
   }
   if (isHidden('feed') && !target.isDori && detectProvider(target) !== 'generic') {
     const gap = target.status === 'working' ? 3500 : 8000;

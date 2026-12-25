@@ -2,7 +2,7 @@ import { shortPath } from './format.js';
 
 export const TARGET_KEY = 'chat-layout.target';
 export const APPEARANCE_KEY = 'chat-layout.appearance';
-export const VIEW_OVERRIDE_KEY = 'chat-layout.view-override';
+export const VIEW_MODE_KEY = 'chat-layout.view-mode';
 export const ARTIFACT_KEY = 'chat-layout.artifact';
 export const ARTIFACT_LIST_KEY = 'chat-layout.artifact-list';
 export const SIDEBAR_PANEL_KEY = 'chat-layout:side-panel';
@@ -20,6 +20,8 @@ const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissi
 export const isGuiConfigCommand = (rawCmd) => GUI_CONFIG_CMD_RE.test(String(rawCmd || '').trim());
 
 export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
+
+export const resolveViewMode = (val) => (val === 'terminal' ? 'terminal' : 'chat');
 
 export const resolveTargetMachine = (target) => {
   if (!target) return null;
@@ -53,12 +55,9 @@ export const findNode = (node, id) => {
 
 export const isRealAgent = (a) => Boolean(a?.program?.agent);
 
-export const wantsTerminalView = (item, overrides = {}) => {
-  if (!item || item.isSubAgent) return false;
-  const ov = overrides && typeof overrides === 'object' ? overrides[item.address] : undefined;
-  if (ov === 'chat') return false;
-  if (ov === 'terminal') return true;
-  return !item.isAgent;
+export const wantsTerminalView = (item, viewMode = 'chat') => {
+  if (!item || item.isDori || item.isSubAgent || item.paneId === null) return false;
+  return resolveViewMode(viewMode) === 'terminal';
 };
 
 export const describeAgent = (a, paneMap) => {

@@ -1,39 +1,65 @@
 import * as fs from 'fs/promises';
 import { appHome, checking, notify, readTextFile, setShared, shared, writeTextFile } from 'herdr';
-import { APPEARANCE_KEY, VERBOSE_KEY, resolveVerboseMode } from './channels.js';
+import { APPEARANCE_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
 
 const prefsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/prefs.json`;
 
-export const isVerboseOn = () => resolveVerboseMode(shared(VERBOSE_KEY));
-
-export const hydrateVerboseMode = async () => {
-  if (checking()) return;
+const readPrefsObject = async () => {
   try {
     const raw = await readTextFile(prefsFilePath());
-    if (!raw) return;
+    if (!raw) return {};
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && typeof parsed.verbose === 'boolean' && typeof shared(VERBOSE_KEY) !== 'boolean') {
-      setShared(VERBOSE_KEY, parsed.verbose);
-    }
-  } catch (err) {
-    if (!(err instanceof SyntaxError)) return;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
   }
 };
+
+const savePrefsPatch = (patch, cx) => {
+  if (checking() || !cx?.spawn) return;
+  cx.spawn(async () => {
+    try {
+      const cur = await readPrefsObject();
+      const next = { ...cur, ...patch };
+      const dir = `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout`;
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(prefsFilePath(), JSON.stringify(next, null, 2) + '\n', 'utf8');
+    } catch {
+      return;
+    }
+  });
+};
+
+export const isVerboseOn = () => resolveVerboseMode(shared(VERBOSE_KEY));
+
+export const getGlobalViewMode = () => resolveViewMode(shared(VIEW_MODE_KEY));
+
+export const setGlobalViewMode = (mode, cx) => {
+  const next = resolveViewMode(mode);
+  setShared(VIEW_MODE_KEY, next);
+  cx?.notify?.();
+  savePrefsPatch({ viewMode: next }, cx);
+  return next;
+};
+
+export const hydrateChatPrefs = async () => {
+  if (checking()) return;
+  const parsed = await readPrefsObject();
+  if (typeof parsed.verbose === 'boolean' && typeof shared(VERBOSE_KEY) !== 'boolean') {
+    setShared(VERBOSE_KEY, parsed.verbose);
+  }
+  if ((parsed.viewMode === 'chat' || parsed.viewMode === 'terminal') && typeof shared(VIEW_MODE_KEY) !== 'string') {
+    setShared(VIEW_MODE_KEY, parsed.viewMode);
+  }
+};
+
+export const hydrateVerboseMode = hydrateChatPrefs;
 
 export const toggleVerboseMode = (cx) => {
   const next = !isVerboseOn();
   setShared(VERBOSE_KEY, next);
   cx?.notify?.();
-  if (checking() || !cx?.spawn) return next;
-  cx.spawn(async () => {
-    try {
-      const dir = `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout`;
-      await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(prefsFilePath(), JSON.stringify({ verbose: next }, null, 2) + '\n', 'utf8');
-    } catch {
-      return;
-    }
-  });
+  savePrefsPatch({ verbose: next }, cx);
   return next;
 };
 
